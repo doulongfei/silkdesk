@@ -278,6 +278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isTailnetOnline: Bool { host.access?.online == true }
 
     private func executeTailnetSync(logErrors: Bool) async -> Bool {
+        // A window may request a refresh before applicationDidFinishLaunching creates the server.
+        guard let server else { return isTailnetOnline }
         let wasConnected = isTailnetOnline
         do {
             let access = try await TSAccess.connectWithGrace(wasConnected: wasConnected)

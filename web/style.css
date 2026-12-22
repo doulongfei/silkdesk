@@ -2046,3 +2046,25 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
     transition-delay: 0s !important;
   }
 }
+
+/* Keep performance data readable without intercepting desktop input. */
+#statsHud { max-width: calc(100% - 32px); }
+#statsHud.detailed {
+  white-space: pre-line;
+  border-radius: 10px;
+  background: rgba(14, 16, 22, .78);
+  padding: 8px 12px;
+  line-height: 1.65;
+}
+.lanSettings {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255,255,255,.03);
+  padding: 4px 10px;
+  margin: 4px 0 6px;
+}
+.lanSettings select { min-width: 108px; }
+.readings dd { overflow-wrap: anywhere; }
+@media (max-width: 420px) {
+  .field:has([data-mode]), .field[data-hud] { flex-wrap: wrap; gap: 5px; }
+}

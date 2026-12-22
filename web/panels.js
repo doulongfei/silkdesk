@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { displayModeControls, getDisplayModeVersion, resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
+import { displayModeControls, getDisplayModeVersion, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
 
@@ -442,8 +442,9 @@ export function installPanels({
 
   function updateLiveStream(payload) {
     const session = getCurrent();
+    const epoch = getSelectionGeneration();
     streamUpdates = streamUpdates.then(async () => {
-      if (getCurrent() !== session) return;
+      if (getCurrent() !== session || !isSelectionCurrent(epoch)) return;
       await applyLiveStream(payload);
     });
   }
@@ -461,18 +462,21 @@ export function installPanels({
     connect();
   }
 
-  function setDataSaver(enabled) {
-    const currentPrefs = getPrefs();
-    if (!currentPrefs) return;
-    currentPrefs.dataSaver = Boolean(enabled);
-    const mode = streamMode(currentPrefs);
-    currentPrefs.fps = mode.fps;
+  function setStreamProfile(patch) {
+    const p = getPrefs();
+    if (!p) return;
+    const before = streamMode(p);
+    const wasLan = p.lan;
+    Object.assign(p, patch);
+    const mode = streamMode(p);
+    p.fps = mode.fps;
     save();
     refreshBadges();
-    syncDataSaverUi?.(currentPrefs.dataSaver);
+    syncDataSaverUi?.();
     const current = getCurrent();
-    const nextMaxSize = resolveOfferMaxSize(touchViewer, getDisplay(), currentPrefs.dataSaver);
-    if (current && !sameOfferMaxSize(current.offerMaxSize, nextMaxSize)) {
+    // Re-probe codec levels on FPS changes. A bitrate-only update stays in-session.
+    if (!current?.id || (wasLan || p.lan) && (wasLan !== p.lan || mode.fps !== before.fps)
+        || !sameOfferMaxSize(current.offerMaxSize, mode.size)) {
       connect();
       return;
     }
@@ -481,6 +485,10 @@ export function installPanels({
       updateBitrate: true,
       maxBitrateMbps: mode.maxBitrateMbps,
     });
+  }
+
+  function setDataSaver(enabled) {
+    setStreamProfile({ dataSaver: Boolean(enabled), lan: false });
   }
 
   $('qualityButton').onclick = () => {
@@ -499,7 +507,8 @@ export function installPanels({
       save,
       codecName,
       preference,
-      setDataSaver,
+      setStreamProfile,
+      streamMode,
       refreshHud,
       subscribeRtcStats,
       getLatestRtcStats,

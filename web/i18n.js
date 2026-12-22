@@ -99,7 +99,7 @@ const EN_DICT = {
   "panel.addingVirtualDriver": "Setting up virtual display… approve any Windows driver prompt if shown",
   "panel.addVirtualTitle": "Create a virtual display matched 1:1 to this screen",
   "panel.streamMode": "Mode",
-  "panel.auto": "Maxxing",
+  "panel.auto": "Auto",
   "panel.dataSaver": "Data Saver",
   "panel.streamModeDesc": "Sharp image with best smoothness when possible. Data Saver uses less bandwidth.",
   "panel.statsHud": "Stats HUD",
@@ -315,9 +315,36 @@ if (currentLang !== 'en') {
   if (cached) packs[currentLang] = cached;
 }
 
+// These fork-specific controls must also work offline, without changes to upstream CDN packs.
+const streamLabels = {
+  "panel.auto": ["Auto", "自动", "自動"],
+  "panel.lan": ["LAN", "局域网", "區域網路"],
+  "panel.lanHint": ["Up to {fps} fps on this display. Stream sizing leaves the Mac desktop unchanged.", "当前屏幕目标上限 {fps} FPS。仅调整串流画面，保留 Mac 桌面布局。", "目前螢幕上限 {fps} FPS。僅調整串流畫面，保留 Mac 桌面配置。"],
+  "panel.lanSize": ["Stream size", "串流分辨率", "串流解析度"],
+  "panel.lanFps": ["Frame rate limit", "帧率上限", "影格率上限"],
+  "panel.lanCap": ["Bitrate limit", "码率上限", "位元率上限"],
+  "panel.native": ["Native", "原始分辨率", "原始解析度"],
+  "perf.idle": ["Idle", "空闲", "閒置"],
+  "perf.simple": ["Compact", "简洁", "精簡"],
+  "perf.detail": ["Detailed", "详细", "詳細"],
+  "perf.flow": ["Capture / encode / send / receive / decode / present", "采集 / 编码 / 发送 / 接收 / 解码 / 提交显示", "擷取 / 編碼 / 傳送 / 接收 / 解碼 / 呈現"],
+  "perf.delay": ["Encode / buffer / decode", "编码 / 缓冲 / 解码", "編碼 / 緩衝 / 解碼"],
+  "perf.drop": ["Drops (10s)", "丢帧 (10秒)", "掉幀 (10秒)"],
+  "perf.encoder": ["Host encoder", "主机编码器", "主機編碼器"],
+  "perf.decoder": ["Browser decoder", "浏览器解码器", "瀏覽器解碼器"],
+  "perf.rate": ["Video / target / limit", "视频实收 / 目标 / 上限", "接收 / 目標 / 上限"],
+  "perf.history": ["Decode & drops · 10s / 60s", "解码与丢帧 · 近 10 秒 / 60 秒", "解碼與掉幀 · 近 10 秒 / 60 秒"],
+  "perf.network": ["Network", "网络", "網路"],
+  "perf.target": ["target", "目标", "目標"],
+  "perf.drops": ["dropped", "帧丢失", "掉幀"],
+  "perf.loss": ["loss", "丢包", "封包遺失"]
+};
+
 export function t(key, vars) {
   const table = packs[currentLang];
-  let text = (table && table[key]) ?? (Object.prototype.hasOwnProperty.call(EN_DICT, key) ? EN_DICT[key] : key);
+  const index = currentLang === 'zh-Hans' ? 1 : currentLang === 'zh-Hant' ? 2 : 0;
+  const local = Object.prototype.hasOwnProperty.call(streamLabels, key) ? streamLabels[key][index] : null;
+  let text = (index ? local : null) ?? (table && table[key]) ?? local ?? (Object.prototype.hasOwnProperty.call(EN_DICT, key) ? EN_DICT[key] : key);
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       text = text.replaceAll('{' + k + '}', String(v));

@@ -1,7 +1,7 @@
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
 import { api, getClientId } from './api.js';
-import { resolveOfferMaxSize } from './display-mode.js';
+import { videoCap } from './stream-policy.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
@@ -99,6 +99,7 @@ export function initSession({
   getHost,
   getDisplay,
   getPrefs,
+  streamMode,
   refreshSound,
   scheduleHide,
   onFirstFrame,
@@ -523,6 +524,7 @@ export function initSession({
           connect();
         },
       });
+      session.presentationCount = presentationWatchdog.count;
       session.stopPresentationWatchdog = presentationWatchdog.stop;
       session.resetPresentationWatchdog = presentationWatchdog.reset;
       session.onPresentationPause = presentationWatchdog.onPause;
@@ -583,7 +585,9 @@ export function initSession({
       };
       const transceiver = pc.addTransceiver('video', { direction: 'recvonly' });
       const localCodecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs || [];
-      const streamGeometry = {
+      const plan = streamMode(prefs);
+      const maxSize = plan.size;
+      const streamGeometry = prefs.lan ? plan.geometry : {
         pixelWidth: Math.max(2, Math.floor(Math.round(display.pixelWidth) / 2) * 2),
         pixelHeight: Math.max(2, Math.floor(Math.round(display.pixelHeight) / 2) * 2),
       };
@@ -608,7 +612,10 @@ export function initSession({
         showCursor: false,
         clientId: getClientId(),
       };
-      if (prefs.dataSaver) request.maxBitrateMbps = 3;
+      session.videoCodec = preferred;
+      const cap = videoCap(prefs, plan.geometry, preferred);
+      if (cap !== null) request.maxBitrateMbps = cap;
+      if (prefs.lan) request.lanPerformance = true;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;
       if (preferHdr) {
         request.hdr = true;
@@ -617,7 +624,6 @@ export function initSession({
       else if (hevcAutoFallback && prefs.codec === 'auto') request.preferredCodec = 'H264';
       if (offerMeta?.hevcLevel) request.hevcLevel = offerMeta.hevcLevel;
       if (switchDirection) request.switchDirection = true;
-      const maxSize = resolveOfferMaxSize(touchViewer, streamGeometry, Boolean(prefs.dataSaver));
       if (maxSize) {
         request.maxWidth = maxSize.maxWidth;
         request.maxHeight = maxSize.maxHeight;

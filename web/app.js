@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
-import { resolveOfferMaxSize, sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { planStream, restoreProfile } from './stream-policy.js';
+import { sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -99,40 +100,12 @@ function startViewer() {
   const getSelectionGeneration = () => selectionGeneration;
   const isSelectionCurrent = (generation) => generation === selectionGeneration;
 
-  function availableFps() {
-    const rawHost = Number(display?.refreshRate) || 60;
-    const hostHz = rawHost >= 110 ? 120 : rawHost >= 82 ? 90 : 60;
-    const cap = Math.min(hostHz, viewerHz);
-    return [30, 60, 90, 120].filter((f) => f <= cap);
-  }
   function streamMode(p = prefs) {
-    const dataSaver = Boolean(p?.dataSaver);
-    const tiers = availableFps();
-    return {
-      fps: dataSaver ? 30 : tiers[tiers.length - 1] || 60,
-      maxBitrateMbps: dataSaver ? 3 : null,
-    };
+    return planStream(p, display, viewerHz, touchViewer, getCurrent()?.videoCodec);
   }
 
-  const viewerHzReady = measureViewerHz().then((hz) => {
-    viewerHz = hz;
-    if (display && prefs && !prefs.dataSaver) {
-      const nextFps = streamMode(prefs).fps;
-      if (nextFps > prefs.fps) {
-        prefs.fps = nextFps;
-        refreshBadges();
-        const cur = getCurrent();
-        if (cur?.id && cur.pc?.connectionState === 'connected') {
-          api('/api/sessions/' + encodeURIComponent(cur.id) + '/stream', 'POST', {
-            fps: nextFps,
-            updateBitrate: true,
-            maxBitrateMbps: null,
-          }).catch(() => {});
-        }
-      }
-    }
-    return hz;
-  });
+  // Selection always waits for this measurement before negotiating.
+  const viewerHzReady = measureViewerHz().then(hz => { viewerHz = hz; });
 
   const prefKey = () => 'tailremote.display.' + display.id;
   function save() {
@@ -156,7 +129,7 @@ function startViewer() {
     const curH = isWin ? (display.pixelHeight || display.height) : display.height;
     const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
-    setLabel('qualityButton', prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
+    setLabel('qualityButton', prefs.lan ? t('panel.lan') : prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
   }
 
@@ -383,6 +356,7 @@ function startViewer() {
     if (!isSelectionCurrent(generation)) return;
     const prevSession = getCurrent();
     const prevCodec = prefs?.codec;
+    const previousProfile = prefs;
     const prevHdrActive = Boolean(prefs?.hdr && display?.hdr);
     display = next;
     syncCursorBaked();
@@ -392,12 +366,7 @@ function startViewer() {
       if (parsed && typeof parsed === 'object') saved = parsed;
     } catch {}
     prefs = Object.fromEntries(Object.entries(DEFAULTS).map(([key, value]) => [key, saved[key] ?? value]));
-    if (saved.dataSaver === undefined) {
-      const oldBitrate = String(saved.maxBitrate ?? '');
-      prefs.dataSaver = oldBitrate === '1' || oldBitrate === '6' || (typeof saved.fps === 'number' && saved.fps <= 30);
-    } else {
-      prefs.dataSaver = Boolean(prefs.dataSaver);
-    }
+    Object.assign(prefs, restoreProfile(saved, host.platform === 'macos'));
     prefs.hdr = Boolean(prefs.hdr);
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
@@ -427,7 +396,8 @@ function startViewer() {
       prevCodec === prefs.codec &&
       prevHdrActive === Boolean(prefs.hdr && display.hdr) &&
       !(prefs.audio && !prevSession.audio) &&
-      sameOfferMaxSize(prevSession.offerMaxSize, resolveOfferMaxSize(touchViewer, display, Boolean(prefs.dataSaver)))
+      (!(prefs.lan || previousProfile?.lan) || previousProfile?.fps === prefs.fps) &&
+      sameOfferMaxSize(prevSession.offerMaxSize, streamMode().size)
     ) {
       try {
         while (prevSession.switching) {
@@ -502,6 +472,7 @@ function startViewer() {
     getHost,
     getDisplay,
     getPrefs,
+    streamMode,
     refreshSound,
     scheduleHide,
     onFirstFrame: () => {
@@ -538,6 +509,7 @@ function startViewer() {
   $('dataSaverButton').onclick = () => {
     if (overlay.hostUpdating || !display || !prefs) return;
     session.resetStartupRecovery();
+    prefs.lan = false;
     prefs.dataSaver = true;
     prefs.fps = streamMode(prefs).fps;
     save();

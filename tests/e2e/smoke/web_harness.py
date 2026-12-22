@@ -525,9 +525,76 @@ def run_swap_ctrl_cmd_check(
                 lambda: cdp.evaluate("location.pathname === '/display/swap-2'", session_id),
                 "Ctrl+Alt+2 did not switch to the second physical display",
             )
+            # Use the actual minified UI and a simulated Mac session. Capture the
+            # wire parameters, including the live (no reconnect) bitrate update.
+            cdp.evaluate(
+                """(() => {
+                  window.__lanFetch = window.fetch;
+                  window.__lanStats = RTCPeerConnection.prototype.getStats;
+                  window.__lanRequests = [];
+                  let frame = 0;
+                  RTCPeerConnection.prototype.getStats = async () => {
+                    frame += 60;
+                    return new Map([
+                      ['v', { id:'v', type:'inbound-rtp', kind:'video', codecId:'c',
+                         framesDecoded:frame, framesReceived:frame, framesDropped:0,
+                         frameWidth:1920, frameHeight:1080, bytesReceived:frame*5000,
+                         timestamp:frame*1000/60, packetsLost:0, packetsReceived:frame*3 }],
+                      ['c', { mimeType:'video/H264' }]
+                    ]);
+                  };
+                  window.fetch = (url, opts) => {
+                    if (String(url).endsWith('/stats')) return Promise.resolve(new Response(JSON.stringify({
+                      framesEncoded:frame, framesCaptured:frame, framesSent:frame,
+                      sampleTimeMs: frame*1000/60, bitrateCap:35000000, targetBitrate:18000000,
+                      encoderImplementation:'VideoToolbox', requestedFps:60
+                    })));
+                    if (opts?.body && (url.endsWith('/offer') || url.endsWith('/stream')))
+                      window.__lanRequests.push([url, JSON.parse(opts.body)]);
+                    return window.__lanFetch(url, opts);
+                  };
+                  document.getElementById('qualityButton').click();
+                  document.querySelector('[data-mode="lan"]').click();
+                  const size = document.querySelector('[data-profile="lanSize"]');
+                  size.value = '1080';
+                  size.dispatchEvent(new Event('change'));
+                })()""", session_id)
+            wait_until(
+                lambda: cdp.evaluate("""window.__lanRequests.some(([url,p]) =>
+                  url.endsWith('/offer') && p.lanPerformance && p.displayID === 'swap-2' &&
+                  p.fps === 60 && p.maxWidth === 1920 && p.maxHeight === 1080 &&
+                  [20,25].includes(p.maxBitrateMbps))""", session_id),
+                "Missing LAN offer after switching displays")
+            cdp.evaluate("""(() => {
+              const cap = document.querySelector('[data-profile="lanCap"]');
+              cap.value = '35';
+              cap.dispatchEvent(new Event('change'));
+              document.querySelector('[data-hud] button:last-child').click();
+              document.querySelector('#panel details').open = true;
+            })()""", session_id)
+            wait_until(
+                lambda: cdp.evaluate("""window.__lanRequests.some(([url,p]) =>
+                  url.endsWith('/stream') && p.maxBitrateMbps === 35 && p.updateBitrate) &&
+                  document.getElementById('statsHudText').textContent.includes('60/60 fps') &&
+                  document.querySelector('.readings').textContent.includes('18.0 / 35.0')""", session_id),
+                "Live bitrate update or synchronized LAN telemetry failed")
+            persisted = cdp.evaluate("""(() => {
+              const p = JSON.parse(localStorage.getItem('tailremote.display.swap-2'));
+              const other = JSON.parse(localStorage.getItem('tailremote.display.swap-1') || '{}');
+              document.getElementById('panel').close();
+              return [p.lan,p.lanSize,p.lanCap,p.hud,!!other.lan];
+            })()""", session_id)
+            if persisted != [True, '1080', 35, 'detail', False]:
+                raise RuntimeError(f"LAN profile leaked between displays: {persisted!r}")
+            print("LAN offer, live cap, HUD, diagnostics and independent profiles passed")
     finally:
         cdp.evaluate(
             """(() => {
+              if (window.__lanFetch) {
+                window.fetch = window.__lanFetch;
+                RTCPeerConnection.prototype.getStats = window.__lanStats;
+                localStorage.removeItem('tailremote.display.swap-2');
+              }
               if (window.__swapOrigCreateDC) {
                 RTCPeerConnection.prototype.createDataChannel = window.__swapOrigCreateDC;
                 delete window.__swapOrigCreateDC;

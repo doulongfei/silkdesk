@@ -23,6 +23,7 @@ export function createPresentationWatchdog({
   let rvfcHandle = null;
   let rebindRaf = null;
   let presentedFrames = 0;
+  let compositorCount = null;
   let prevDecoded = null;
   let prevPresented = null;
   let stage = 0;
@@ -43,10 +44,11 @@ export function createPresentationWatchdog({
     rvfcHandle = video.requestVideoFrameCallback(onFrame);
   };
 
-  const onFrame = () => {
+  const onFrame = (_now, metadata) => {
     rvfcHandle = null;
     if (!running || !isSessionActive()) return;
     presentedFrames++;
+    compositorCount = metadata?.presentedFrames ?? presentedFrames;
     stage = 0;
     scheduleRvfc();
   };
@@ -176,6 +178,7 @@ export function createPresentationWatchdog({
   };
 
   return {
+    count: () => compositorCount,
     start,
     stop,
     reset,

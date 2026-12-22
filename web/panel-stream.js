@@ -1,3 +1,5 @@
+import { caps, rates, sizes } from './stream-policy.js';
+import { flow, number } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, t } from './i18n.js';
@@ -105,7 +107,8 @@ export function renderStreamPanel({
   save,
   codecName,
   preference,
-  setDataSaver,
+  setStreamProfile,
+  streamMode,
   refreshHud,
   subscribeRtcStats,
   getLatestRtcStats,
@@ -113,38 +116,47 @@ export function renderStreamPanel({
   showToast,
 }) {
   const prefs = getPrefs();
-  const modeRow = segmentedField(
-    content,
-    t('panel.streamMode'),
-    [
-      ['auto', t('panel.auto')],
-      ['saver', t('panel.dataSaver')],
-    ],
-    prefs.dataSaver ? 'saver' : 'auto',
-    (value) => setDataSaver(value === 'saver'),
-  );
-  const modeButtons = [...modeRow.querySelectorAll('.segmented button')];
-  const syncDataSaverUi = (isSaver) => {
-    if (modeButtons[0]) modeButtons[0].setAttribute('aria-pressed', String(!isSaver));
-    if (modeButtons[1]) modeButtons[1].setAttribute('aria-pressed', String(Boolean(isSaver)));
+  const supportsLan = getHost()?.platform === 'macos';
+  const modes = [['auto', t('panel.auto')], ['saver', t('panel.dataSaver')]];
+  if (supportsLan) modes.push(['lan', t('panel.lan')]);
+  const selectedMode = () => prefs.lan ? 'lan' : prefs.dataSaver ? 'saver' : 'auto';
+  const modeRow = segmentedField(content, t('panel.streamMode'), modes, selectedMode(), value => {
+    if (selectedMode() !== value) setStreamProfile({ dataSaver: value === 'saver', lan: value === 'lan' });
+  });
+  const hint = el('p', t('panel.streamModeDesc'), 'sub');
+  const group = el('div', null, 'lanSettings');
+  content.append(hint, group);
+  const auto = t('panel.automatic');
+  const control = (key, choices) => {
+    const row = selectField(group, t('panel.' + key), choices, String(prefs[key]), v => {
+      setStreamProfile({ [key]: key === 'lanSize' ? v : Number(v) });
+    });
+    row.querySelector('select').dataset.profile = key;
   };
-  content.append(el('p', t('panel.streamModeDesc'), 'sub'));
-  segmentedField(
-    content,
-    t('panel.statsHud'),
-    [
-      ['off', t('panel.off')],
-      ['on', t('panel.on')],
-    ],
-    prefs.hud ? 'on' : 'off',
-    (v) => {
-      const currentPrefs = getPrefs();
-      if (!currentPrefs) return;
-      currentPrefs.hud = v === 'on';
+  if (supportsLan) {
+    control('lanFps', [0, ...rates].map(n => [String(n), n ? n + ' FPS' : auto]));
+    const labels = [auto, '1080p', '1440p', '4K', t('panel.native')];
+    control('lanSize', sizes.map((v, i) => [v, labels[i]]));
+    control('lanCap', caps.map(v => [String(v), v ? v + ' Mbps' : auto]));
+  }
+  const syncDataSaverUi = () => {
+    modeRow.querySelectorAll('button').forEach((b, i) => {
+      b.dataset.mode = modes[i][0];
+      b.setAttribute('aria-pressed', String(modes[i][0] === selectedMode()));
+    });
+    group.hidden = !prefs.lan;
+    hint.textContent = prefs.lan ? t('panel.lanHint', { fps: streamMode(prefs).fps }) : t('panel.streamModeDesc');
+  };
+  syncDataSaverUi();
+  const hud = segmentedField(content, t('panel.statsHud'),
+    [['off', t('panel.off')], ['simple', t('perf.simple')], ['detail', t('perf.detail')]],
+    prefs.hud === 'detail' ? 'detail' : prefs.hud ? 'simple' : 'off',
+    v => {
+      prefs.hud = v === 'detail' ? 'detail' : v === 'simple';
       save();
       refreshHud();
-    },
-  );
+    });
+  hud.dataset.hud = 'true';
   if (getHost()?.platform === 'windows') {
     const cadBtn = el('button', t('panel.sendCad'), 'panelActionBtn');
     cadBtn.type = 'button';
@@ -180,20 +192,23 @@ export function renderStreamPanel({
   if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) renderDesktopKeys(details, input);
   const readings = el('dl', null, 'readings');
   function reading(label) {
-    const value = el('dd', 'Waiting for media…');
+    const value = el('dd', '—');
     readings.append(el('dt', label), value);
     return value;
   }
-  const sender = reading('Host Encoder');
-  const receiver = reading('Browser Decoder');
-  const network = reading('Connection');
+  const pipeline = reading(t('perf.flow'));
+  const sender = reading(t('perf.encoder'));
+  const receiver = reading(t('perf.decoder'));
+  const delay = reading(t('perf.delay'));
+  const bandwidth = reading(t('perf.rate'));
+  const trends = reading(t('perf.history'));
+  const network = reading(t('perf.network'));
   const relayFixRow = el('dd', null, 'relay-fix-row');
   relayFixRow.hidden = true;
   const relayFixBtn = el('button', t('panel.relayFixAction'), 'relay-fix-btn');
   relayFixBtn.type = 'button';
   let relayCopyTimer = null;
   let stopStats = null;
-  let previousSession, previousSender, previousReceiver, samplingSender;
   let lastNetworkPath = '';
   let lastRttText = '';
   let lastMbpsText = '';
@@ -275,109 +290,39 @@ export function renderStreamPanel({
     details.open &&
     details.isConnected;
 
-  function mediaReadout(record, implementation, efficient, timeKey, frameKey, previous) {
-    const count = record[frameKey] - (previous?.[frameKey] ?? 0);
-    const seconds = record[timeKey] - (previous?.[timeKey] ?? 0);
-    return join(
-      record[implementation],
-      record[efficient] === true && 'HW',
-      record.frameWidth && record.frameHeight && record.frameWidth + ' × ' + record.frameHeight,
-      Number.isFinite(record.framesPerSecond) && Math.round(record.framesPerSecond) + ' fps',
-      count > 0 && seconds >= 0 && `${((seconds * 1000) / count).toFixed(1)} ms/f`,
-    );
-  }
-  async function readSender(session) {
-    if (samplingSender || !session?.id || !isVisible(session)) return;
-    samplingSender = true;
-    try {
-      const record = await api('/api/sessions/' + encodeURIComponent(session.id) + '/stats');
-      if (!isVisible(session)) return;
-      sender.textContent =
-        mediaReadout(
-          record,
-          'encoderImplementation',
-          'powerEfficientEncoder',
-          'totalEncodeTime',
-          'framesEncoded',
-          previousSender,
-        ) || 'Waiting for encoder…';
-      lastNetworkPath = record.networkPath || '';
-      renderNetwork();
-      previousSender = record;
-    } catch (error) {
-      if (isVisible(session)) sender.textContent = error?.message || String(error);
-    } finally {
-      samplingSender = false;
-    }
-  }
-  function applyReceiverReport(session, report) {
-    if (session !== getCurrent() || !panel.open || !details.isConnected || !report) return;
-    const inbound = [...report.values()].find(
-      (r) => r.type === 'inbound-rtp' && r.kind === 'video',
-    );
-    if (!inbound) return;
-    const codec = report.get(inbound.codecId)?.mimeType?.split('/')[1];
+  function updateCodec(report, inbound) {
+    const codec = report.get(inbound?.codecId)?.mimeType?.split('/')[1];
     if (codec && getPrefs()?.codec === 'auto')
       codecSelect.options[0].text = t('panel.automaticCodec', { codec });
-    if (!details.open) return;
-    const pair = report.get(report.get(inbound.transportId)?.selectedCandidatePairId);
-    const dt = previousReceiver ? (inbound.timestamp - previousReceiver.timestamp) / 1000 : 0;
-    const bits = (inbound.bytesReceived - previousReceiver?.bytesReceived) * 8;
-    receiver.textContent = join(
-      codec,
-      mediaReadout(
-        inbound,
-        'decoderImplementation',
-        'powerEfficientDecoder',
-        'totalDecodeTime',
-        'framesDecoded',
-        previousReceiver,
-      ),
-      Number.isFinite(inbound.framesDropped) && `dropped ${inbound.framesDropped}`,
-    );
-    lastRttText = Number.isFinite(pair?.currentRoundTripTime)
-      ? `${Math.round(pair.currentRoundTripTime * 1000)} ms RTT`
-      : '';
-    lastMbpsText = dt > 0 && bits >= 0 ? (bits / 1e6 / dt).toFixed(1) + ' Mbps' : '';
-    renderNetwork();
-    previousReceiver = inbound;
+    return codec;
   }
-  const resetSessionStats = (session) => {
-    if (session === previousSession) return;
-    previousSession = session;
-    previousReceiver = previousSender = null;
-    lastNetworkPath = lastRttText = lastMbpsText = '';
-  };
-  const onStatsTick = (session, report, error) => {
-    if (!session?.id || !isVisible(session)) return;
-    resetSessionStats(session);
-    if (error) receiver.textContent = error?.message || String(error);
-    else if (report) applyReceiverReport(session, report);
-    void readSender(session);
-  };
+  function onStatsTick(session, report, error, sample) {
+    if (!isVisible(session)) return;
+    if (error || !sample) {
+      for (const node of [pipeline, sender, receiver, delay, bandwidth, trends, network]) node.textContent = '—';
+      return;
+    }
+    const { stats: s, sender: host, videoIn: video, pair } = sample;
+    const codec = updateCodec(report, video);
+    const resolution = record => record?.frameWidth && record.frameHeight && record.frameWidth + ' × ' + record.frameHeight;
+    pipeline.textContent = join(getDisplay()?.name, s.idle && t('perf.idle'), flow(s), (s.fps || prefs.fps) + ' fps ' + t('perf.target'));
+    sender.textContent = join(host?.encoderImplementation, resolution(host), host?.powerEfficientEncoder && 'HW') || '—';
+    receiver.textContent = join(codec, video.decoderImplementation, resolution(video), video.powerEfficientDecoder && 'HW') || '—';
+    delay.textContent = [s.encMs, s.bufferMs, s.decMs].map(v => number(v, 1)).join(' / ') + ' ms';
+    bandwidth.textContent = [s.mbps, s.target, s.limit].map(v => number(v, 1)).join(' / ') + ' Mbps';
+    trends.textContent = [s.ten, s.minute].map(v => number(v?.decode, 1) + ' fps · ' + number(v?.dropped) + ' ' + t('perf.drops')).join('   /   ');
+    lastNetworkPath = host?.networkPath || '';
+    lastRttText = Number.isFinite(pair?.currentRoundTripTime)
+      ? Math.round(pair.currentRoundTripTime * 1000) + ' ms RTT' : '';
+    lastMbpsText = Number.isFinite(s.loss) ? number(s.loss, 2) + '% ' + t('perf.loss') : '';
+    renderNetwork();
+  }
   details.ontoggle = () => {
     stopStats?.();
-    stopStats = null;
-    if (!details.open) return;
-    const session = getCurrent();
-    if (session?.id && isVisible(session)) {
-      resetSessionStats(session);
-      const cached = getLatestRtcStats?.(session);
-      if (cached) applyReceiverReport(session, cached);
-      void readSender(session);
-    }
-    if (subscribeRtcStats) {
-      stopStats = subscribeRtcStats(onStatsTick);
-    }
+    stopStats = details.open && details.isConnected ? subscribeRtcStats?.(onStatsTick) : null;
   };
-  const current = getCurrent();
-  if (current) {
-    const cached = getLatestRtcStats?.(current);
-    if (cached) applyReceiverReport(current, cached);
-    else current.pc.getStats().then((report) => applyReceiverReport(current, report)).catch((error) => {
-      if (current === getCurrent() && panel.open && details.isConnected) receiver.textContent = error.message;
-    });
-  }
+  const cached = getLatestRtcStats?.(getCurrent());
+  if (cached) updateCodec(cached, [...cached.values()].find(r => r.type === 'inbound-rtp' && r.kind === 'video'));
 
   return {
     syncDataSaverUi,

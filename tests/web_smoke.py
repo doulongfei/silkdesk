@@ -720,11 +720,17 @@ def main() -> int:
                     pass
                 cdp.close()
             if proc is not None and proc.poll() is None:
-                proc.terminate()
+                # Browser.close is asynchronous. Let Chromium finish writing its
+                # profile before sending a signal or removing the temporary directory.
                 try:
                     proc.wait(timeout=3.0)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=3.0)
             server.shutdown()
             server.server_close()
 

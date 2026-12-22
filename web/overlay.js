@@ -1,3 +1,4 @@
+import { createPerformanceWindow, flow, number } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, localizeError, t } from './i18n.js';
@@ -191,6 +192,7 @@ export function initOverlay({
   let updatePollTimer;
   let updatePollGeneration = 0;
   let hudTimer;
+  let hudGeneration = 0;
   let hudPrev = null;
   let hudPath = '';
   let hudPathSession = null;
@@ -242,10 +244,10 @@ export function initOverlay({
       ? latestStats.report
       : null;
 
-  const notifyStats = (targetSession, report, error) => {
+  const notifyStats = (targetSession, report, error, sample) => {
     for (const listener of statsListeners) {
       try {
-        listener(targetSession, report, error);
+        listener(targetSession, report, error, sample);
       } catch {}
     }
   };
@@ -339,10 +341,14 @@ export function initOverlay({
 
   const refreshHud = () => {
     clearInterval(hudTimer);
-    hudPrev = null;
+    const generation = ++hudGeneration;
+    const windowStats = createPerformanceWindow();
+    hudPrev = latestStats = null;
+    let busy = false;
     const hud = $('statsHud');
     const showHud = Boolean(getPrefs()?.hud);
     hud.hidden = !showHud;
+    hud.classList.toggle('detailed', getPrefs()?.hud === 'detail');
     if (showHud) {
       $('statsHudText').textContent = t('hud.connecting');
       $('statsHudDot').className = 'hudDot';
@@ -384,33 +390,44 @@ export function initOverlay({
         }
         return;
       }
-      if (curSession.id) {
+      if (busy || curSession.switching) return;
+      busy = true;
+      // One bounded sender request shared by HUD and diagnostics, plus the regular RTC sample.
+      const abort = new AbortController();
+      const timeout = setTimeout(() => abort.abort(), 850);
+      try {
+        const inspect = getPrefs()?.hud || statsListeners.size > 0;
         const nowMs = Date.now();
-        if (hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000) {
+        const sampleHost = curSession.id && (inspect || hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000);
+        const [report, sender] = await Promise.all([
+          curSession.pc.getStats(),
+          sampleHost ? api('/api/sessions/' + encodeURIComponent(curSession.id) + '/stats',
+            'GET', undefined, { signal: abort.signal }).catch(() => null) : null,
+        ]);
+        if (generation !== hudGeneration || curSession !== getCurrent() || curSession.switching) return;
+        if (sender) {
           hudPathSession = curSession;
           hudPathFetchedAt = nowMs;
-          api('/api/sessions/' + encodeURIComponent(curSession.id) + '/stats')
-            .then((rec) => {
-              if (getCurrent() !== curSession) return;
-              hudPath = rec.networkPath || '';
-              setRevealRelayState(hudPath);
-            })
-            .catch(() => {});
+          hudPath = sender.networkPath || '';
+          setRevealRelayState(hudPath);
         }
-      }
-      try {
-        const report = await curSession.pc.getStats();
-        if (curSession !== getCurrent()) return;
-        latestStats = { session: curSession, report, at: performance.now() };
         recordRtcStats?.(report, curSession.pc);
-        notifyStats(curSession, report, null);
         let videoIn, codec, pair;
         for (const s of report.values()) {
           if (s.type === 'inbound-rtp' && s.kind === 'video') videoIn = s;
           if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s;
         }
         if (videoIn?.codecId) codec = report.get(videoIn.codecId);
-        if (!videoIn) return;
+        if (!videoIn) {
+          notifyStats(curSession, report, null);
+          return;
+        }
+        pair = report.get(report.get(videoIn.transportId)?.selectedCandidatePairId) || pair;
+        const stats = windowStats(curSession, videoIn, sender, curSession.presentationCount?.());
+        const sample = { stats, sender, videoIn, pair };
+        latestStats = { session: curSession, report, at: performance.now() };
+        notifyStats(curSession, report, null, sample);
+        if (codec?.mimeType) curSession.videoCodec = codec.mimeType.split('/').pop().replaceAll('.', '').toUpperCase();
         const now = videoIn.timestamp;
         const bytes = videoIn.bytesReceived ?? 0;
         const recv = videoIn.packetsReceived ?? 0;
@@ -428,7 +445,7 @@ export function initOverlay({
           framesDroppedDelta = Math.max(0, dropped - hudPrev.dropped);
         }
         hudPrev = { session: curSession, now, bytes, recv, lost, dropped };
-        const fps = Number.isFinite(videoIn.framesPerSecond) ? Math.round(videoIn.framesPerSecond) : null;
+        const fps = stats.decode ?? videoIn.framesPerSecond;
         const rtt = Number.isFinite(pair?.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null;
         const barState =
           (rtt !== null && rtt >= 260) || lossPct >= 4
@@ -467,13 +484,21 @@ export function initOverlay({
         const relayLabel = hudPath.startsWith('relay:') ? formatNetworkPath(hudPath) : null;
         const parts = [
           codec?.mimeType ? codec.mimeType.split('/')[1]?.toUpperCase() : null,
-          fps !== null ? fps + ' fps' : null,
+          videoIn.powerEfficientDecoder === true ? 'HW' : null,
+          videoIn.frameWidth && videoIn.frameHeight ? videoIn.frameWidth + '×' + videoIn.frameHeight : null,
+          stats.idle ? t('perf.idle') : number(fps) + '/' + (stats.fps || getPrefs().fps) + ' fps',
           rtt !== null ? rtt + ' ms' : null,
           relayLabel,
           mbps !== null ? mbps.toFixed(1) + ' Mbps' : null,
           lossPct >= 0.1 ? t('hud.loss', { pct: lossPct.toFixed(1) }) : t('hud.loss', { pct: '0' }),
         ].filter(Boolean);
-        $('statsHudText').textContent = parts.join(' · ') || t('hud.waiting');
+        if (getPrefs().hud === 'detail') {
+          parts.push('\n' + t('perf.flow') + '  ' + flow(stats));
+          parts.push('\n' + t('perf.delay') + '  ' +
+            [stats.encMs, stats.bufferMs, stats.decMs].map(v => number(v, 1)).join(' / ') + ' ms');
+          parts.push(t('perf.drop') + ' ' + number(stats.ten?.dropped));
+        }
+        $('statsHudText').textContent = parts.join(' · ').replaceAll(' · \n', '\n');
         const state =
           (rtt !== null && rtt >= 100) || lossPct >= 3
             ? 'err'
@@ -482,7 +507,10 @@ export function initOverlay({
               : 'ok';
         $('statsHudDot').className = 'hudDot ' + state;
       } catch (err) {
-        if (curSession === getCurrent()) notifyStats(curSession, null, err);
+        if (generation === hudGeneration && curSession === getCurrent()) notifyStats(curSession, null, err);
+      } finally {
+        busy = false;
+        clearTimeout(timeout);
       }
     };
     if (document.visibilityState !== 'visible') return;
@@ -507,7 +535,7 @@ export function initOverlay({
       `ice=${session?.pc?.iceConnectionState || ice}`,
       `conn=${session?.pc?.connectionState || conn}`,
     ];
-    if (prefs) statusParts.push(`codec=${prefs.codec}, fps=${prefs.fps}, mode=${prefs.dataSaver ? 'dataSaver' : 'auto'}`);
+    if (prefs) statusParts.push(`codec=${prefs.codec}, fps=${prefs.fps}, mode=${prefs.lan ? 'lan' : prefs.dataSaver ? 'dataSaver' : 'auto'}`);
     if (host?.networkPath) statusParts.push(`path=${host.networkPath}`);
     if (host?.virtualDisplayDriverDisabled) statusParts.push('vdd=disabled');
     if (diag.hostErrorCode) statusParts.push(`hostCause=${diag.hostErrorCode}`);
@@ -677,6 +705,7 @@ export function initOverlay({
     if (document.visibilityState !== 'visible') {
       clearInterval(hudTimer);
       hudTimer = null;
+      hudGeneration++;
       return;
     }
     if (getPrefs?.()) refreshHud();

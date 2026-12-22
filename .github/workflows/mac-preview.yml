@@ -1,6 +1,11 @@
 name: Mac keyboard preview
 on:
   workflow_dispatch:
+    inputs:
+      cross:
+        description: Cross-compile arm64 on an Intel runner (no launch test)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -11,7 +16,7 @@ permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-26
+    runs-on: ${{ (inputs.cross || contains(github.event.head_commit.message, '[cross-arm64]')) && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -28,13 +33,12 @@ jobs:
           ESBUILD_VERSION: '0.28.2'
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
           BEST=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc' | sort -V | tail -n 1)
           export DEVELOPER_DIR="$BEST/Contents/Developer"
           xcodebuild -version
           command -v xz || brew install xz
           npm install --prefix "$RUNNER_TEMP/tools" --no-save --ignore-scripts "esbuild@$ESBUILD_VERSION"
-          export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+          export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/.bin/esbuild"
           ./tailrtc/scripts/build_mbedtls_min.sh
           /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.4.0' macos/Packaging/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.$GITHUB_RUN_NUMBER" macos/Packaging/Info.plist
@@ -47,17 +51,26 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app"
           lipo -verify_arch arm64 "$bin"
           grep -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/app.js"
-          "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
-          pid=$!
-          sleep 4
-          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
-          kill -TERM "$pid"
+          file "$bin"
+          if [[ "$(uname -m)" = arm64 ]]; then
+            "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
+            pid=$!
+            sleep 4
+            if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
+            kill -TERM "$pid"
+          else
+            echo "Cross-compiled for Apple Silicon. Launch test requires arm64." >> "$GITHUB_STEP_SUMMARY"
+          fi
           mkdir -p dist
           ditto "$app" "dist/TailRemote Keys.app"
           ln -s /Applications dist/Applications
           dmg=TailRemote-Keys-arm64.dmg
           hdiutil create -volname 'TailRemote Keys' -srcfolder dist -format UDZO "$dmg"
           hdiutil verify "$dmg"
+          mount="$RUNNER_TEMP/verify-image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          codesign --verify --deep --strict "$mount/TailRemote Keys.app"
+          hdiutil detach "$mount"
           shasum -a 256 "$dmg" | tee "$dmg.sha256" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

@@ -37,8 +37,7 @@ final class StubUpdaterURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var handler: Handler?
 
-    // A URLProtocolClient may re-enter stopLoading synchronously on completion.
-    private let stateLock = NSRecursiveLock()
+    private let stateLock = NSLock()
     private var stopped = false
 
     static func installHandler(_ next: Handler?) {
@@ -46,10 +45,10 @@ final class StubUpdaterURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private func performIfActive(_ work: () -> Void) {
-        stateLock.withLock {
-            guard !stopped else { return }
-            work()
-        }
+        // Completion may trigger stopLoading on the URL loading system's queue.
+        // Do not hold our state lock across a callback into URLSession.
+        guard !stateLock.withLock({ stopped }) else { return }
+        work()
     }
 
     func respond(status: Int = 200, headers: [String: String]? = nil, data: Data? = nil, finish: Bool = true) {

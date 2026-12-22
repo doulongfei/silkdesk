@@ -366,6 +366,8 @@ def run_swap_ctrl_cmd_check(
             "isVirtual": False,
         }
     ]
+    if not is_mac:
+        status_state["displays"].append(dict(status_state["displays"][0], id="swap-2", primary=False))
     cdp.evaluate(
         """(() => {
           localStorage.removeItem('tailremote.swapCtrlCmd');
@@ -480,6 +482,49 @@ def run_swap_ctrl_cmd_check(
             or res.get("storedOff") != "0"
         ):
             raise RuntimeError(f"Cross-OS Swap Ctrl / Cmd E2E check failed: {res!r}")
+        if not is_mac:
+            # Exercise the actual viewer and capture its outgoing data-channel frames.
+            result = cdp.evaluate(
+                """(() => {
+                  const stage = document.getElementById('stage');
+                  document.getElementById('qualityButton').click();
+                  const menu = document.querySelector('[data-physical-key=AltLeft]');
+                  if (!menu) return 'No modifier selector';
+                  menu.value = 'Meta';
+                  menu.dispatchEvent(new Event('change'));
+                  document.getElementById('panel').close();
+                  stage.focus();
+                  const frames = window.__swapKeyFrames;
+                  frames.length = 0;
+                  const fire = (type, code, init) => stage.dispatchEvent(new KeyboardEvent(
+                    type, { code, bubbles: true, cancelable: true, ...init }));
+                  fire('keydown', 'AltLeft', { altKey: true });
+                  fire('keydown', 'KeyS', { altKey: true });
+                  fire('keyup', 'KeyS', { altKey: true });
+                  fire('keyup', 'AltLeft', {});
+                  const mapped = frames.map(f => [f.op, f.code, f.mods]);
+                  frames.length = 0;
+                  const chord = { altKey: true, ctrlKey: true };
+                  fire('keydown', 'ControlLeft', { ctrlKey: true });
+                  fire('keydown', 'AltLeft', chord);
+                  fire('keydown', 'Digit2', chord);
+                  fire('keydown', 'Digit2', { ...chord, repeat: true });
+                  fire('keyup', 'AltLeft', { ctrlKey: true });
+                  fire('keyup', 'ControlLeft', {});
+                  fire('keyup', 'Digit2', {});
+                  return [mapped, frames.map(f => f.code), frames.at(-1)?.mods];
+                })()""",
+                session_id,
+            )
+            if result != [
+                [[5, "MetaLeft", 8], [5, "KeyS", 8], [6, "KeyS", 8], [6, "MetaLeft", 0]],
+                ["ControlLeft", "MetaLeft", "ControlLeft", "MetaLeft"], 0,
+            ]:
+                raise RuntimeError(f"Desktop shortcut event mismatch: {result!r}")
+            wait_until(
+                lambda: cdp.evaluate("location.pathname === '/display/swap-2'", session_id),
+                "Ctrl+Alt+2 did not switch to the second physical display",
+            )
     finally:
         cdp.evaluate(
             """(() => {
@@ -488,6 +533,7 @@ def run_swap_ctrl_cmd_check(
                 delete window.__swapOrigCreateDC;
               }
               localStorage.removeItem('tailremote.swapCtrlCmd');
+              localStorage.removeItem('tailremote.desktopKeys.v1');
             })()""",
             session_id,
         )

@@ -1,0 +1,67 @@
+name: Mac keyboard preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mac-preview.yml'
+      - 'web/desktop-keys.js'
+      - 'tests/desktop-keys.test.mjs'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test viewer
+        run: |
+          node --test tests/*.test.mjs
+          python3 scripts/minify-web.py --check web
+      - name: Build Apple Silicon release with an ad hoc signature
+        env:
+          SIGN_IDENTITY: '-'
+          ARCH: arm64
+          ESBUILD_VERSION: '0.28.2'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          BEST=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|rc' | sort -V | tail -n 1)
+          export DEVELOPER_DIR="$BEST/Contents/Developer"
+          xcodebuild -version
+          command -v xz || brew install xz
+          npm install --prefix "$RUNNER_TEMP/tools" --no-save --ignore-scripts "esbuild@$ESBUILD_VERSION"
+          export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/@esbuild/darwin-arm64/bin/esbuild"
+          ./tailrtc/scripts/build_mbedtls_min.sh
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.4.0' macos/Packaging/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.$GITHUB_RUN_NUMBER" macos/Packaging/Info.plist
+          ./macos/build.sh --release
+      - name: Verify keyboard assets, executable and launch
+        run: |
+          set -euo pipefail
+          app=macos/.build/TailRemote.app
+          bin="$app/Contents/MacOS/TailRemote"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          lipo -verify_arch arm64 "$bin"
+          grep -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/app.js"
+          "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
+          pid=$!
+          sleep 4
+          if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
+          kill -TERM "$pid"
+          mkdir -p dist
+          ditto "$app" "dist/TailRemote Keys.app"
+          ln -s /Applications dist/Applications
+          dmg=TailRemote-Keys-arm64.dmg
+          hdiutil create -volname 'TailRemote Keys' -srcfolder dist -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          shasum -a 256 "$dmg" | tee "$dmg.sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TailRemote-Keys-arm64
+          path: TailRemote-Keys-arm64.dmg*
+          if-no-files-found: error
+          compression-level: 0

@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
-import { t } from './i18n.js';
+import { getLanguage, t } from './i18n.js';
+import { prefixes, sources } from './desktop-keys.js';
 import { canSwapCtrlCmd } from './input.js';
 
 export function formatNetworkPath(path) {
@@ -51,6 +52,43 @@ function selectField(parent, label, choices, selected, onChange) {
   row.append(el('span', label), select);
   parent.append(row);
   return row;
+}
+
+function renderDesktopKeys(details, input) {
+  const keys = input.desktopKeys;
+  const zh = getLanguage().startsWith('zh');
+  const group = el('details');
+  group.append(el('summary', zh ? '切屏快捷键与按键映射' : 'Display shortcuts & key mapping'));
+  const choices = prefixes.map(p => [p, p === 'off' ? t('panel.off') : p]);
+  const prefix = selectField(group, zh ? '快捷键组合' : 'Shortcut keys', choices, keys.prefix, value => {
+    keys.prefix = value;
+    input.saveDesktopKeys();
+  });
+  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏。先识别快捷键，再映射按键。'
+    : 'Add 1–9 for a display, ← / → to cycle, or F for full screen. Shortcuts use physical keys before remapping.';
+  group.append(el('p', hint, 'sub'));
+  const options = [['', zh ? '跟随默认设置' : 'Use default'], ['Meta', '⌘ Command'], ['Alt', '⌥ Option'], ['Control', '⌃ Control']];
+  for (const code of sources) {
+    const side = code.endsWith('Left') ? (zh ? '左' : 'Left ') : (zh ? '右' : 'Right ');
+    const key = code.startsWith('Control') ? 'Ctrl' : code.startsWith('Meta') ? 'Win / ⌘' : 'Alt';
+    const row = selectField(group, side + key, options, keys.map[code] || '', value => {
+      if (value) keys.map[code] = value;
+      else delete keys.map[code];
+      input.saveDesktopKeys();
+    });
+    row.querySelector('select').dataset.physicalKey = code;
+  }
+  const reset = el('button', zh ? '重置快捷键与映射' : 'Reset shortcuts & mappings');
+  reset.type = 'button';
+  reset.onclick = () => {
+    keys.prefix = prefixes[0];
+    keys.map = {};
+    input.saveDesktopKeys();
+    prefix.querySelector('select').value = keys.prefix;
+    for (const select of group.querySelectorAll('[data-physical-key]')) select.value = '';
+  };
+  group.append(reset);
+  details.append(group);
 }
 
 export function renderStreamPanel({
@@ -139,6 +177,7 @@ export function renderStreamPanel({
     segmentedField(details, t('panel.swapCtrlCmd'), [['off', t('panel.off')], ['on', t('panel.on')]],
       getSwapCtrlCmd?.() ? 'on' : 'off', (v) => setSwapCtrlCmd?.(v === 'on'));
   }
+  if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) renderDesktopKeys(details, input);
   const readings = el('dl', null, 'readings');
   function reading(label) {
     const value = el('dd', 'Waiting for media…');

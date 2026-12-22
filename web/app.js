@@ -602,6 +602,11 @@ function startViewer() {
     mode: () => (prefs?.touch === 'direct' ? 'direct' : 'mouse'),
     getHost,
     getSwapCtrlCmd,
+    getDisplay,
+    runShortcut: ({ display: target, fullscreen }) => {
+      if (fullscreen) $('full').click();
+      else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
+    },
     send: (data) => getCurrent()?.sendInput(data) ?? false,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,

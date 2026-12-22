@@ -1,5 +1,6 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
-import { canSwapCtrlCmd, isClipboardShortcut, isMetaCode, modifierBits, swapCodes, swapModBits } from './input-soft-keyboard.js';
+import { canSwapCtrlCmd, isClipboardShortcut, isMetaCode, modifierBits } from './input-soft-keyboard.js';
+import { mappedFlags, mappedKey, readKeys, saveKeys, shortcut } from './desktop-keys.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -9,7 +10,7 @@ export { canSwapCtrlCmd };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   let flushPendingTapRef = null;
@@ -194,7 +195,11 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const pendingModReleases = new Map();
   const { latched } = state;
   const swapEnabled = () => Boolean(getSwapCtrlCmd?.() && canSwapCtrlCmd(getHost?.()?.platform, touchViewer));
-  const mapWireCode = (code) => (swapEnabled() ? (swapCodes[code] || code) : code);
+  const desktopKeys = readKeys();
+  const useDesktopKeys = () => !touchViewer && getHost?.()?.platform === 'macos';
+  const customMap = () => useDesktopKeys() ? desktopKeys.map : null;
+  const mapWireCode = code => mappedKey(code, customMap(), swapEnabled());
+  const localKeys = new Set();
   const hasPhysicalMeta = () => held.has('MetaLeft') || held.has('MetaRight');
   const hasPhysicalControl = () =>
     held.has('ControlLeft') || held.has('ControlRight') ||
@@ -248,14 +253,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     );
   }
   function modifiers(event) {
-    let flags = rawEventModifiers(event);
-    if (swapEnabled()) flags = swapModBits(flags);
+    let flags = eventModifiers(event);
     for (const code of latched) flags |= modifierBits[code];
     return flags;
   }
   function eventModifiers(event) {
-    const flags = rawEventModifiers(event);
-    return swapEnabled() ? swapModBits(flags) : flags;
+    return mappedFlags(rawEventModifiers(event), held, customMap(), swapEnabled());
   }
   function key(action, code, flags = 0, repeat = false) {
     flushPendingTapRef?.();
@@ -490,6 +493,23 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   function hardwareKey(event) {
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
+    // Match physical chords before remapping. Consume repeats and the matching
+    // keyup even if the user released Ctrl first, or the session reconnected.
+    if (localKeys.has(raw)) {
+      if (!down || !event.repeat) localKeys.delete(raw);
+      if (!down || event.repeat) { event.preventDefault(); return; }
+    }
+    if (down && runShortcut && useDesktopKeys() && !event.repeat &&
+        !panelEl?.open && !held.has('AltRight') && !held.has(raw)) {
+      const action = shortcut(event, desktopKeys.prefix, getHost().displays || [], getDisplay?.()?.id);
+      if (action) {
+        event.preventDefault();
+        localKeys.add(raw);
+        releaseAll();
+        runShortcut(action);
+        return;
+      }
+    }
     let code;
     if (down) {
       const entry = resolvedCodes.get(raw);
@@ -518,7 +538,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (!code) return;
     }
     const rawMods = rawEventModifiers(event);
-    const mods = swapEnabled() ? swapModBits(rawMods) : rawMods;
+    const mods = eventModifiers(event);
     if (down && getHost?.()?.platform === 'windows' &&
         (mods & 2) && (mods & 4) && !(mods & 8) &&
         (code === 'End' || code === 'Delete')) {
@@ -533,7 +553,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         metaChordKeys.add(code);
       }
     }
-    const clipAction = down && !event.repeat ? isClipboardShortcut(code, rawMods) : null;
+    const clipAction = down && !event.repeat ? isClipboardShortcut(code, mods) : null;
     if (clipAction === 'paste' && onBeforePaste) {
       const isNativePaste = isMacClient
         ? (event.metaKey && !event.ctrlKey && !event.shiftKey)
@@ -579,12 +599,15 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     let wireCode;
     if (down) {
       held.add(code);
-      wireCode = mapWireCode(code);
-      if (wireCode !== code) physicalToWire.set(code, wireCode);
+      wireCode = physicalToWire.get(code) || mapWireCode(code);
+      const duplicate = isMod && [...physicalToWire.values()].includes(wireCode);
+      if (isMod) physicalToWire.set(code, wireCode);
+      if (duplicate) return;
     } else {
       held.delete(code);
       wireCode = physicalToWire.get(code) || code;
       physicalToWire.delete(code);
+      if (isMod && [...physicalToWire.values()].includes(wireCode)) return;
       if (metaChordKeys.size) {
         if (isMetaCode(code)) {
           if (!hasPhysicalMeta()) flushMetaChordKeys(mods);
@@ -712,6 +735,11 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   return {
     releaseAll,
+    desktopKeys,
+    saveDesktopKeys() {
+      releaseAll();
+      saveKeys(desktopKeys);
+    },
     sendSas,
     openSoftKeyboard,
     closeSoftKeyboard,

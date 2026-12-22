@@ -13,6 +13,7 @@ struct MediaTransportOfferOptions {
     var hostIPs: [String]
     var direct: Bool = false
     var fixedBenchmarkBitrateBps: Int? = nil
+    var lanPerformance = false
 }
 
 struct MediaTransportAnswerResult {
@@ -217,7 +218,7 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false) async throws -> (sessionID: String, sdp: String) {
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
@@ -270,7 +271,8 @@ final class MediaEngine {
                 audio: audio,
                 hostIPs: hostIPs,
                 direct: direct,
-                fixedBenchmarkBitrateBps: fixedRateBps
+                fixedBenchmarkBitrateBps: fixedRateBps,
+                lanPerformance: lanPerformance && direct
             )
             let result = try await transport.negotiateOffer(options) { limits in
                 session.startPreparing(displayID: displayID, fps: fps, limits: limits, maxSize: maxCaptureSize, showCursor: showCursor)
@@ -363,6 +365,10 @@ final class MediaEngine {
         #endif
         var result = await session.transport.stats(includeExtended: includeExtended)
         guard sessions[sessionID] === session else { return nil }
+        let capture = session.capture.captureCounters()
+        result["framesCaptured"] = capture.frames
+        result["idleSamples"] = capture.idle
+        result["sampleTimeMs"] = Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0
         if !session.direct, let viewerID = session.viewer?.ID,
            let path = TSAccess.connectionPath(for: viewerID, fallback: session.viewer?.networkPath) {
             result["networkPath"] = path

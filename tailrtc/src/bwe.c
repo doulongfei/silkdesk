@@ -29,13 +29,18 @@ static uint32_t clamp_u32(double v, uint32_t lo, uint32_t hi)
 
 void tailrtc_bwe_init(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps)
 {
+    tailrtc_bwe_init_with_start(bwe, min_bps, max_bps, 0);
+}
+
+void tailrtc_bwe_init_with_start(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps, uint32_t hint_bps)
+{
     if (!bwe) return;
     memset(bwe, 0, sizeof(*bwe));
     bwe->min_bps = min_bps > 0 ? min_bps : BWE_DEFAULT_MIN_BPS;
     bwe->max_bps = max_bps > 0 ? max_bps : BWE_DEFAULT_MAX_BPS;
     if (bwe->max_bps < bwe->min_bps) bwe->max_bps = bwe->min_bps;
 
-    uint32_t start_bps = clamp_u32(4000000.0, bwe->min_bps, bwe->max_bps);
+    uint32_t start_bps = clamp_u32(hint_bps ? hint_bps : 4000000u, bwe->min_bps, bwe->max_bps);
     bwe->delay_target_bps = start_bps;
     bwe->loss_target_bps = bwe->max_bps;
     bwe->target_bps = start_bps;

@@ -99,6 +99,14 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastContentHostNs: Int64 = 0
     private var lastFrameWasMotion = false
     private var queueFps: Int = 60
+    private var contentFrames = 0
+    private var idleSamples = 0
+
+    // Count new content only. Settle frames, retries and keyframe refreshes are not new captures.
+    func captureCounters() -> (frames: Int, idle: Int) {
+        queue.sync { (contentFrames, idleSamples) }
+    }
+
     private var recentMotionIntervalMs: Int = 0
     private var settleFramesRemaining = 0
     private var settleArmed = false
@@ -645,10 +653,12 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 #endif
                 return
             }
+            contentFrames += 1
             Self.tagColorSpace(image, wideGamut: queueWideGamut)
             if awaitingFirstPicture { firstPictureBuffer = image }
             handleCapturedFrameLocked(image, timestampNs: stamp.value, forceKeyFrame: false)
         case .idle:
+            idleSamples += 1
             guard stamp.value - lastSubmissionNs >= 250_000_000, let image = firstPictureBuffer else {
                 #if !TAILREMOTE_RELEASE_APP
                 trace?.append("\(Double(stamp.value) / 1_000_000),\(entered),0,\(status),\(displayed)")

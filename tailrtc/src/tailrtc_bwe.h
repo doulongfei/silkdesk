@@ -135,6 +135,7 @@ typedef struct tailrtc_bwe_s {
 } tailrtc_bwe_t;
 
 void tailrtc_bwe_init(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps);
+void tailrtc_bwe_init_with_start(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps, uint32_t hint_bps);
 void tailrtc_bwe_set_limits(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps);
 void tailrtc_bwe_on_rtt(tailrtc_bwe_t *bwe, double rtt_ms, int64_t now_us);
 int tailrtc_bwe_on_initial_rtt(tailrtc_bwe_t *bwe, double rtt_ms, uint32_t *out_new_target_bps);

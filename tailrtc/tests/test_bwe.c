@@ -1215,8 +1215,22 @@ static void test_wan_app_limited_burst_and_lan_ramp(void)
     CHECK(lan.phase2_end_target_bps >= 50000000u);
 }
 
+static void test_start_hint(void)
+{
+    tailrtc_bwe_t bwe;
+    uint32_t bps = 0;
+    tailrtc_bwe_init_with_start(&bwe, 300000u, 35000000u, 8000000u);
+    CHECK(bwe.target_bps == 8000000u && bwe.min_bps == 300000u);
+    CHECK(tailrtc_bwe_on_initial_rtt(&bwe, 1.0, &bps) && bps == 18000000u);
+    tailrtc_bwe_init_with_start(&bwe, 300000u, 3000000u, 8000000u);
+    CHECK(bwe.target_bps == 3000000u);
+    tailrtc_bwe_init_with_start(&bwe, 300000u, 35000000u, 0);
+    CHECK(bwe.target_bps == 4000000u);
+}
+
 int main(void)
 {
+    test_start_hint();
     test_twcc_malformed_and_truncated();
     test_trendline_overuse_and_recovery();
     test_twcc_status_vector_and_loss();

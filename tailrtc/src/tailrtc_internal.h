@@ -578,6 +578,7 @@ struct tailrtc_s {
     tailrtc_rtp_hist_entry_t rtp_history[TAILRTC_HISTORY_SLOTS];
 
     /* Atomic bitrate limit updates from API thread -> I/O thread */
+    _Atomic uint32_t start_bps;
     _Atomic uint32_t desired_min_bps;
     _Atomic uint32_t desired_max_bps;
     _Atomic int limits_dirty;

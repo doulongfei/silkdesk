@@ -147,6 +147,7 @@ extension HostController {
         let preferredCodec: String?
         let hevcLevel: Int?
         let maxCaptureSize: (width: Int, height: Int)?
+        let lanPerformance: Bool
         let trace: Bool
         let switchDirection: Bool
         let clientID: String?
@@ -169,6 +170,10 @@ extension HostController {
             throw PlatformError("Unsupported frame rate.", status: 400)
         }
         let maxBitrateMbps = try JSONObject.optInt(o, "maxBitrateMbps")
+        let lan = try JSONObject.optBool(o, "lanPerformance") == true
+        if lan, let cap = maxBitrateMbps, !(10...50).contains(cap) {
+            throw PlatformError("LAN bitrate must be 10–50 Mbps.", status: 400)
+        }
         let showCursor = try JSONObject.optBool(o, "showCursor") == true
         let codec = try JSONObject.optString(o, "codec")
         let preferredCodec = try JSONObject.optString(o, "preferredCodec")
@@ -190,7 +195,7 @@ extension HostController {
             sdp: sdp, display: display, fps: fps, audio: audio,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hevcLevel: hevcLevel,
-            maxCaptureSize: maxCaptureSize, trace: trace, switchDirection: switchDirection,
+            maxCaptureSize: maxCaptureSize, lanPerformance: lan, trace: trace, switchDirection: switchDirection,
             clientID: clientID
         )
     }
@@ -234,7 +239,7 @@ extension HostController {
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 ownerClientIP: Self.normalizeClientIP(req.clientIP),
-                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace
+                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, lanPerformance: parsed.lanPerformance
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]
         } catch {
@@ -275,6 +280,9 @@ extension HostController {
             }
             let maxBitrateMbps = try JSONObject.optInt(body, "maxBitrateMbps")
             let updateBitrate = try JSONObject.optBool(body, "updateBitrate") == true
+            if let cap = maxBitrateMbps, updateBitrate, !(1...50).contains(cap) {
+                throw PlatformError("Unsupported bitrate.", status: 400)
+            }
             let fps = try JSONObject.optInt(body, "fps")
             let showCursor = try JSONObject.optBool(body, "showCursor")
             if let fps, !Self.supportedFrameRates.contains(fps) {

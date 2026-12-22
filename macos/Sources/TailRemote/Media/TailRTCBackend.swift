@@ -468,7 +468,8 @@ final class TailRTCSession {
         let capMbps = min(max(options.maxBitrateMbps ?? 25, 1), 50)
         let capBps = capMbps * 1_000_000
         let fixedBps = options.fixedBenchmarkBitrateBps
-        let initialBitrateBps = fixedBps ?? min(capBps, 4_000_000)
+        let initialBitrateBps = fixedBps ?? min(capBps, options.lanPerformance ? 8_000_000 : 4_000_000)
+        tailrtc_set_start_bitrate(rtc, UInt32(initialBitrateBps))
 
         let requestedRaw = (options.codec ?? "auto").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let preferredRaw = (options.preferredCodec ?? "H264").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -688,7 +689,7 @@ final class TailRTCSession {
         tailrtc_get_stats(rtc, &st)
         updateCachedRttMs(st.rtt_ms)
         let encSnap = encoderSnapshot()
-        let currentTargetBps = stateLock.withLock { $0.targetBitrateBps }
+        let (currentTargetBps, ceiling) = stateLock.withLock { ($0.targetBitrateBps, $0.maxBitrateCapBps) }
 
         var result: [String: Any] = [
             "encoderImplementation": encSnap.name,
@@ -699,10 +700,12 @@ final class TailRTCSession {
             "framesEncoded": encSnap.frames,
             "totalEncodeTime": encSnap.totalEncodeSec,
             "avgEncodeMs": encSnap.avgEncodeMs,
-            "qualityLimitationReason": "none"
+            "bitrateCap": ceiling,
+            "targetBitrate": min(ceiling, currentTargetBps),
+            "framesSent": Int(st.frames_sent),
+            "requestedFps": encodeLock.withLock { targetFps }
         ]
         if includeExtended {
-            result["framesSent"] = Int(st.frames_sent)
             result["keyFramesEncoded"] = Int(st.keyframes_sent)
             result["packetsSent"] = Int(st.packets_sent)
             result["bytesSent"] = Int(st.bytes_sent)

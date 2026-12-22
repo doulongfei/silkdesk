@@ -115,6 +115,9 @@ void tailrtc_set_tailscale_only(tailrtc_t *rtc, int enabled);
  */
 void tailrtc_set_bitrate_limits(tailrtc_t *rtc, uint32_t min_bps, uint32_t max_bps);
 
+/* Optional pre-offer starting point, clamped to the bitrate limits. 0 restores the default. */
+void tailrtc_set_start_bitrate(tailrtc_t *rtc, uint32_t start_bps);
+
 /*
  * Parses an SDP Offer, starts the dedicated ICE/DTLS/SRTP/RTCP I/O thread,
  * and writes an RFC 4566/8843 SDP Answer into answer_buf.

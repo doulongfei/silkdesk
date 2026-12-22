@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - lan-performance
     paths:
       - 'web/**'
       - 'scripts/minify-web.py'
@@ -258,7 +259,7 @@ jobs:
     if: >-
       needs.changes.outputs.macos == 'true' &&
       (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
-    runs-on: macos-15
+    runs-on: ${{ contains(github.event.head_commit.message, '[cross-arm64]') && 'macos-26-intel' || 'macos-15' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

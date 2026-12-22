@@ -250,6 +250,7 @@ tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
     atomic_init(&rtc->dtls_connected, 0);
     atomic_init(&rtc->dtls_failed, 0);
     atomic_init(&rtc->disconnected_notified, 0);
+    atomic_init(&rtc->start_bps, 0);
     atomic_init(&rtc->desired_min_bps, rtc->config.min_bitrate_bps);
     atomic_init(&rtc->desired_max_bps, rtc->config.max_bitrate_bps);
     atomic_init(&rtc->limits_dirty, 0);
@@ -443,6 +444,11 @@ void tailrtc_set_tailscale_only(tailrtc_t *rtc, int enabled)
     atomic_store_explicit(&rtc->tailscale_only, v, memory_order_release);
 }
 
+void tailrtc_set_start_bitrate(tailrtc_t *rtc, uint32_t start_bps)
+{
+    if (rtc) atomic_store_explicit(&rtc->start_bps, start_bps, memory_order_release);
+}
+
 void tailrtc_set_bitrate_limits(tailrtc_t *rtc, uint32_t min_bps, uint32_t max_bps)
 {
     if (!rtc) {
@@ -598,7 +604,8 @@ int tailrtc_handle_offer(tailrtc_t *rtc,
     /* Apply any pre-negotiation bitrate limits before I/O thread starts */
     uint32_t init_min = atomic_load_explicit(&rtc->desired_min_bps, memory_order_acquire);
     uint32_t init_max = atomic_load_explicit(&rtc->desired_max_bps, memory_order_acquire);
-    tailrtc_bwe_init(&rtc->bwe, init_min, init_max);
+    tailrtc_bwe_init_with_start(&rtc->bwe, init_min, init_max,
+                               atomic_load_explicit(&rtc->start_bps, memory_order_acquire));
     atomic_store_explicit(&rtc->limits_dirty, 0, memory_order_release);
 
     if (tailrtc_dtls_start(rtc->dtls,

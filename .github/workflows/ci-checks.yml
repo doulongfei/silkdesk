@@ -277,19 +277,8 @@ jobs:
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'
           NSUnbufferedIO: 'YES'
-        timeout-minutes: 15
-        run: |
-          set -euo pipefail
-          swift build --build-tests --package-path macos --disable-automatic-resolution
-          # Capture a stack sample only if the XCTest process stalls on the runner.
-          (
-            sleep 100
-            pid=$(pgrep -x xctest | head -1) || exit 0
-            sample "$pid" 2 -file "$RUNNER_TEMP/xctest-sample.txt" && head -220 "$RUNNER_TEMP/xctest-sample.txt"
-          ) &
-          monitor=$!
-          trap 'kill "$monitor" 2>/dev/null || true' EXIT
-          swift test --skip-build --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
+        timeout-minutes: 12
+        run: swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py

@@ -45,10 +45,10 @@ final class StubUpdaterURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     private func performIfActive(_ work: () -> Void) {
-        // Completion may trigger stopLoading on the URL loading system's queue.
-        // Do not hold our state lock across a callback into URLSession.
-        guard !stateLock.withLock({ stopped }) else { return }
-        work()
+        stateLock.withLock {
+            guard !stopped else { return }
+            work()
+        }
     }
 
     func respond(status: Int = 200, headers: [String: String]? = nil, data: Data? = nil, finish: Bool = true) {
@@ -99,6 +99,16 @@ final class UpdaterMenuTests: XCTestCase {
         let app = NSApplication.shared
         if !Self.didFinishLaunching {
             app.setActivationPolicy(.accessory)
+            // The unbundled XCTest executable has no app icon. Resolving the
+            // NSAlert nib's NSApplicationIcon via IconServices can block an
+            // unattended macOS runner. Keep the real alerts and actions.
+            let icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+                NSColor.systemBlue.setFill()
+                NSBezierPath(rect: rect).fill()
+                return true
+            }
+            _ = icon.setName(NSImage.Name("NSApplicationIcon"))
+            app.applicationIconImage = icon
             app.finishLaunching()
             Self.didFinishLaunching = true
         }

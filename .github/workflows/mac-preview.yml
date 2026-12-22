@@ -49,8 +49,8 @@ jobs:
           app=macos/.build/TailRemote.app
           bin="$app/Contents/MacOS/TailRemote"
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo -verify_arch arm64 "$bin"
-          grep -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/app.js"
+          test "$(xcrun lipo -archs "$bin")" = arm64
+          grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
           file "$bin"
           if [[ "$(uname -m)" = arm64 ]]; then
             "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
@@ -63,6 +63,12 @@ jobs:
           fi
           mkdir -p dist
           ditto "$app" "dist/TailRemote Keys.app"
+          codesign --verify --deep --strict "dist/TailRemote Keys.app"
+          ditto -c -k --keepParent "dist/TailRemote Keys.app" TailRemote-Keys-arm64.zip
+      - name: Create and verify disk image
+        id: disk
+        run: |
+          set -euo pipefail
           ln -s /Applications dist/Applications
           dmg=TailRemote-Keys-arm64.dmg
           hdiutil create -volname 'TailRemote Keys' -srcfolder dist -format UDZO "$dmg"
@@ -71,7 +77,13 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
           codesign --verify --deep --strict "$mount/TailRemote Keys.app"
           hdiutil detach "$mount"
-          shasum -a 256 "$dmg" | tee "$dmg.sha256" >> "$GITHUB_STEP_SUMMARY"
+          shasum -a 256 "$dmg" | tee "$dmg.sha256" "$GITHUB_STEP_SUMMARY"
+      - name: Preserve verified app if disk image creation fails
+        if: failure() && steps.disk.outcome == 'failure'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TailRemote-Keys-app
+          path: TailRemote-Keys-arm64.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: TailRemote-Keys-arm64

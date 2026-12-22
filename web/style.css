@@ -2068,3 +2068,8 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 @media (max-width: 420px) {
   .field:has([data-mode]), .field[data-hud] { flex-wrap: wrap; gap: 5px; }
 }
+
+#toolbar #remoteEsc { font-variant: small-caps; padding: 0 9px; }
+#remoteEsc[data-lock="locked"] { box-shadow: inset 0 -2px #72d4aa; }
+.remoteShortcuts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.remoteShortcuts button { font-size: 13px; padding: 5px 10px; }

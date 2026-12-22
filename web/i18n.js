@@ -317,6 +317,14 @@ if (currentLang !== 'en') {
 
 // These fork-specific controls must also work offline, without changes to upstream CDN packs.
 const streamLabels = {
+  "keys.sendEscape": ["Send Esc to Mac", "发送 Esc 到 Mac", "傳送 Esc 到 Mac"],
+  "keys.remote": ["Send directly to Mac", "直接发送到 Mac", "直接傳送到 Mac"],
+  "keys.off": ["On Windows, use F11 for browser fullscreen and click the desktop to send Esc.", "Windows 建议按 F11 进入浏览器全屏，点一下远程画面再按 Esc。", "Windows 建議按 F11 進入瀏覽器全螢幕，點選遠端畫面再按 Esc。"],
+  "keys.native": ["Press F11 to exit browser fullscreen.", "按 F11 退出浏览器全屏。", "按 F11 離開瀏覽器全螢幕。"],
+  "keys.pending": ["Waiting for keyboard permission…", "等待浏览器键盘授权…", "等待瀏覽器鍵盤授權…"],
+  "keys.unavailable": ["Keyboard Lock unavailable. Use the Esc button, or exit and use F11 on Windows.", "浏览器无法锁定键盘。请点工具栏 Esc，或退出后在 Windows 按 F11 全屏。", "瀏覽器無法鎖定鍵盤。請點工具列 Esc，或退出後在 Windows 按 F11 全螢幕。"],
+  "keys.rejected": ["Keyboard Lock failed. Use the Esc button or F11 browser fullscreen.", "键盘锁定失败。请点工具栏 Esc 或使用 F11 浏览器全屏。", "鍵盤鎖定失敗。請點工具列 Esc 或使用 F11 瀏覽器全螢幕。"],
+  "keys.locked": ["Keyboard locked. Tap Esc for Mac. Hold Esc to leave fullscreen in Chrome.", "键盘已锁定。短按 Esc 发往 Mac，Chrome 可长按 Esc 退出全屏。", "鍵盤已鎖定。短按 Esc 傳到 Mac，Chrome 可長按 Esc 離開全螢幕。"],
   "panel.auto": ["Auto", "自动", "自動"],
   "panel.lan": ["LAN", "局域网", "區域網路"],
   "panel.lanHint": ["Up to {fps} fps on this display. Stream sizing leaves the Mac desktop unchanged.", "当前屏幕目标上限 {fps} FPS。仅调整串流画面，保留 Mac 桌面布局。", "目前螢幕上限 {fps} FPS。僅調整串流畫面，保留 Mac 桌面配置。"],

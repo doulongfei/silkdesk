@@ -55,6 +55,7 @@ jobs:
           grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
           grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
           grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
+          grep -F -q 'remoteEsc' "$app/Contents/Resources/Web/index.html"
           file "$bin"
           if [[ "$(uname -m)" = arm64 ]]; then
             "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &

@@ -483,6 +483,50 @@ def run_swap_ctrl_cmd_check(
         ):
             raise RuntimeError(f"Cross-OS Swap Ctrl / Cmd E2E check failed: {res!r}")
         if not is_mac:
+            keys = cdp.evaluate(
+                """(() => {
+                  const stage = document.getElementById('stage');
+                  const frames = window.__swapKeyFrames;
+                  frames.length = 0;
+                  const take = () => frames.splice(0).map(f => [f.op, f.code, f.mods]);
+                  const fire = (type, code, init) => stage.dispatchEvent(new KeyboardEvent(
+                    type, { code, key: code, bubbles: true, cancelable: true, ...init }));
+                  stage.focus();
+                  const esc = fire('keydown', 'Escape');
+                  fire('keyup', 'Escape');
+                  const direct = take();
+                  const f11 = fire('keydown', 'F11');
+                  fire('keyup', 'F11');
+                  fire('keydown', 'Escape', { isComposing: true });
+                  fire('keyup', 'Escape');
+                  const local = take();
+                  const chord = { ctrlKey: true, altKey: true };
+                  fire('keydown', 'ControlLeft', { ctrlKey: true });
+                  fire('keydown', 'AltLeft', chord);
+                  fire('keydown', 'KeyE', chord);
+                  fire('keydown', 'KeyE', { ...chord, repeat: true });
+                  fire('keyup', 'AltLeft', { ctrlKey: true });
+                  fire('keyup', 'ControlLeft');
+                  fire('keyup', 'KeyE');
+                  const fallback = take();
+                  document.getElementById('remoteEsc').click();
+                  const button = take();
+                  document.getElementById('qualityButton').click();
+                  fire('keydown', 'Escape');
+                  fire('keyup', 'Escape');
+                  const menu = take();
+                  document.querySelector('[data-send-remote="Tab"]').click();
+                  return [esc, direct, f11, local, fallback, button, menu, take()];
+                })()""",
+                session_id,
+            )
+            escape = [[5, "Escape", 0], [6, "Escape", 0]]
+            if keys != [
+                False, escape, True, [],
+                [[5, "ControlLeft", 2], [5, "AltLeft", 6], [6, "ControlLeft", 4], [6, "AltLeft", 0]] + escape,
+                escape, [], [[5, "MetaLeft", 8], [5, "Tab", 8], [6, "Tab", 8], [6, "MetaLeft", 0]],
+            ]:
+                raise RuntimeError(f"Fullscreen key routing failed: {keys!r}")
             # Exercise the actual viewer and capture its outgoing data-channel frames.
             result = cdp.evaluate(
                 """(() => {

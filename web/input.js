@@ -1,6 +1,6 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
 import { canSwapCtrlCmd, isClipboardShortcut, isMetaCode, modifierBits } from './input-soft-keyboard.js';
-import { mappedFlags, mappedKey, readKeys, saveKeys, shortcut } from './desktop-keys.js';
+import { browserFullscreenKey, mappedFlags, mappedKey, readKeys, saveKeys, shortcut } from './desktop-keys.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -468,7 +468,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const hangulDegradedKeys = new Set(['', 'HangulMode', 'Process', 'Unidentified', 'Alt', 'AltGraph']);
   const hangulDegradedKeyCodes = new Set([21, 18, 229]);
   function rawKeyCode(event) {
-    return event.code && event.code !== 'Unidentified' ? event.code : '';
+    if (event.code && event.code !== 'Unidentified') return event.code;
+    return event.key === 'Escape' || event.key === 'Esc' ? 'Escape' : '';
   }
   function resolveKeyCode(event) {
     const raw = rawKeyCode(event);
@@ -493,6 +494,19 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   function hardwareKey(event) {
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
+    if (browserFullscreenKey(event, isAppleClient, useDesktopKeys())) {
+      if (document.fullscreenElement) {
+        event.preventDefault();
+        if (down && !event.repeat) document.exitFullscreen?.()?.catch?.(() => {});
+      }
+      return;
+    }
+    if (raw === 'Escape') {
+      // A focused menu or IME must get first refusal. Never leak a repeated
+      // Escape into the desktop after the menu closes.
+      if (panelEl?.open || event.isComposing || event.keyCode === 229) return;
+      if (down && event.repeat && !held.has(raw)) { event.preventDefault(); return; }
+    }
     // Match physical chords before remapping. Consume repeats and the matching
     // keyup even if the user released Ctrl first, or the session reconnected.
     if (localKeys.has(raw)) {
@@ -506,7 +520,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         event.preventDefault();
         localKeys.add(raw);
         releaseAll();
-        runShortcut(action);
+        if (action.remoteKey) keyTap(action.remoteKey);
+        else runShortcut(action);
         return;
       }
     }

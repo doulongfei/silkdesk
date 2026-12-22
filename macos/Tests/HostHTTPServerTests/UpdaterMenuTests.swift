@@ -37,7 +37,8 @@ final class StubUpdaterURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     private static var handler: Handler?
 
-    private let stateLock = NSLock()
+    // A URLProtocolClient may re-enter stopLoading synchronously on completion.
+    private let stateLock = NSRecursiveLock()
     private var stopped = false
 
     static func installHandler(_ next: Handler?) {

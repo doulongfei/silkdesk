@@ -56,18 +56,41 @@ function selectField(parent, label, choices, selected, onChange) {
   return row;
 }
 
-function renderDesktopKeys(details, input) {
+function renderDesktopKeys(details, input, closePanel) {
   const keys = input.desktopKeys;
   const zh = getLanguage().startsWith('zh');
   const group = el('details');
   group.append(el('summary', zh ? '切屏快捷键与按键映射' : 'Display shortcuts & key mapping'));
+  const info = el('p', t('keys.' + (document.getElementById('remoteEsc').dataset.lock || 'off')), 'sub');
+  info.dataset.lockInfo = 'true';
+  group.append(info);
+  const actions = el('div', null, 'remoteShortcuts');
+  for (const [label, mod, code] of [
+    ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['⌘ Tab', 'MetaLeft', 'Tab'],
+    ['⌘ Space', 'MetaLeft', 'Space'], ['⌘ L', 'MetaLeft', 'KeyL'], ['⌘ T', 'MetaLeft', 'KeyT'],
+    ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', 'ControlLeft', 'ArrowUp'],
+    ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
+  ]) {
+    const button = el('button', label);
+    button.type = 'button';
+    button.dataset.sendRemote = code;
+    button.onclick = () => {
+      closePanel();
+      input.releaseAll();
+      if (mod) input.keyCombo(mod, code);
+      else input.keyTap(code);
+      document.getElementById('stage').focus({ preventScroll: true });
+    };
+    actions.append(button);
+  }
+  group.append(el('p', t('keys.remote'), 'sub'), actions);
   const choices = prefixes.map(p => [p, p === 'off' ? t('panel.off') : p]);
   const prefix = selectField(group, zh ? '快捷键组合' : 'Shortcut keys', choices, keys.prefix, value => {
     keys.prefix = value;
     input.saveDesktopKeys();
   });
-  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏。先识别快捷键，再映射按键。'
-    : 'Add 1–9 for a display, ← / → to cycle, or F for full screen. Shortcuts use physical keys before remapping.';
+  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc。先识别快捷键，再映射按键。'
+    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, or E to send Esc. Shortcuts use physical keys before remapping.';
   group.append(el('p', hint, 'sub'));
   const options = [['', zh ? '跟随默认设置' : 'Use default'], ['Meta', '⌘ Command'], ['Alt', '⌥ Option'], ['Control', '⌃ Control']];
   for (const code of sources) {
@@ -189,7 +212,7 @@ export function renderStreamPanel({
     segmentedField(details, t('panel.swapCtrlCmd'), [['off', t('panel.off')], ['on', t('panel.on')]],
       getSwapCtrlCmd?.() ? 'on' : 'off', (v) => setSwapCtrlCmd?.(v === 'on'));
   }
-  if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) renderDesktopKeys(details, input);
+  if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) renderDesktopKeys(details, input, closePanel);
   const readings = el('dl', null, 'readings');
   function reading(label) {
     const value = el('dd', '—');

@@ -46,6 +46,7 @@ export function shortcut(event, prefix, displays, currentId) {
   if (prefix === 'off' || !event.ctrlKey || event.metaKey || event.isComposing ||
       event.keyCode === 229 || event.getModifierState?.('AltGraph')) return null;
   if (event.altKey !== (prefix === 'Ctrl+Alt') || event.shiftKey !== (prefix === 'Ctrl+Shift')) return null;
+  if (event.code === 'KeyE') return { remoteKey: 'Escape' };
   if (event.code === 'KeyF') return { fullscreen: true };
   if (displays.length < 2) return null;
   const index = displays.findIndex(d => d.id === currentId);
@@ -55,4 +56,36 @@ export function shortcut(event, prefix, displays, currentId) {
   if (event.code === 'ArrowLeft') target = displays[(index + displays.length - 1) % displays.length];
   if (event.code === 'ArrowRight') target = displays[(index + 1) % displays.length];
   return target ? { display: target } : null;
+}
+
+// F11 belongs to Chrome/Edge on a PC. Use the explicit send-key control for
+// the remote Mac's F11, even when the browser owns its fullscreen gesture.
+export function browserFullscreenKey(event, apple, desktop) {
+  return desktop && !apple && event.code === 'F11' && !event.altKey &&
+    !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.isComposing;
+}
+
+// Keyboard Lock is optional even in a secure context. Keep a generation for
+// permission prompts that finish after an exit or a new fullscreen request.
+export function keyboardLockController(onState) {
+  let version = 0;
+  return async (active, keyboard, secure) => {
+    const current = ++version;
+    if (!active) {
+      try { keyboard?.unlock?.(); } catch {}
+      onState('off');
+      return;
+    }
+    if (!secure || typeof keyboard?.lock !== 'function') {
+      onState('unavailable');
+      return;
+    }
+    onState('pending');
+    try {
+      await keyboard.lock();
+      if (current === version) onState('locked');
+    } catch {
+      if (current === version) onState('rejected');
+    }
+  };
 }

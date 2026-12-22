@@ -1,3 +1,4 @@
+import { keyboardLockController } from './desktop-keys.js';
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { planStream, restoreProfile } from './stream-policy.js';
@@ -131,6 +132,8 @@ function startViewer() {
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.lan ? t('panel.lan') : prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
+    $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
+    $('remoteEsc').title = t('keys.sendEscape');
   }
 
   function restoreStageFocus(expectedEl) {
@@ -214,16 +217,28 @@ function startViewer() {
     const prev = $('full').previousElementSibling;
     if (prev?.classList.contains('divider')) prev.hidden = hideFull;
   };
+  const keyboardLock = keyboardLockController(state => {
+    const button = $('remoteEsc');
+    button.dataset.lock = state;
+    const notice = $('panel')?.querySelector('[data-lock-info]');
+    if (notice) notice.textContent = t('keys.' + state);
+    if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked'].includes(state)) return;
+    if (!transfer?.hasActionToast?.()) transfer?.showToast(t('keys.' + state), 6000);
+  });
   document.addEventListener('fullscreenchange', () => {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    if (active) navigator.keyboard?.lock?.()?.catch?.(() => {});
-    else {
-      navigator.keyboard?.unlock?.();
-      input?.releaseAll?.();
-    }
+    input?.releaseAll?.();
+    void keyboardLock(active, navigator.keyboard, window.isSecureContext);
+    if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
   });
+  $('remoteEsc').onclick = () => {
+    panels?.closePanel();
+    input.releaseAll();
+    input.keyTap('Escape');
+    stage.focus({ preventScroll: true });
+  };
   const onViewportChange = () => {
     syncFullscreenButton();
     refreshBadges();
@@ -232,8 +247,13 @@ function startViewer() {
   screen?.orientation?.addEventListener?.('change', onViewportChange);
   syncFullscreenButton();
   $('full').onclick = async () => {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+      else if (isOsFullscreen() && !isMacClient) transfer?.showToast(t('keys.native'), 4000);
+    } catch (error) {
+      transfer?.showToast(error.message || t('keys.off'), 4000);
+    }
     stage.focus({ preventScroll: true });
   };
 

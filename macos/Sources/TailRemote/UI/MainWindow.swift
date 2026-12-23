@@ -294,7 +294,7 @@ final class HubViewController: NSViewController {
         directTabBtn.update(selected: state.shareTab == .direct, active: dnActive)
         titlebarTabsContainer.isHidden = false
 
-        let online = state.shareTab == .direct ? dnActive : tsActive
+        let online = tsActive || dnActive
         let ready = online && permissionsReady
         statusLabel.stringValue = !online
             ? lang.t("status.offline")

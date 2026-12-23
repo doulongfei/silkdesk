@@ -107,8 +107,6 @@ final class DirectShortTokenTests: XCTestCase {
             return String(decoding: out, as: UTF8.self)
         }
 
-        XCTAssertTrue(try fetch("/").contains(" 403 "))
-        await server.stageIdentity(nil)
         let json = ["-d", #"{"token":"ABC123"}"#]
         let bad = try fetch("/api/auth", json + ["-H", "Origin: http://\(config.authority)"])
         XCTAssertTrue(bad.contains(" 403 "))

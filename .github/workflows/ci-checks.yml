@@ -335,7 +335,9 @@ jobs:
           TAILREMOTE_SKIP_WEBRTC: '1'
           NSUnbufferedIO: 'YES'
         timeout-minutes: 12
-        run: swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
+        run: |
+          test -x "$TR_GATEWAY_TEST_BINARY"
+          swift test --package-path macos --disable-automatic-resolution --filter HostHTTPServerTests
 
       - name: Run macOS release contract tests
         run: python3 -m unittest -v tests/macos/test_release_contract.py

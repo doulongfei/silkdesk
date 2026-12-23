@@ -16,7 +16,9 @@ final class GatewayCoordinator {
     private var pending = false
     private var delay: UInt64 = 8
     private var failures = 0
-    private var blocked = false
+    private var blockedReason: String?
+    private var stagedStatus: GatewayStatus?
+    private var rotating = false
     var manual: LANHTTPS?
     var lastError: String?
     private(set) var status: GatewayStatus?
@@ -73,7 +75,7 @@ final class GatewayCoordinator {
     private func record(_ error: Error) {
         failures = min(5, failures + 1)
         delay = min(60, UInt64(2 << failures))
-        publish(nil, error: error.localizedDescription)
+        publish(nil, error: blockedReason ?? error.localizedDescription)
     }
 
     func sync(_ server: HostHTTPServer, enabled: Bool) async {
@@ -86,7 +88,7 @@ final class GatewayCoordinator {
             await certificates.lock()
             return
         }
-        blocked = false
+        blockedReason = nil
         do {
             if let options = GatewayOptions.saved {
                 try await server.configureHTTPS(nil)
@@ -114,7 +116,8 @@ final class GatewayCoordinator {
         publish(nil)
     }
 
-    private func refresh(_ options: GatewayOptions, server: HostHTTPServer) async throws {
+    private func refresh(_ options: GatewayOptions, server: HostHTTPServer,
+                         createKey: Bool = false, interactive: Bool = false) async throws {
         let plan = GatewayPlan.current(options)
         // Expired sessions and revoked addresses are pruned independently of
         // helper health. A port conflict must not invalidate unrelated users.
@@ -124,10 +127,14 @@ final class GatewayCoordinator {
             await server.stopGateway()
             throw LANHTTPS.Failure("No approved interface · 未匹配到已授权网络")
         }
-        guard !blocked else { throw LANHTTPS.Failure("Check keychain / CA · 请检查钥匙串和根证书后重试") }
+        if let blockedReason { throw LANHTTPS.Failure(blockedReason) }
         let vault: GatewayVault
-        do { vault = try await certificates.unlock(options.identity) }
-        catch { blocked = true; await server.stopGateway(preserveSessions: true); throw error }
+        do { vault = try await certificates.unlock(options.identity, createKey: createKey, interactive: interactive) }
+        catch {
+            blockedReason = error.localizedDescription
+            await server.stopGateway(preserveSessions: true)
+            throw error
+        }
         let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")
         do {
             let result = try await server.updateGateway(plan, vault: vault, binary: binary)
@@ -141,25 +148,50 @@ final class GatewayCoordinator {
             }
             failures = 0
             delay = result.issues.isEmpty ? 15 : 5
-            publish(result)
+            if rotating {
+                guard result.plan.addresses == plan.addresses, result.issues.isEmpty else {
+                    throw LANHTTPS.Failure("Not all addresses passed TLS checks · 部分地址未通过 TLS 校验")
+                }
+                stagedStatus = result
+            } else {
+                publish(result)
+            }
         } catch {
-            if ["missing-root", "incomplete-root", "changed-root", "storage", "Root identity changed"].contains(where: { error.localizedDescription.contains($0) }) {
-                blocked = true
+            if GatewayFault.blocksRetry(error.localizedDescription) {
+                blockedReason = error.localizedDescription
                 await server.stopGateway(preserveSessions: true)
             }
             throw error
         }
     }
 
-    func restart() {
-        guard let host else { return }
+    func verify(_ identity: UUID, interactive: Bool = false) async -> VaultReport {
+        await certificates.verify(identity, interactive: interactive)
+    }
+
+    func restart(restore: UUID? = nil, interactive: Bool = true,
+                 completion: (@MainActor (Bool) -> Void)? = nil) {
+        guard let host else { completion?(false); return }
         host.performGatewayChange { [weak self] in
-            guard let self, let server = self.server, let options = GatewayOptions.saved else { return }
-            self.blocked = false
+            guard let self, let server = self.server, let options = GatewayOptions.saved,
+                  restore == nil || restore == options.identity else { completion?(false); return }
+            self.blockedReason = nil
             await self.certificates.lock()
             await server.stopGateway(preserveSessions: true)
-            do { try await self.refresh(options, server: server) }
-            catch { self.record(error) }
+            do {
+                if restore != nil {
+                    let report = await self.certificates.verify(options.identity, restore: true, interactive: interactive)
+                    guard report.error.isEmpty else {
+                        self.blockedReason = report.error
+                        throw LANHTTPS.Failure(report.error)
+                    }
+                }
+                try await self.refresh(options, server: server, interactive: interactive)
+                completion?(true)
+            } catch {
+                self.record(error)
+                completion?(false)
+            }
         }
     }
 
@@ -181,21 +213,38 @@ final class GatewayCoordinator {
             }
             let previous = GatewayOptions.saved
             let fallback = GatewayNetworkPolicy.rollback(from: previous, to: candidate)
-            self.blocked = false
+            self.blockedReason = nil
+            self.rotating = previous != nil && candidate != nil && previous?.identity != candidate?.identity
+            if self.rotating { await server.stageIdentity(candidate?.identity) }
             do {
                 // Commit restrictions first so a crash cannot restore revoked access.
                 if fallback != previous { try GatewayOptions.save(fallback) }
                 await server.stageHTTP(fallback)
-                try await self.configure(candidate, server: server, direct: config)
+                try await self.configure(candidate, server: server, direct: config,
+                                         createKey: previous?.identity != candidate?.identity, interactive: true)
                 try GatewayOptions.save(candidate)
+                if self.rotating {
+                    await server.stageIdentity(nil)
+                    self.publish(self.stagedStatus)
+                    self.stagedStatus = nil
+                    self.rotating = false
+                }
                 await server.stageHTTP(nil)
                 self.observe()
                 self.onChange?()
                 completion(nil)
             } catch {
                 let cause = error
+                if self.rotating {
+                    await server.stopGateway(preserveSessions: true)
+                    await server.stageIdentity(nil)
+                    self.stagedStatus = nil
+                    self.rotating = false
+                    await self.certificates.lock()
+                }
                 do {
                     if fallback != candidate {
+                        self.blockedReason = nil
                         try await self.configure(fallback, server: server, direct: config)
                     } else {
                         self.record(cause)
@@ -209,7 +258,8 @@ final class GatewayCoordinator {
         }
     }
 
-    private func configure(_ options: GatewayOptions?, server: HostHTTPServer, direct: DirectNetworkConfig) async throws {
+    private func configure(_ options: GatewayOptions?, server: HostHTTPServer, direct: DirectNetworkConfig,
+                           createKey: Bool = false, interactive: Bool = false) async throws {
         if let options {
             let plan = GatewayPlan.current(options)
             await server.restrictGateway(plan)
@@ -217,7 +267,7 @@ final class GatewayCoordinator {
             try await server.configureDirect(direct, httpEnabled: !options.only, useGateway: true)
             try await server.configureHTTPS(nil)
             manual = nil
-            try await refresh(options, server: server)
+            try await refresh(options, server: server, createKey: createKey, interactive: interactive)
         } else {
             // Keep gatewaySelected set until manual TLS and its credentials
             // are ready. A failed restore must never expose legacy HTTP.

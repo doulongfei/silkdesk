@@ -17,12 +17,16 @@ struct GatewayReply: Decodable, Sendable {
     let ready: [String]?
     let issues: [String: String]?
     let error: String?
+    var backup: String?
+    var expires: String?
 }
 
 struct GatewayStatus: Sendable {
     let plan: GatewayPlan
     let root: Data
     let issues: [String: String]
+    var backup: String?
+    var expires: String?
 }
 
 enum GatewayHealthMonitor {
@@ -34,7 +38,7 @@ enum GatewayHealthMonitor {
         let active = plan.addresses.filter { list.contains($0.ip) }
         guard active.count == list.count else { throw LANHTTPS.Failure("Gateway address mismatch") }
         return GatewayStatus(plan: GatewayPlan(options: plan.options, addresses: active, hostname: plan.hostname),
-                             root: root, issues: reply.issues ?? [:])
+                             root: root, issues: reply.issues ?? [:], backup: reply.backup, expires: reply.expires)
     }
 }
 

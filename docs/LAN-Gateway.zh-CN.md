@@ -55,3 +55,25 @@ PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\TailRemote-Root-xxxxxxxx.
 - 代理在专用随机回环端口接入，校验 Host、Origin、来源网段和每次启动的凭据。Swift 复核来源，固定为远程直连权限。WebRTC 采用实际到达的 IPv4 地址。自动模式使用最长 24 小时的随机 HttpOnly 会话 Cookie，HTTPS 额外设置 Secure，HTTP 与 HTTPS 分开。会话与客户端 IP、目标地址、网络、协议及安装身份关联。仅重启助手保留授权，轮换连接码、关闭直连或退出应用会清空会话。旧连接码及旧版分享入口继续兼容。
 - GatewayCoordinator 串行处理配置，GatewaySupervisor 管理助手，GatewayCertificateManager 管理钥匙串和根指纹，GatewayHealthMonitor 核对地址和证书。Go 助手对每个地址执行带根证书校验的 HTTPS 探测，要求 Swift 回环服务确认就绪。DirectSessionManager 单独管理登录和邀请，GatewayViewModel 只展示已验证的 HTTPS 地址。
 - 实机验收应分别访问有线和 Wi-Fi 地址，验证双屏切换、文件上传下载、键盘捕获、睡眠唤醒、断开单个接口及重新接入。仅 HTTPS 下检查旧 HTTP 不可用，未批准网络无法访问。验证重启前后根证书指纹相同。
+
+## 覆盖更新和证书恢复
+
+退出旧版，将同名应用替换到“应用程序”。保留用户偏好、登录钥匙串和应用支持目录。首次运行带构建记录的新版本时，上一版本可能显示 unknown。临时签名包升级后，macOS 仍可能需要重新授予屏幕录制、辅助功能、后台项目或钥匙串权限。登录启动与远程解锁分别以系统返回的实际状态为准。
+
+在 LAN / VPN 的“网络与安全”中打开“证书管理”。首次成功启动 HTTPS 后，网关把通过验证的根证书和私钥加密保存到对应身份目录旁的 .recovery 文件。该文件依赖原钥匙串密钥和已记录的 SHA-256 指纹，无法用于跨机迁移。删除整个 Gateway 目录也会丢失备份。
+
+1. 遇到 keychain-locked 或 keychain-denied，先解锁登录钥匙串，点“修复 HTTPS”并批准本次访问。后台不会反复请求。检查端口及已授权网卡后重试。
+2. 遇到 missing-root 或 incomplete-root，且备份为 ready，确认“恢复原证书”。恢复成功后核对原指纹。无需重新信任。备份不可用时优先从本机备份恢复完整数据。
+3. 只有确认旧身份无法恢复或需要轮换时才选择“更换根证书”。新身份须通过所选在线地址的 HTTPS 探测。失败时保留旧身份及更严格的访问限制。成功后在每台客户端移除旧根的信任，核对并安装新根。操作可能中断当前连接。
+
+本机运行中的应用支持以下诊断命令。未安装命令行别名时，可使用 /Applications/TailRemote.app/Contents/MacOS/TailRemote 代替 tailremote。
+
+| 命令 | 用途 |
+| --- | --- |
+| tailremote doctor | 构建、签名类型、系统权限和网关概况，不输出连接码、IP、密钥或身份 ID |
+| tailremote permissions | 查看屏幕录制、辅助功能、登录启动和远程解锁 |
+| tailremote https status | 查看运行状态、端口、已批准网络数量和最近故障 |
+| tailremote https verify | 只读检查磁盘证书、私钥、指纹及备份，不启动监听 |
+| tailremote https restart | 重启并探测现有 HTTPS，不更换身份，不弹出钥匙串提示 |
+
+verify 只检查本机证书材料，无法证明另一台电脑已经信任证书。restart 会短暂中断服务。恢复以及更换根证书只允许从 Mac 界面确认。

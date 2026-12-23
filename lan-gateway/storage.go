@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -28,14 +29,20 @@ var vault *sealedStore
 func (storageModule) CertMagicStorage() (certmagic.Storage, error) { return vault, nil }
 
 func openStore(dir string, key []byte) (*sealedStore, error) {
-	if !filepath.IsAbs(dir) || len(key) != 32 {
+	return accessStore(dir, key, true)
+}
+func accessStore(dir string, key []byte, create bool) (*sealedStore, error) {
+	dir = filepath.Clean(dir)
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) == "/" || len(key) != 32 {
 		return nil, os.ErrInvalid
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+	if create {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return nil, err
+		}
 	}
 	fi, err := os.Lstat(dir)
-	if err != nil || !fi.IsDir() || fi.Mode().Perm()&0077 != 0 {
+	if !(errors.Is(err, os.ErrNotExist) && !create) && (err != nil || !fi.IsDir() || fi.Mode().Perm()&0077 != 0) {
 		return nil, os.ErrPermission
 	}
 	block, err := aes.NewCipher(key)

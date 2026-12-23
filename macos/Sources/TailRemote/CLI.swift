@@ -7,7 +7,7 @@ enum TailRemoteCLI {
     static func shouldHandle(_ args: [String]) -> Bool {
         guard args.count >= 2 else { return false }
         switch args[1] {
-        case "start", "stop", "url", "status", "update", "display", "direct", "wake", "help", "--help", "-h":
+        case "doctor", "permissions", "https", "start", "stop", "url", "status", "update", "display", "direct", "wake", "help", "--help", "-h":
             return true
         default:
             return false
@@ -33,6 +33,8 @@ enum TailRemoteCLI {
         case "help", "--help", "-h":
             printHelp()
             code = 0
+        case "doctor", "permissions", "https":
+            code = diagnostics(command: cmd, args: rest)
         case "start":
             code = runStart(args: rest)
         case "stop":
@@ -56,6 +58,28 @@ enum TailRemoteCLI {
         exit(code)
     }
 
+    private static func diagnostics(command: String, args: [String]) -> Int32 {
+        let path: String
+        if command == "https" {
+            guard args.count == 1, ["status", "verify", "restart"].contains(args[0]) else { printHelp(); return 2 }
+            path = "/api/https/" + args[0]
+        } else {
+            guard args.isEmpty else { printHelp(); return 2 }
+            path = "/api/" + command
+        }
+        let call = args == ["restart"] ?
+            localRequest(method: "POST", path: path, body: Data("{}".utf8), timeout: 60) :
+            localRequest(method: "GET", path: path, body: nil, timeout: 25)
+        guard case .response(let code, let data) = call else { print(notRunningMsg); return 1 }
+        guard code == 200, let data, let fields = try? JSONDecoder().decode([String: String].self, from: data) else {
+            print("Local diagnostics unavailable (HTTP \(code))."); return 1
+        }
+        for (name, value) in fields.sorted(by: { $0.key < $1.key }) { print("\(name)=\(value)") }
+        if args == ["verify"] && fields["verify"] != "ok" { return 1 }
+        if args == ["restart"] && fields["restart"] != "ok" { return 1 }
+        return 0
+    }
+
     @inline(never)
     private static func printHelp() {
         puts("""
@@ -63,6 +87,11 @@ enum TailRemoteCLI {
 
         Usage:
           tailremote                         Open the TailRemote desktop window
+          tailremote doctor                  Check local permissions and LAN HTTPS (redacted)
+          tailremote permissions             Read macOS approvals without prompting
+          tailremote https status            Show LAN HTTPS health
+          tailremote https verify            Check stored CA, pin and encrypted backup
+          tailremote https restart           Restart and verify the configured gateway
           tailremote start [--headless]      Launch host in background and wait until ready
           tailremote stop                    Stop the running TailRemote host
           tailremote status                  Show host status, URL, displays, and online peers

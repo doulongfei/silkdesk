@@ -315,7 +315,7 @@ jobs:
         run: |
           go build -v -mod=readonly -o "$RUNNER_TEMP/TailRemoteGateway" .
           echo "TR_GATEWAY_TEST_BINARY=$RUNNER_TEMP/TailRemoteGateway" >> "$GITHUB_ENV"
-      - name: Run macOS HostHTTPServerTests
+      - name: Run macOS HostHTTPServerTests including CA recovery and local diagnostics
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'
           NSUnbufferedIO: 'YES'

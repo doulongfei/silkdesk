@@ -16,11 +16,91 @@ final class LANHTTPSMenu: NSObject {
     }
     private var root: Data? { coordinator.status?.root }
     private var busy = false
-    private let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    private var zh: Bool { AppLanguage.shared.resolvedCode.hasPrefix("zh") }
     private func tr(_ en: String, _ cn: String) -> String { zh ? cn : en }
 
+    static func guidance(_ code: String) -> String {
+        let message: String
+        switch GatewayFault.advice(code) {
+        case "verify-backup":
+            message = lanText("根证书文件缺失或损坏。请到证书管理检查原证书备份。", "Missing or damaged CA. Check the backup in Certificates.")
+        case "unlock-keychain":
+            message = lanText("请点修复 HTTPS，允许访问登录钥匙串。", "Use Repair HTTPS to authorize login keychain access.")
+        case "restore-keychain":
+            message = lanText("请先恢复原钥匙串记录。备份需要原密钥。", "Restore the original keychain entry to use the backup.")
+        case "review-networks":
+            message = lanText("请在管理网络中检查已授权的局域网。", "Review trusted interfaces in Networks.")
+        case "check-port":
+            message = lanText("请检查 HTTPS 端口是否被占用。", "Check for an HTTPS port conflict.")
+        case "check-clock-expiry":
+            message = lanText("请检查系统时间和证书有效期。", "Check the clock and certificate validity.")
+        case "check-storage":
+            message = lanText("请检查证书目录权限和可用空间。", "Check storage permissions and available space.")
+        default:
+            message = lanText("请核对证书指纹和网关状态。", "Check the CA fingerprint and gateway status.")
+        }
+        return message + " · " + code
+    }
+
     func showCertificate() {
-        if coordinator.status != nil { exportRoot() } else { exportCertificate() }
+        guard !busy else { return }
+        guard let options = GatewayOptions.saved else {
+            if active != nil && !GatewayViewModel.usingGateway { exportCertificate() }
+            else { configureGateway() }
+            return
+        }
+        busy = true
+        Task { @MainActor in
+            let report = await coordinator.verify(options.identity)
+            busy = false
+            guard options == GatewayOptions.saved else { return }
+            showHealth(options, report: report)
+        }
+    }
+
+    private func showHealth(_ options: GatewayOptions, report: VaultReport) {
+        let alert = NSAlert()
+        alert.messageText = tr("LAN certificates", "局域网证书管理")
+        let current = coordinator.status
+        let pin = UserDefaults.standard.data(forKey: GatewayVault.pinKey(options.identity))
+        let fingerprint = pin?.count == 32 ? pin!.map { String(format: "%02X", $0) }.joined(separator: " ") : "—"
+        var lines = [tr("Stored SHA-256", "已记录的 SHA-256") + "\n" + fingerprint,
+                     tr("Expires (UTC)  ", "到期时间（UTC）  ") + (current?.expires ?? "—"),
+                     tr("Encrypted backup  ", "加密备份  ") + report.backup]
+        if report.error.isEmpty { lines.append(tr("CA, key and pin match", "证书、私钥和指纹一致")) }
+        else { lines.append(Self.guidance(report.error)) }
+        if let lastError, GatewayFault.code(lastError) != report.error { lines.append(Self.guidance(GatewayFault.code(lastError))) }
+        if server == nil { lines.append(tr("Enable Direct Network to repair HTTPS.", "开启直连网络后可修复 HTTPS。")) }
+        alert.informativeText = lines.joined(separator: "\n\n")
+        alert.addButton(withTitle: tr("Close", "关闭"))
+        var actions: [() -> Void] = []
+        func action(_ title: String, _ run: @escaping () -> Void) {
+            alert.addButton(withTitle: title)
+            actions.append(run)
+        }
+        if let root, pin == Data(SHA256.hash(data: root)) {
+            action(tr("Export public CA…", "导出根证书…")) { self.exportRoot() }
+        }
+        if server != nil {
+            action(tr("Repair HTTPS", "修复 HTTPS")) { self.coordinator.restart() }
+            if report.backup == "ready" && GatewayFault.advice(report.error) == "verify-backup" {
+                action(tr("Restore backup…", "恢复原证书…")) { self.confirmRestore(options.identity) }
+            }
+            action(tr("Replace root CA…", "更换根证书…")) { self.rotateRoot() }
+        }
+        let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
+        if actions.indices.contains(index), options == GatewayOptions.saved { actions[index]() }
+    }
+
+    private func confirmRestore(_ id: UUID) {
+        let alert = NSAlert()
+        alert.messageText = tr("Restore the original LAN certificate?", "恢复原局域网证书？")
+        alert.informativeText = tr("Restart HTTPS and repair damaged files only if the encrypted backup matches the stored fingerprint.",
+                                    "将重启 HTTPS。仅当加密备份与原指纹一致时才修复损坏的文件，无需重新信任证书。")
+        alert.addButton(withTitle: tr("Cancel", "取消"))
+        alert.addButton(withTitle: tr("Restore", "恢复"))
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        coordinator.restart(restore: id)
     }
 
     @objc func configureGateway() {
@@ -38,6 +118,7 @@ final class LANHTTPSMenu: NSObject {
         let port = NSTextField(string: String(previous?.port ?? LANHTTPS.saved?.port ?? 7445))
         let only = NSButton(checkboxWithTitle: tr("HTTPS only · disable HTTP", "仅 HTTPS，关闭 HTTP 入口"), target: nil, action: nil)
         only.state = (previous?.only ?? true) ? .on : .off
+        if previous == nil && GatewayViewModel.usingGateway { only.isEnabled = false }
         let current = GatewayAddress.discover()
         let networks = Set(current.map(\.network) + (previous?.networks ?? [])).sorted()
         guard !networks.isEmpty else {

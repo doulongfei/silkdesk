@@ -3,9 +3,9 @@ package main
 
 import (
 	"bufio"
-	"bytes"
+
 	"context"
-	"crypto/sha256"
+
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -35,24 +35,11 @@ func publicRoot() (*x509.Certificate, error) {
 // Check again before each reload. Never ask Caddy to provision a
 // replacement when part of a previously verified identity goes missing.
 func verifyStore(pin []byte) string {
-	// Never let PKI regenerate a missing root under an existing identity.
-	hasCert := vault.Exists(context.Background(), "pki/authorities/local/root.crt")
-	hasKey := vault.Exists(context.Background(), "pki/authorities/local/root.key")
-	if hasCert != hasKey {
-		return "incomplete-root"
+	_, code := vault.inspect(pin)
+	if code == "missing-root" && len(pin) == 0 {
+		return ""
 	}
-	if len(pin) > 0 {
-		old, e := publicRoot()
-		if e != nil {
-			return "missing-root"
-		}
-		digest := sha256.Sum256(old.Raw)
-		if !bytes.Equal(digest[:], pin) {
-			return "changed-root"
-		}
-	}
-
-	return ""
+	return code
 }
 
 func serve(in io.Reader, out io.Writer) string {
@@ -97,6 +84,10 @@ func main() {
 		return
 	}
 	syscall.Umask(0077)
+	if len(os.Args) == 2 && os.Args[1] == "--vault" {
+		vaultCommand(os.Stdin, os.Stdout)
+		return
+	}
 	if reason := serve(os.Stdin, os.Stdout); reason != "" {
 		_ = control.Send(os.Stdout, control.Status{Error: reason})
 		os.Exit(1)

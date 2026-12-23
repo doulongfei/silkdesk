@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         let defaults = UserDefaults.standard
+        if !uiTestMode, let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+            MacHealth.recordBuild(build)
+        }
         if !uiTestMode && !defaults.bool(forKey: "ConfiguredLoginItem") {
             let loginItem = SMAppService.mainApp
             do {

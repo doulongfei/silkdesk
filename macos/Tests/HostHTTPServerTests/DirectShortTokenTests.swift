@@ -1,5 +1,6 @@
 import CoreImage.CIFilterBuiltins
 import Darwin
+import CryptoKit
 import Foundation
 import XCTest
 @testable import TailRemote
@@ -106,6 +107,8 @@ final class DirectShortTokenTests: XCTestCase {
             return String(decoding: out, as: UTF8.self)
         }
 
+        XCTAssertTrue(try fetch("/").contains(" 403 "))
+        await server.stageIdentity(nil)
         let json = ["-d", #"{"token":"ABC123"}"#]
         let bad = try fetch("/api/auth", json + ["-H", "Origin: http://\(config.authority)"])
         XCTAssertTrue(bad.contains(" 403 "))
@@ -150,7 +153,9 @@ final class DirectShortTokenTests: XCTestCase {
         candidate.networks = ["lan", "new"]
         candidate.only = true
         candidate.port = 7446
+        candidate.identity = UUID()
         let fallback = GatewayNetworkPolicy.rollback(from: old, to: candidate)
+        XCTAssertEqual(fallback?.identity, old.identity)
         XCTAssertEqual(fallback?.port, 7445)
         XCTAssertEqual(fallback?.only, true)
         XCTAssertEqual(fallback?.networks, ["lan"])
@@ -266,6 +271,19 @@ final class DirectShortTokenTests: XCTestCase {
         let plan = GatewayPlan(options: options, addresses: [address], hostname: "mini.local")
         let vault = GatewayVault(directory: root.appendingPathComponent("gateway"), key: Data(repeating: 10, count: 32))
         let cert = try await server.startGateway(plan, vault: vault, binary: binary)
+        var pinned = vault
+        pinned.pin = Data(SHA256.hash(data: cert))
+        let verified = try pinned.check(restore: false, binary: binary)
+        XCTAssertEqual(verified.error, "")
+        XCTAssertEqual(verified.backup, "ready")
+        await server.stopGateway()
+        try FileManager.default.removeItem(at: pinned.directory)
+        XCTAssertEqual(try pinned.check(restore: false, binary: binary).error, "missing-root")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pinned.directory.path))
+        XCTAssertEqual(try pinned.check(restore: true, binary: binary).error, "")
+        await server.stageIdentity(options.identity)
+        let restored = try await server.startGateway(plan, vault: pinned, binary: binary)
+        XCTAssertEqual(cert, restored)
         let config = LANHTTPS(host: address.ip, port: options.port, certificates: [cert])
         let pem = root.appendingPathComponent("public.pem")
         let b64 = config.certificates[0].base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
@@ -285,6 +303,8 @@ final class DirectShortTokenTests: XCTestCase {
             return String(decoding: out, as: UTF8.self)
         }
 
+        XCTAssertTrue(try fetch("/").contains(" 403 "))
+        await server.stageIdentity(nil)
         let json = ["-d", #"{"token":"ABC123"}"#]
         let bad = try fetch("/api/auth", json + ["-H", "Origin: http://\(config.authority)"])
         XCTAssertTrue(bad.contains(" 403 "))

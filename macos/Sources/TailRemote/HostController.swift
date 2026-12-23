@@ -295,6 +295,9 @@ final class HostController {
             }
             let response: Any
             switch (req.method, req.path) {
+            case ("GET", "/api/doctor"), ("GET", "/api/permissions"), ("GET", "/api/https/status"),
+                 ("GET", "/api/https/verify"), ("POST", "/api/https/restart"):
+                response = try await diagnosticPayload(req)
             case ("GET", "/api/status"):
                 let system = await PlatformStatusCache.shared.snapshot()
                 let sessions = await media.sessionSummaries()

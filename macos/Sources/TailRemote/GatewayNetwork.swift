@@ -151,7 +151,7 @@ enum GatewayNetworkPolicy {
         guard var previous = old else { return target }
         previous.only = previous.only || target.only
         previous.networks = previous.networks.filter { target.networks.contains($0) }
-        if previous.identity != target.identity { previous.identity = target.identity }
+        // New CA identities are committed only after a successful TLS probe.
         return previous
     }
 }

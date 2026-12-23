@@ -138,6 +138,8 @@ func TestGateway(t *testing.T) {
 		}
 		return nil
 	})
+	exerciseRecovery(t, c)
+	run(false)
 	c.Key[0]++
 	run(true)
 	c.Key[0]--

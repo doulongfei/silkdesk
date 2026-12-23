@@ -135,5 +135,7 @@ func (s *supervisor) apply(next control.Listeners) control.Status {
 		}
 		return fail("tls-check")
 	}
+	result.Expires = root.NotAfter.UTC().Format(time.RFC3339)
+	result.Backup = vault.backup(digest[:])
 	return result
 }

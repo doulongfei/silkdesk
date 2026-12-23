@@ -292,7 +292,7 @@ final class HubViewController: NSViewController {
         let dnActive = state.directEnabled && state.directError == nil
         tailscaleTabBtn.update(selected: state.shareTab == .tailscale, active: tsActive)
         directTabBtn.update(selected: state.shareTab == .direct, active: dnActive)
-        titlebarTabsContainer.isHidden = !permissionsReady
+        titlebarTabsContainer.isHidden = false
 
         let online = tsActive || dnActive
         let ready = online && permissionsReady
@@ -340,7 +340,7 @@ final class HubViewController: NSViewController {
             }
         }
 
-        let directPage = state.shareTab == .direct && permissionsReady
+        let directPage = state.shareTab == .direct
         networkCard.view.isHidden = !directPage
         devicesSection.isHidden = directPage
         if directPage { networkCard.update(state, host: model.host) }

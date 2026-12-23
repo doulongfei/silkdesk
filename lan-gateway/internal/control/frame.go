@@ -15,10 +15,12 @@ type Listeners struct {
 }
 
 type Status struct {
-	Root   []byte            `json:"root,omitempty"`
-	Ready  []string          `json:"ready,omitempty"`
-	Issues map[string]string `json:"issues,omitempty"`
-	Error  string            `json:"error,omitempty"`
+	Expires string            `json:"expires,omitempty"`
+	Backup  string            `json:"backup,omitempty"`
+	Root    []byte            `json:"root,omitempty"`
+	Ready   []string          `json:"ready,omitempty"`
+	Issues  map[string]string `json:"issues,omitempty"`
+	Error   string            `json:"error,omitempty"`
 }
 
 func Read(r *bufio.Reader, v any) error {

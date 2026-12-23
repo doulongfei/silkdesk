@@ -103,6 +103,13 @@ actor HostHTTPServer {
 
     // Preparing the candidate may open a socket. Only the intersection
     // of the old and new permissions is usable until the commit.
+    // A rotating CA may answer the loopback readiness probe only.
+    private var stagedIdentity: UUID?
+    func stageIdentity(_ id: UUID?) {
+        stagedIdentity = id
+        syncAdvertiser()
+    }
+
     func stageHTTP(_ limits: GatewayOptions?) { stagedHTTP = limits }
 
     func permitsHTTP(_ row: GatewayAddress) -> Bool {
@@ -211,7 +218,7 @@ actor HostHTTPServer {
 
     private func syncAdvertiser() {
         directAdvertiser.sync(
-            remoteURL: remoteAvailable ? remoteOrigin : gatewayPlan?.advertisedURL,
+            remoteURL: remoteAvailable ? remoteOrigin : (gatewayIdentity == stagedIdentity ? nil : gatewayPlan?.advertisedURL),
             directPort: directConfig.enabled && !gatewaySelected ? directBoundPort : nil
         )
     }
@@ -495,7 +502,7 @@ actor HostHTTPServer {
         if request.path == "/.well-known/tailremote/ready", request.method == "GET", peer == address {
             return HostResponse(status: 200, headers: ["x-tailremote-ready": "1", "cache-control": "no-store"])
         }
-        guard let plan = gatewayPlan, plan.accepts(host: host, address: address, peer: peer) else {
+        guard gatewayIdentity != stagedIdentity, let plan = gatewayPlan, plan.accepts(host: host, address: address, peer: peer) else {
             return .error("Gateway address unavailable.", status: 403)
         }
         return await httpResponseDirect(to: request, tlsAuthority: host, gateway: (peer, address))

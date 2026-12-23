@@ -55,25 +55,34 @@ final class LANNetworkCard {
     func update(_ state: HubState, host: HostController) {
         self.host = host
         let options = state.gatewayOptions
-        let status = host.lanMenu?.coordinator.status
+        let gateway = host.lanMenu?.coordinator
         let manual = state.manualPort
         heading.stringValue = lanText("网络与安全", "Network & security")
         manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
         var title = "HTTP :\(state.directPort)"
         if let options {
             title = options.only ? lanText("仅 HTTPS", "HTTPS only") + " · \(options.port)" : "HTTPS :\(options.port)  +  " + title
+        } else if GatewayViewModel.usingGateway {
+            title = lanText("HTTPS 待配置", "Review HTTPS")
         } else if let manual {
             title = "HTTPS :\(manual)  +  " + title
         }
         mode.configure(title: title, trailingSymbol: "chevron.right")
         mode.isEnabled = state.directEnabled
         manage.isEnabled = state.directEnabled
-        retry.configure(title: lanText("重试", "Retry"), leadingSymbol: "arrow.clockwise")
+        retry.configure(title: lanText("修复 HTTPS", "Repair HTTPS"), leadingSymbol: "arrow.clockwise")
         retry.isHidden = options == nil || !state.directEnabled || (state.directError == nil && state.gatewayIssues.isEmpty)
         certificate.configure(title: options == nil && manual != nil ? lanText("导出手动证书", "Export manual certificate") :
-            lanText("根证书 · 查看指纹与导出", "Root CA · Fingerprint and export"), trailingSymbol: "chevron.right")
-        certificate.isEnabled = status != nil || manual != nil
+            lanText("证书管理", "Certificates"), trailingSymbol: "chevron.right")
+        certificate.isEnabled = true
         for row in rows.arrangedSubviews { rows.removeArrangedSubview(row); row.removeFromSuperview() }
+        if GatewayViewModel.usingGateway, let error = gateway?.lastError {
+            let note = NSTextField(wrappingLabelWithString: LANHTTPSMenu.guidance(GatewayFault.code(error)))
+            note.font = .systemFont(ofSize: 12)
+            note.textColor = .systemOrange
+            rows.addArrangedSubview(note)
+            note.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        }
         let names = LANNames.names()
         func row(_ name: String, _ ip: String, _ info: String, _ color: NSColor) {
             let text = HubTheme.makeLabel(names[name] ?? name, size: 12.5, weight: .medium)
@@ -95,6 +104,11 @@ final class LANNetworkCard {
             }
             if let options {
                 let live = GatewayAddress.discover()
+                if gateway?.status == nil {
+                    for item in live where options.networks.contains(item.network) {
+                        row(item.name, item.ip, lanText("未就绪", "Not ready"), .systemOrange)
+                    }
+                }
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
                     row(live.first { $0.ip == ip }?.name ?? "LAN", ip, reason == "bind" ? lanText("端口占用", "Port busy") : reason, .systemOrange)
                 }

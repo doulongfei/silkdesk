@@ -32,7 +32,7 @@ extension HostHTTPServer {
         var access = DirectAccess(transport: transport, address: localIP, network: "", identity: nil, authID: nil)
         if gatewaySelected || gateway != nil {
             guard let plan = gateway == nil ? httpPolicy : gatewayPlan, let row = plan.addresses.first(where: { $0.ip == localIP && $0.contains(peerIP) }),
-                  transport == .gateway || (transport == .http && !plan.options.only &&
+                  transport == .gateway || (transport == .http && !plan.options.only && permitsHTTP(row) &&
                   (host.lowercased() == "\(localIP):\(directConfig.port)" ||
                    (!plan.hostname.isEmpty && host.lowercased() == "\(plan.hostname):\(directConfig.port)"))) else {
                 return .error("Network not authorized.", status: 403)
@@ -45,7 +45,7 @@ extension HostHTTPServer {
         let scope = LoginScope(access: access, peer: peerIP)
         if request.method == "GET", request.path.hasPrefix("/invite/") {
             let ticket = String(request.path.dropFirst("/invite/".count))
-            guard transport == .gateway, directSessions.redeem(ticket, origin: origin) else {
+            guard transport == .gateway, directSessions.redeem(ticket, origin: origin, access: access) else {
                 return .error("Invitation expired or already used. Request a new link.", status: 403)
             }
             return HostResponse(status: 302, headers: [
@@ -126,7 +126,7 @@ extension HostHTTPServer {
             } else if !session && DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token) {
                 authenticated = true
             } else if session {
-                // Stale opaque sessions are expected after a helper restart.
+                // Stale opaque sessions are expected after revocation or app restart.
                 // Only actual passcode attempts count toward the gateway limit.
                 clearStaleCookie = true
             } else {

@@ -325,7 +325,7 @@ final class HubViewModel {
             directPort = host.directConfig.port
             directToken = host.directConfig.token
             directError = host.directError ?? GatewayViewModel.error
-            let ifaces = GatewayViewModel.interfaces
+            let ifaces = GatewayViewModel.interfaces()
             directInterfaces = ifaces
             if !ifaces.contains(where: { $0.address == selectedDirectAddress }) {
                 selectedDirectAddress = ifaces.first?.address ?? ""
@@ -509,10 +509,20 @@ final class HubViewModel {
     }
 
     func copyDirectURL() {
-        if GatewayViewModel.usingGateway { refreshLocal() }
-        guard let directShareURL else { return }
+        let link: String
+        if GatewayViewModel.usingGateway {
+            refreshLocal()
+            let address = selectedDirectAddress
+            guard directEnabled, !address.isEmpty,
+                  let row = GatewayViewModel.interfaces(copyAddress: address).first(where: { $0.address == address }),
+                  row.invitation != nil else { return }
+            link = row.share(port: directPort, token: directToken)
+        } else {
+            guard let directShareURL else { return }
+            link = directShareURL
+        }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(directShareURL, forType: .string)
+        NSPasteboard.general.setString(link, forType: .string)
         directCopied = true
         directCopyResetWork?.cancel()
         let work = DispatchWorkItem { [weak self] in

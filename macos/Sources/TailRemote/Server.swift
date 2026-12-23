@@ -99,6 +99,16 @@ actor HostHTTPServer {
     private(set) var gatewaySelected = false
     private(set) var gatewayPlan: GatewayPlan?
     private(set) var httpPolicy: GatewayPlan?
+    private var stagedHTTP: GatewayOptions?
+
+    // Preparing the candidate may open a socket. Only the intersection
+    // of the old and new permissions is usable until the commit.
+    func stageHTTP(_ limits: GatewayOptions?) { stagedHTTP = limits }
+
+    func permitsHTTP(_ row: GatewayAddress) -> Bool {
+        guard let limits = stagedHTTP else { return true }
+        return !limits.only && limits.networks.contains(row.network)
+    }
     nonisolated let directSessions = DirectSessionManager()
     private var httpsListener: TailHTTPServer?
     private var httpsConfig: LANHTTPS?

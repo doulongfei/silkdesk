@@ -16,6 +16,10 @@ import (
 )
 
 func TestHotReloadAndHealth(t *testing.T) {
+	t.Run("backend", func(t *testing.T) { exerciseReload(t, false) })
+	t.Run("missing-root-before-reload", func(t *testing.T) { exerciseReload(t, true) })
+}
+func exerciseReload(t *testing.T, removeRoot bool) {
 	if !testAlias() {
 		t.Skip("test requires second loopback address")
 	}
@@ -68,6 +72,29 @@ func TestHotReloadAndHealth(t *testing.T) {
 	single := exchange(next)
 	if len(single.Ready) != 1 || single.Ready[0] != "127.0.0.2" || !bytes.Equal(first.Root, single.Root) {
 		t.Fatalf("remove: %v %s", single.Issues, single.Error)
+	}
+	if removeRoot {
+		path := filepath.Join(c.Directory, "pki", "authorities", "local", "root")
+		before, err := os.ReadFile(path + ".key")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(path + ".crt"); err != nil {
+			t.Fatal(err)
+		}
+		next.Hostname = "changed.local"
+		result := exchange(next)
+		if result.Error != "incomplete-root" || cmd.Wait() == nil {
+			t.Fatalf("lost root: %s", result.Error)
+		}
+		after, err := os.ReadFile(path + ".key")
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatal("overwrote original key")
+		}
+		if _, err := os.Stat(path + ".crt"); !os.IsNotExist(err) {
+			t.Fatal("unexpected replacement root")
+		}
+		return
 	}
 	backend.Close()
 	if s := exchange(next); s.Error != "backend" {

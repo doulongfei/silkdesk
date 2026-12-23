@@ -8,12 +8,16 @@ enum GatewayViewModel {
     static var ready: GatewayPlan?
     static var error: String?
     static var usingGateway: Bool { UserDefaults.standard.object(forKey: GatewayOptions.key) != nil }
-    static var interfaces: [DirectNetworkInterface] {
+    static func interfaces(includeInvitations: Bool = true, copyAddress: String? = nil) -> [DirectNetworkInterface] {
         guard usingGateway else { return DirectNetwork.interfaces() }
         guard let ready else { return [] }
         return ready.addresses.map {
             let origin = "https://\($0.ip):\(ready.options.port)"
-            return DirectNetworkInterface(name: $0.name, address: $0.ip, label: "\($0.name) · \($0.ip)", httpsPort: ready.options.port, invitation: sessions?.invitation(for: origin))
+            let access = DirectAccess(transport: .gateway, address: $0.ip, network: $0.network,
+                                      identity: ready.options.identity, authID: nil)
+            let ticket = includeInvitations ? sessions?.invitation(for: origin, access: access, copy: copyAddress == $0.ip) : nil
+            return DirectNetworkInterface(name: $0.name, address: $0.ip, label: "\($0.name) · \($0.ip)",
+                                          httpsPort: ready.options.port, invitation: ticket)
         }
     }
 }

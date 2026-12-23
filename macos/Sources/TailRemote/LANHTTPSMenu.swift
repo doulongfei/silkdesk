@@ -85,8 +85,11 @@ final class LANHTTPSMenu: NSObject {
         coordinator.apply(options) { [weak self] error in
             guard let self else { return }
             self.busy = false
-            if let error { NSAlert(error: error).runModal() }
-            else if options != nil { self.exportRoot() }
+            // Return to the direct-update queue before opening any modal UI.
+            Task { @MainActor [weak self] in
+                if let error { NSAlert(error: error).runModal() }
+                else if let options, self?.coordinator.status?.plan.options == options { self?.exportRoot() }
+            }
         }
     }
 

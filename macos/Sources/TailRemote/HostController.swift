@@ -216,7 +216,7 @@ final class HostController {
     }
 
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
-        let ifaces = GatewayViewModel.interfaces
+        let ifaces = GatewayViewModel.interfaces(includeInvitations: includeToken)
         let addresses = ifaces.map { iface -> [String: Any] in
             var row: [String: Any] = [
                 "interface": iface.name,

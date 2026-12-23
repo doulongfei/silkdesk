@@ -48,6 +48,9 @@ func (s *supervisor) apply(next control.Listeners) control.Status {
 	if _, _, err := c.prepare(); err != nil {
 		return fail("addresses")
 	}
+	if code := verifyStore(c.Pin); code != "" {
+		return fail(code)
+	}
 	result := control.Status{Issues: map[string]string{}}
 	var existing, added []string
 	for _, cidr := range next.CIDRs {

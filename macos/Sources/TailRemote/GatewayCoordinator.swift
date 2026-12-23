@@ -78,6 +78,7 @@ final class GatewayCoordinator {
 
     func sync(_ server: HostHTTPServer, enabled: Bool) async {
         self.server = enabled ? server : nil
+        server.directSessions.onRedeem = enabled ? onChange : nil
         defer { observe() }
         guard enabled else {
             manual = nil
@@ -142,7 +143,7 @@ final class GatewayCoordinator {
             delay = result.issues.isEmpty ? 15 : 5
             publish(result)
         } catch {
-            if ["missing-root", "incomplete-root", "changed-root", "storage"].contains(where: { error.localizedDescription.contains($0) }) {
+            if ["missing-root", "incomplete-root", "changed-root", "storage", "Root identity changed"].contains(where: { error.localizedDescription.contains($0) }) {
                 blocked = true
                 await server.stopGateway(preserveSessions: true)
             }
@@ -180,8 +181,10 @@ final class GatewayCoordinator {
             do {
                 // Commit restrictions first so a crash cannot restore revoked access.
                 if fallback != previous { try GatewayOptions.save(fallback) }
+                await server.stageHTTP(fallback)
                 try await self.configure(candidate, server: server, direct: config)
                 try GatewayOptions.save(candidate)
+                await server.stageHTTP(nil)
                 self.observe()
                 self.onChange?()
                 completion(nil)
@@ -194,6 +197,7 @@ final class GatewayCoordinator {
                         self.record(cause)
                     }
                 } catch { self.record(error) }
+                await server.stageHTTP(nil)
                 self.observe()
                 self.onChange?()
                 completion(cause)
@@ -211,8 +215,13 @@ final class GatewayCoordinator {
             manual = nil
             try await refresh(options, server: server)
         } else {
-            try await server.configureDirect(direct)
+            // Keep gatewaySelected set until manual TLS and its credentials
+            // are ready. A failed restore must never expose legacy HTTP.
+            if LANHTTPS.saved?.port == direct.port {
+                throw LANHTTPS.Failure("Change the HTTP port before restoring manual HTTPS.")
+            }
             try await restoreLegacy(server)
+            try await server.configureDirect(direct)
         }
     }
 }

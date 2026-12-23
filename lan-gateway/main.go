@@ -32,6 +32,29 @@ func publicRoot() (*x509.Certificate, error) {
 	return x509.ParseCertificate(b.Bytes)
 }
 
+// Check again before each reload. Never ask Caddy to provision a
+// replacement when part of a previously verified identity goes missing.
+func verifyStore(pin []byte) string {
+	// Never let PKI regenerate a missing root under an existing identity.
+	hasCert := vault.Exists(context.Background(), "pki/authorities/local/root.crt")
+	hasKey := vault.Exists(context.Background(), "pki/authorities/local/root.key")
+	if hasCert != hasKey {
+		return "incomplete-root"
+	}
+	if len(pin) > 0 {
+		old, e := publicRoot()
+		if e != nil {
+			return "missing-root"
+		}
+		digest := sha256.Sum256(old.Raw)
+		if !bytes.Equal(digest[:], pin) {
+			return "changed-root"
+		}
+	}
+
+	return ""
+}
+
 func serve(in io.Reader, out io.Writer) string {
 	r := bufio.NewReaderSize(in, 65536)
 	var c config
@@ -46,23 +69,6 @@ func serve(in io.Reader, out io.Writer) string {
 	if err != nil {
 		return "storage"
 	}
-	// Never let PKI regenerate a missing root under an existing identity.
-	hasCert := vault.Exists(context.Background(), "pki/authorities/local/root.crt")
-	hasKey := vault.Exists(context.Background(), "pki/authorities/local/root.key")
-	if hasCert != hasKey {
-		return "incomplete-root"
-	}
-	if len(c.Pin) > 0 {
-		old, e := publicRoot()
-		if e != nil {
-			return "missing-root"
-		}
-		digest := sha256.Sum256(old.Raw)
-		if !bytes.Equal(digest[:], c.Pin) {
-			return "changed-root"
-		}
-	}
-
 	defer caddy.Stop()
 	service := supervisor{initial: c}
 	next := control.Listeners{CIDRs: c.CIDRs, Hostname: c.Hostname, Port: c.Port}

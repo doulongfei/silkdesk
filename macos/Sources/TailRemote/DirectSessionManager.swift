@@ -32,20 +32,27 @@ final class DirectSessionManager: @unchecked Sendable {
         let peer: String
         let expiry: Date
     }
-    private struct Invite { let value: String; let expiry: Date }
+    private struct Invite { let value: String; let expiry: Date; let access: DirectAccess; let origin: String }
+    @MainActor var onRedeem: (() -> Void)?
     private let lock = NSLock()
     private var sessions: [String: Session] = [:]
     private var invites: [String: Invite] = [:]
+    private var copies: [Invite] = []
 
     func reset() {
-        lock.withLock { sessions.removeAll(); invites.removeAll() }
+        lock.withLock { sessions.removeAll(); invites.removeAll(); copies.removeAll() }
     }
 
     func reconcile(_ plan: GatewayPlan?) {
         lock.withLock {
             sessions = sessions.filter { $0.value.expiry > Date() && $0.value.access.allowed(by: plan) }
             let urls = Set(plan?.urls ?? [])
-            invites = invites.filter { urls.contains($0.key) && $0.value.expiry > Date() }
+            let now = Date()
+            func valid(_ item: Invite) -> Bool {
+                urls.contains(item.origin) && item.expiry > now && item.access.allowed(by: plan)
+            }
+            invites = invites.filter { valid($0.value) }
+            copies = copies.filter(valid)
         }
     }
 
@@ -74,21 +81,37 @@ final class DirectSessionManager: @unchecked Sendable {
         lock.withLock { Set(sessions.values.filter { $0.expiry > Date() }.map(\.id)) }
     }
 
-    func invitation(for origin: String, now: Date = Date()) -> String? {
+    func invitation(for origin: String, access: DirectAccess, copy: Bool = false, now: Date = Date()) -> String? {
         lock.withLock {
-            if let current = invites[origin], current.expiry > now { return current.value }
+            if !copy, let current = invites[origin], current.access == access, current.expiry > now {
+                return current.value
+            }
             let value = LocalKeyStore.generateKey()
             guard !value.isEmpty else { return nil }
-            invites[origin] = Invite(value: value, expiry: now.addingTimeInterval(120))
+            let item = Invite(value: value, expiry: now.addingTimeInterval(120), access: access, origin: origin)
+            if copy {
+                if copies.count >= 64 { copies.removeFirst() }
+                copies.append(item)
+            } else {
+                invites[origin] = item
+            }
             return value
         }
     }
 
-    func redeem(_ candidate: String, origin: String, now: Date = Date()) -> Bool {
+    func redeem(_ candidate: String, origin: String, access: DirectAccess, now: Date = Date()) -> Bool {
         lock.withLock {
-            guard let item = invites[origin], item.expiry > now,
-                  DirectNetworkConfig.constantTimeEqual(candidate, item.value) else { return false }
+            func matches(_ item: Invite) -> Bool {
+                item.origin == origin && item.access == access && item.expiry > now &&
+                    DirectNetworkConfig.constantTimeEqual(candidate, item.value)
+            }
+            if let index = copies.firstIndex(where: matches) {
+                copies.remove(at: index)
+                return true
+            }
+            guard let item = invites[origin], matches(item) else { return false }
             invites.removeValue(forKey: origin)
+            Task { @MainActor [weak self] in self?.onRedeem?() }
             return true
         }
     }

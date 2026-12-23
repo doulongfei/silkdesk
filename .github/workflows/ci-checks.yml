@@ -300,6 +300,21 @@ jobs:
         with:
           go-version: '1.26.12'
           cache-dependency-path: lan-gateway/go.sum
+      - name: Fetch pinned gateway dependencies with bounded retries
+        working-directory: lan-gateway
+        timeout-minutes: 5
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          for delay in 0 10 30; do
+            sleep "$delay"
+            if go list -buildvcs=false -mod=readonly -deps . >/dev/null; then
+              go mod verify
+              exit 0
+            fi
+          done
+          exit 1
       - name: Compile macOS app and test targets
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'

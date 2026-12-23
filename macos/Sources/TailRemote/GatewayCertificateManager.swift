@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import LocalAuthentication
 import CryptoKit
 import Darwin
 
@@ -27,7 +28,9 @@ struct GatewayVault: Sendable {
         var lookup = query
         lookup[kSecReturnData as String] = true
         if !interactive {
-            lookup[kSecUseAuthenticationUI as String] = kSecUseAuthenticationUIFail
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            lookup[kSecUseAuthenticationContext as String] = context
         }
         let result = SecItemCopyMatching(lookup as CFDictionary, &item)
         if result == errSecSuccess {

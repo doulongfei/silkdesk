@@ -2,13 +2,14 @@
 const systemCodes = {
   appWindows: 'ArrowDown', desktopLeft: 'KeyJ', desktopRight: 'KeyL',
   inputSource: 'KeyI', appFullscreen: 'KeyG', captureMenu: 'KeyS',
+  nextWindow: 'Backquote', reload: 'KeyR', hideApp: 'KeyH', minimize: 'KeyN',
 };
 export const systemActions = Object.keys(systemCodes);
 export const baseCodes = Object.freeze({
   fullscreen: 'KeyF', keyboardPanel: 'KeyM', previous: 'ArrowLeft', next: 'ArrowRight',
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => ['screen' + (i + 1), 'Digit' + (i + 1)])),
   escape: 'KeyE', previousApp: 'KeyA', capture: 'KeyK', release: 'KeyZ',
-  spotlight: 'Space', missionControl: 'ArrowUp', ...systemCodes,
+  spotlight: 'KeyP', missionControl: 'ArrowUp', ...systemCodes,
 });
 export const actions = Object.keys(baseCodes);
 const optional = new Set(['previousApp', 'capture', 'release', 'spotlight', 'missionControl', ...systemActions]);
@@ -23,11 +24,15 @@ export const remoteCombos = {
   inputSource: ['ControlLeft','Space'],
   appFullscreen: [['ControlLeft','MetaLeft'],'KeyF'],
   captureMenu: [['ShiftLeft','MetaLeft'],'Digit5'],
+  nextWindow: ['MetaLeft','Backquote'],
+  reload: ['MetaLeft','KeyR'],
+  hideApp: ['MetaLeft','KeyH'],
+  minimize: ['MetaLeft','KeyM'],
 };
 export function availableAction(id, count, mac) {
   if (id === 'previous' || id === 'next') return count > 1;
   if (id.startsWith('screen')) return count > 1 && Number(id.slice(6)) <= count;
-  return mac || !systemActions.includes(id);
+  return actions.includes(id);
 }
 
 export function remoteCombo(action) {
@@ -54,7 +59,7 @@ export function chord(event) {
 }
 
 export function label(value, mac = false) {
-  const physical = value.replace(/\+(Key|Digit)([A-Z0-9])$/, '+$2').replace('+ArrowLeft','+←').replace('+ArrowRight','+→')
+  const physical = value.replace('+Backquote', '+`').replace(/\+(Key|Digit)([A-Z0-9])$/, '+$2').replace('+ArrowLeft','+←').replace('+ArrowRight','+→')
     .replace('+ArrowUp','+↑').replace('+ArrowDown','+↓');
   if (!mac) return physical;
   return physical.split('+').map(token => ({Ctrl:'⌃', Alt:'⌥', Shift:'⇧', Win:'⌘'})[token] || token).join(' ');
@@ -62,9 +67,10 @@ export function label(value, mac = false) {
 
 export function defaultBinding(id, prefix = 'Ctrl+Alt', legacy = false, mac = false) {
   return {
-    chord: (prefix === 'off' ? 'Ctrl+Alt' : prefix) + '+' + (mac && id === 'spotlight' ? 'KeyP' : baseCodes[id]),
+    chord: id === 'nextWindow' ? 'Alt+Backquote' :
+      (prefix === 'off' ? 'Ctrl+Alt' : prefix) + '+' + (id === 'spotlight' && legacy ? 'Space' : baseCodes[id]),
     enabled: prefix !== 'off' && (!optional.has(id) || (legacy && ['previousApp','capture','release'].includes(id))),
-    auto: id === 'escape' && !legacy,
+    auto: false,
   };
 }
 
@@ -74,6 +80,20 @@ export function binding(keys, id) {
 
 export function conflict(keys, id, value) {
   return actions.find(other => other !== id && binding(keys, other).enabled && binding(keys, other).chord === value);
+}
+
+// These are advisories. A browser cannot probe OS reservations. Actual
+// duplicates (including dormant display slots) are rejected by editBinding.
+export function bindingRisk(value, mac, keys) {
+  if (mac ? /^(Win\+(Tab|Space|KeyQ)|Shift\+Win\+(Tab|Digit[345])|Ctrl\+(Space|Arrow(Up|Down|Left|Right)|Win\+Key[QF]))$/.test(value)
+          : /^(.*Win\+|Alt\+(F4|Tab|Shift\+Tab)$|Ctrl\+(Alt\+Delete|Shift\+Escape|Escape)$)/.test(value))
+    return 'systemRisk';
+  if ((mac ? /^(Shift\+)?Win\+(Key[FLNQRTW]|Digit[1-9]|Bracket(Left|Right))$/ :
+      /^Ctrl\+(Shift\+)?(Key[FLNRTW]|Digit[1-9]|Tab|PageUp|PageDown)$/).test(value) ||
+      /^Alt\+Arrow(Left|Right)$/.test(value)) return 'browserRisk';
+  if (/^Alt\+(Shift\+)?Tab$/.test(value) && (mac ? keys.optionTab : keys.altTab) !== false)
+    return 'cycleRisk';
+  return null;
 }
 
 export function composing(e) {

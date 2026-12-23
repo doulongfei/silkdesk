@@ -9,6 +9,18 @@ enum BinaryInputFrame: Equatable {
     case text(String)
     case magnify(phase: UInt8, hasPos: Bool, x: UInt16, y: UInt16, amount: Float)
 
+    // Only Command, optional Shift and Caps Lock are allowed. Convert to
+    // the existing frame before activity accounting and daemon forwarding.
+    static func appSwitch(_ data: Data) -> (key: Data, id: UInt32)? {
+        guard data.count == 6, data.first == 0x09 else { return nil }
+        let bytes = [UInt8](data)
+        let mods = bytes[1]
+        guard mods & 0xE6 == 0, mods & 8 != 0 else { return nil }
+        let id = bytes[2...5].reversed().reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard id != 0 else { return nil }
+        return (Data([0x05, mods, 0, 3, 0x54, 0x61, 0x62]), id)
+    }
+
     static func decode(_ data: Data) -> BinaryInputFrame? {
         guard !data.isEmpty else { return nil }
         return data.withUnsafeBytes { raw -> BinaryInputFrame? in

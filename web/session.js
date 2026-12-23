@@ -251,7 +251,7 @@ export function initSession({
     }
   }
 
-  function retire(session, { pageExit = false, deleteRemote = true } = {}) {
+  function retire(session, { pageExit = false, deleteRemote = true, replacing = false } = {}) {
     if (!session) return;
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -261,7 +261,7 @@ export function initSession({
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
       pauseResumeAttempts = 0;
-      if (session.detachCapture) session.detachCapture();
+      if (session.detachCapture) session.detachCapture(replacing);
       else getInput().releaseAll();
       getTransfer?.()?.resetSession?.();
     }
@@ -272,7 +272,7 @@ export function initSession({
     }
   }
 
-  function stopSession({ deleteRemote = true } = {}) {
+  function stopSession({ deleteRemote = true, replacing = false } = {}) {
     ov()?.clearSlowConnect();
     clearAutoReconnect(true);
     clearFirstFrameWatchdog(current, true);
@@ -283,7 +283,7 @@ export function initSession({
     pauseResumeAttempts = 0;
     ++version;
     clearTimeout(connectOverlayTimer);
-    retire(current, { deleteRemote });
+    retire(current, { deleteRemote, replacing });
     current = null;
     resetRemoteCursor();
     video.srcObject = null;
@@ -322,7 +322,7 @@ export function initSession({
     const generation = ++version;
     const hadPicture = Boolean(video.srcObject && video.videoWidth > 0 && $('connection').hidden);
     clearTimeout(connectOverlayTimer);
-    retire(current);
+    retire(current, { replacing:true });
     current = null;
     lastRtcStats = null;
     resetRemoteCursor();
@@ -399,8 +399,9 @@ export function initSession({
           if (!shielded()) await getTransfer().handleRemoteMessage(msg);
           return;
         }
-        if (data === 'app-switch-received') {
-          onAppReceived?.(session);
+        if (typeof data === 'string' && data.startsWith('app-switch-received')) {
+          const receipt = /^app-switch-received:([1-9][0-9]{0,9})$/.exec(data);
+          if (receipt && !shielded()) onAppReceived?.(session, Number(receipt[1]));
           return;
         }
         if (data === 'direct-locked' && getHost()?.directLock) {

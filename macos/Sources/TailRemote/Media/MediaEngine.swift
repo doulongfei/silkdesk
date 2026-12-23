@@ -625,8 +625,10 @@ private final class ActiveSession {
         transport.onDisconnected = { [weak self] in
             self?.didFinish?()
         }
-        transport.onDataChannelMessage = { [weak self] data in
+        transport.onDataChannelMessage = { [weak self] packet in
             guard let self, !self.closed else { return }
+            let request = packet.first == 0x09 ? BinaryInputFrame.appSwitch(packet) : nil
+            let data = request?.key ?? packet
             if let first = data.first, first >= 0x01 && first <= 0x08 {
                 if let id = self.directAccess?.authID {
                     guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
@@ -634,7 +636,8 @@ private final class ActiveSession {
                 self.controls.handle(data)
                 // Acknowledge delivery to the input handler, not a change of frontmost app.
                 if first == 0x05, case let .key(_, mods, false, "Tab")? = BinaryInputFrame.decode(data), mods & 8 != 0 {
-                    self.sendMessage("app-switch-received")
+                    let suffix = request.map { ":" + String($0.id) } ?? ""
+                    self.sendMessage("app-switch-received" + suffix)
                 }
             } else if data == Self.pictureReady {
                 self.capture.viewerHasPicture()

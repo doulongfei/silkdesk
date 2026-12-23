@@ -152,6 +152,11 @@ body.view-mode {
 #screen.kb-pan {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
+#inputGap:not([hidden]) {
+  position: absolute; inset: 0; z-index: 1; display: grid; place-items: center;
+  color: white; background: rgba(9,9,11,.56); backdrop-filter: blur(5px);
+}
+#full[data-restore="true"] { color: var(--accent-ink); box-shadow: inset 0 -2px var(--accent); }
 #connection {
   position: absolute;
   z-index: 1;
@@ -2085,6 +2090,16 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 .keyRow button { max-width: 170px; padding: 6px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .keyRow button[data-recording] { color: var(--accent-ink); outline: 2px solid var(--accent); }
 .keyRows { margin-bottom: 10px; }
+#keyProfiles { flex-wrap: wrap; }
+#keyProfiles .segmented { flex-wrap: wrap; }
+#keyProfiles button { flex: 1 1 auto; padding-inline: 7px; }
+.keyRow label:has(#escapeMode) { flex-wrap: wrap; }
+#escapeMode { width: min(100%, 140px); font-size: 12px; }
+#migrateCycle { grid-column: 1 / -1; justify-self: start; margin-left: 24px; }
+#localIme {
+  width: 100%; margin-bottom: 8px; color: var(--ink); border: 1px solid var(--line);
+  border-radius: 7px; padding: 8px; background: rgba(127,127,127,.1); user-select: text;
+}
 #panel[data-kind="keyboard"] .keyMessage { color: var(--accent-ink); }
 #keyProbe { margin: 10px 0 4px; }
 @media (max-width: 430px) {

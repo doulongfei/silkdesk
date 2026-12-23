@@ -542,3 +542,43 @@ test('inputSender encodes binary text (0x07) and magnify (0x08), and decodeHostM
   assert.equal(decodeHostMessage(new Uint8Array([0x16, 9, 0, 0, 0, 0])), null);
   assert.equal(decodeHostMessage(new Uint8Array([0xff])), null);
 });
+
+test('negotiated app switch carries a single little-endian id, legacy, repeat and up stay unchanged',()=>{
+  const packets=[];
+  const send=inputSender({readyState:'open', bufferedAmount:0,send:buf=>packets.push([...new Uint8Array(buf)])});
+  const event={type:'key', action:'down', code:'Tab', modifiers:0x19};
+  send(event);
+  send({...event,switchId:0x12345678});
+  send({...event,switchId:12,repeat:true});
+  send({...event,switchId:13,action:'up'});
+  assert.deepEqual(packets,[
+    [5,25,0,3,84,97,98],[9,25,0x78,0x56,0x34,0x12],[5,25,1,3,84,97,98],[6,25,0,3,84,97,98],
+  ]);
+});
+
+test('only the newest app switch receipt from the same session updates the toolbar',async()=>{
+  const {switchDelivery}=await import('../web/keyboard-switcher.js');
+  const statuses=[], ids=[];
+  const session={sendInput:event=>{ids.push(event.switchId);return true;}};
+  const delivery=switchDelivery(status=>statuses.push(status),15);
+  delivery.send(session,{},true);
+  delivery.send(session,{},true);
+  delivery.received(session,ids[0]);
+  delivery.received({},ids[1]);
+  assert.deepEqual(statuses,['appPending','appPending']);
+  delivery.received(session,ids[1]);
+  assert.equal(statuses.at(-1),'appReceived');
+  delivery.send(session,{},false);
+  assert.equal(statuses.at(-1),'appLegacy');
+  assert.equal(ids.at(-1),undefined);
+  delivery.send(null,{},true);
+  assert.equal(statuses.at(-1),'notSent');
+  delivery.send(session,{},true);
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(statuses.at(-1),'appUnknown');
+  delivery.send(session,{},true);
+  delivery.reset();
+  delivery.received(session,ids.at(-1));
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(statuses.at(-1),'appPending');
+});

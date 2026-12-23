@@ -7,6 +7,14 @@ export function defaultSwap(stored, platform) {
   return stored == null ? /^Win/i.test(platform) : stored === '1';
 }
 
+function cleanMap(map) {
+  const result = {};
+  for (const code of sources) {
+    if (['Meta','Control','Alt'].includes(map?.[code])) result[code] = map[code];
+  }
+  return result;
+}
+
 function sanitize(saved, legacy, mac = false) {
   const out = { prefix: 'Ctrl+Alt', map: {} };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
@@ -17,15 +25,23 @@ function sanitize(saved, legacy, mac = false) {
   if (saved.altTab === false || saved.altTab === 'native') out.altTab = saved.altTab;
   if (['both','protect','text'].includes(saved.altGr)) out.altGr = saved.altGr;
   if (saved.custom === true) out.custom = true;
-  for (const code of sources) {
-    if (['Meta','Control','Alt'].includes(saved.map?.[code])) out.map[code] = saved.map[code];
+  out.map = cleanMap(saved.map);
+  if (!out.custom && saved.developer === true) {
+    out.developer = true;
+    out.map = {ControlRight:'Control'};
+  }
+  if (typeof saved.savedLayout?.swap === 'boolean') {
+    out.savedLayout = { swap:saved.savedLayout.swap, map:cleanMap(saved.savedLayout.map) };
   }
   if (legacy || saved.bindings) {
     out.bindings = {};
     const used = new Set();
-    for (const id of actions) {
+    // User recordings win against newly introduced defaults, even for
+    // displays that are currently disconnected.
+    const recorded = id => !legacy && validBinding(saved.bindings?.[id]?.chord);
+    for (const id of [...actions.filter(recorded), ...actions.filter(id => !recorded(id))]) {
       const item = saved.bindings?.[id];
-      const b = !legacy && validBinding(item?.chord) ?
+      const b = recorded(id) ?
         { chord: item.chord, enabled: item.enabled === true, auto: id === 'escape' && item.auto === true } :
         defaultBinding(id, out.prefix, legacy, mac && !legacy);
       if (used.has(b.chord)) b.enabled = false;
@@ -37,11 +53,7 @@ function sanitize(saved, legacy, mac = false) {
 }
 
 export function readKeys(mac = false) {
-  const keys = loadKeys(mac);
-  if (mac && !keys.bindings?.spotlight) {
-    (keys.bindings ??= {}).spotlight = defaultBinding('spotlight', keys.prefix, false, true);
-  }
-  return keys;
+  return loadKeys(mac);
 }
 
 function loadKeys(mac) {

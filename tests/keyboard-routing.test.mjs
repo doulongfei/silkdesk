@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installInput } from '../web/input.js';
 import { readKeys, editBinding, saveKeys } from '../web/keyboard-settings.js';
-import { binding, matchAction, shortcut, validBinding, label, remoteCombo } from '../web/keyboard-shortcuts.js';
+import { bindingRisk, binding, matchAction, shortcut, validBinding, label, remoteCombo } from '../web/keyboard-shortcuts.js';
 import { canSwapCtrlCmd } from '../web/input-soft-keyboard.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -64,7 +64,13 @@ test('migrate v1 in place, retain overrides/disabled flags and validate stored c
 });
 test('auto Esc fallback only in limited mode, optional controls stay remote', () => {
   const chord = code => ({ctrlKey:true,altKey:true,code});
-  assert.equal(matchAction(chord('KeyE'),{},true),null);
+  assert.equal(matchAction(chord('KeyE'),{},true),'escape');
+  const keys = {};
+  editBinding(keys,'escape',{auto:true});
+  assert.equal(matchAction(chord('KeyE'),keys,true),null);
+  assert.equal(matchAction(chord('KeyE'),keys,false),'escape');
+  editBinding(keys,'escape',{enabled:false});
+  assert.equal(matchAction(chord('KeyE'),keys,false),null);
   assert.equal(matchAction(chord('KeyE'),{},false),'escape');
   for (const code of ['KeyZ','KeyA','KeyK']) assert.equal(matchAction(chord(code),{}),null);
   assert.equal(shortcut({...chord('Numpad2'),key:'End'}, {}, displays, 'a'),null);
@@ -377,6 +383,9 @@ test('Mac direct actions, Escape fallback and blur leave no modifier frames', t 
   chord('KeyE');
   assert.deepEqual(take(),[['down','Escape',0],['up','Escape',0]]);
   locked=true; chord('KeyE');
+  assert.deepEqual(take(),[['down','Escape',0],['up','Escape',0]]);
+  editBinding(keys,'escape',{auto:true});
+  chord('KeyE');
   assert.equal(take().find(e=>e[1]==='KeyE')[2],6);
   down('ControlRight',2); down('AltRight',6); window.dispatchEvent(new Event('blur'));
   up('AltRight',2); up('ControlRight'); down('Escape'); up('Escape');
@@ -455,7 +464,7 @@ test('display shortcuts follow the live remote count without losing saved bindin
   assert.equal(shortcut(event,keys,[...displays,third],'a',false,true).display,third);
 });
 
-test('Mac alternates send remote system chords, keep saved Spotlight and spare Windows', t=>{
+test('Mac alternates send remote system chords, keep saved Spotlight and work from Windows', t=>{
   const {input,keys,down,up,take}=macSetup(t,{runShortcut:action=>input.keyCombo(...remoteCombo(action))});
   assert.equal(binding(keys,'spotlight').chord,'Ctrl+Alt+KeyP');
   for(const [id,key,target,mask] of [
@@ -465,7 +474,7 @@ test('Mac alternates send remote system chords, keep saved Spotlight and spare W
   ]) {
     assert.equal(binding(keys,id).enabled,false);
     assert.equal(editBinding(keys,id,{enabled:true}),null);
-    assert.equal(shortcut({code:key,ctrlKey:true,altKey:true},keys,displays,'a',false,false),null);
+    assert.deepEqual(shortcut({code:key,ctrlKey:true,altKey:true},keys,displays,'a',false,false),{[id]:true});
     down('ControlLeft',2);down('AltLeft',6);down(key,6);up(key,6);up('AltLeft',2);up('ControlLeft');
     const sent=take();
     assert.deepEqual(sent.find(e=>e[1]===target),['down',target,mask]);
@@ -473,8 +482,124 @@ test('Mac alternates send remote system chords, keep saved Spotlight and spare W
   }
   localStorage.setItem('tailremote.desktopKeys.v2', JSON.stringify({bindings:{previousApp:binding(keys,'previousApp')}}));
   assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+KeyP');
-  assert.equal(binding(readKeys(false),'spotlight').chord,'Ctrl+Alt+Space');
+  assert.equal(binding(readKeys(false),'spotlight').chord,'Ctrl+Alt+KeyP');
   editBinding(keys,'spotlight',{chord:'Ctrl+Alt+Space',enabled:true});
   saveKeys(keys);
   assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+Space');
+});
+
+for (const platform of ['Win32','MacIntel']) {
+  test(platform + ' continuous switch navigates, cancels before Command up and waits for Alt release', t => {
+    const {down,up,take,input} = setup(t,{},platform);
+    for (const side of ['Left','Right']) for (const cancel of ['Escape','Period','KeyE','toolbar']) {
+      const source = 'Alt'+side;
+      const target = 'Meta'+side;
+      down(source,4); down('Tab',4); up('Tab',4);
+      for (const arrow of ['ArrowLeft','ArrowRight']) { down(arrow,4); up(arrow,4); }
+      if (cancel === 'KeyE') down('ControlLeft',6);
+      if (cancel === 'toolbar') input.sendEscape({altKey:true});
+      else {
+        const flags = cancel === 'KeyE' ? 6 : 4;
+        down(cancel,flags); down(cancel,flags,{repeat:true}); up(cancel,flags);
+      }
+      if (cancel === 'KeyE') up('ControlLeft',4);
+      const key = cancel === 'Period' ? cancel : 'Escape';
+      assert.deepEqual(take(), [
+        ['down',target,8],['down','Tab',8],['up','Tab',8],
+        ['down','ArrowLeft',8],['up','ArrowLeft',8],['down','ArrowRight',8],['up','ArrowRight',8],
+        ['down',key,8],['up',key,8],['up',target,0],
+      ]);
+      down('Tab',4); up('Tab',4); up(source);
+      assert.deepEqual(take(),[['down',source,4],['down','Tab',4],['up','Tab',4],['up',source,0]]);
+    }
+  });
+  test(platform + ' direct actions preserve physical sides for a subsequent ordinary key and Tab', t => {
+    const {down,up,take} = setup(t,{},platform);
+    for (const side of ['Left','Right']) {
+      down('Control'+side,2); down('Alt'+side,6);
+      for(let i=0;i<2;i++) {
+        down('KeyE',6); up('KeyE',6);
+        assert.deepEqual(take(),[['down','Escape',0],['up','Escape',0]]);
+      }
+      up('Control'+side,4);
+      down('Tab',4); up('Tab',4); up('Alt'+side);
+      assert.deepEqual(take(),[['down','Meta'+side,8],['down','Tab',8],['up','Tab',8],['up','Meta'+side,0]]);
+      down('Alt'+side,4); down('Control'+side,6); down('KeyE',6); up('KeyE',6); up('Alt'+side,2);
+      down('KeyB',2); up('KeyB',2); up('Control'+side);
+      const mask = platform === 'MacIntel' ? 2 : 8;
+      assert.deepEqual(take().slice(2),[
+        ['down',(mask===2?'Control':'Meta')+side,mask],['down','KeyB',mask],['up','KeyB',mask],
+        ['up',(mask===2?'Control':'Meta')+side,0]]);
+    }
+  });
+  test(platform + ' optional same-window, reload, hide and minimize bypass remapping', t=>{
+    const {input,keys,down,up,take} = setup(t,{runShortcut:action=>input.keyCombo(...remoteCombo(action))},platform);
+    for (const [id,code,key] of [['nextWindow','Backquote','Backquote'],['reload','KeyR','KeyR'],
+      ['hideApp','KeyH','KeyH'],['minimize','KeyN','KeyM']]) {
+      assert.equal(binding(keys,id).enabled,false);
+      assert.equal(editBinding(keys,id,{enabled:true}),null);
+      const ctrl = id !== 'nextWindow';
+      if (ctrl) down('ControlLeft',2);
+      const mask = ctrl ? 6 : 4;
+      down('AltLeft',mask); down(code,mask); up(code,mask); up('AltLeft',ctrl?2:0);
+      if (ctrl) up('ControlLeft');
+      assert.deepEqual(take(),[['down','MetaLeft',8],['down',key,8],['up',key,8],['up','MetaLeft',0]]);
+    }
+  });
+}
+
+test('developer keeps right Ctrl for terminals and restores the saved custom base after reload', async t=>{
+  const {desktopLayout} = await import('../web/keyboard-client.js');
+  let swap = true;
+  const {input,keys,down,up,take} = setup(t,{getSwapCtrlCmd:()=>swap,setSwapCtrlCmd:v=>{swap=v;}});
+  input.layout.select('mac');
+  input.layout.select('custom');
+  keys.map.AltRight = 'Meta';
+  input.layout.select('developer');
+  input.saveDesktopKeys();
+  assert.equal(input.layout.current(),'developer');
+  for (const [code,mask,target] of [['ControlLeft',2,8],['ControlRight',2,2],['MetaRight',8,2],['AltRight',4,4]]) {
+    down(code,mask); down('KeyC',mask); up('KeyC',mask); up(code);
+    assert.equal(take().find(e=>e[1]==='KeyC')[2],target);
+  }
+  const restored = readKeys();
+  const layout = desktopLayout(input.client,restored,()=>swap,v=>{swap=v;});
+  assert.equal(layout.current(),'developer');
+  layout.select('win'); layout.select('custom');
+  assert.equal(layout.swapped(),false);
+  assert.deepEqual(restored.map,{AltRight:'Meta'});
+});
+
+test('recorded values beat new defaults, dormant display slots and legacy escape policy persist', t=>{
+  setup(t);
+  saveKeys({bindings:{
+    screen9:{enabled:true,chord:'Ctrl+Alt+KeyF'},
+    escape:{enabled:true,chord:'Ctrl+Alt+KeyE',auto:true},
+    spotlight:{enabled:true,chord:'Ctrl+Alt+Space'},
+  },savedLayout:{map:{ControlRight:'Meta',KeyQ:'Meta',AltLeft:'bad'},swap:false}});
+  const keys=readKeys();
+  assert.equal(binding(keys,'fullscreen').enabled,false);
+  assert.equal(binding(keys,'screen9').enabled,true);
+  assert.equal(binding(keys,'escape').auto,true);
+  assert.equal(binding(keys,'spotlight').chord,'Ctrl+Alt+Space');
+  assert.deepEqual(keys.savedLayout,{map:{ControlRight:'Meta'},swap:false});
+  assert.equal(bindingRisk('Win+Tab',true,keys),'systemRisk');
+  assert.equal(bindingRisk('Alt+F4',false,keys),'systemRisk');
+  assert.equal(bindingRisk('Win+KeyW',true,keys),'browserRisk');
+  assert.equal(bindingRisk('Ctrl+KeyT',false,keys),'browserRisk');
+  assert.equal(bindingRisk('Alt+Tab',true,keys),'cycleRisk');
+});
+
+test('IME drafts require an open panel, an explicit send and a single bounded line', t=>{
+  let paused = false;
+  const {input,down,up,sent,panel} = setup(t,{inputPaused:()=>paused});
+  assert.equal(input.commitText('测试'),false);
+  panel.open=true;
+  down('KeyF',6,{isComposing:true}); up('KeyF',6);
+  for(const text of ['',null,'a\nb','\u0000','a'.repeat(257)]) assert.equal(input.commitText(text),false);
+  assert.equal(input.commitText('拼音输入 🐈'),true);
+  panel.open=false;
+  paused=true;
+  down('ControlRight',2); down('KeyP',2); up('KeyP',2); up('ControlRight');
+  assert.deepEqual(sent,[{type:'text',text:'拼音输入 🐈'}]);
 });

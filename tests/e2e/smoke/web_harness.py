@@ -968,7 +968,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     """Use Mac client hints and installed-window CSS with real DOM fullscreen in Chromium."""
     saved = dict(status_state)
     status_state.update(MOCK_STATUS)
-    status_state.update(platform="macos", directLock=True, displays=[
+    status_state.update(platform="macos", appSwitchAck=1, directLock=True, displays=[
         dict(id=f"mac-{i}", name=f"Mac {i}", width=1920, height=1080, pixelWidth=1920,
              pixelHeight=1080, primary=i == 1, isVirtual=False) for i in (1, 2)
     ])
@@ -1005,13 +1005,21 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             return origFetch(path,options);
           };
           window.macFrames = [];
+          window.receiptIds = [];
+          window.macTexts = [];
           proto.createDataChannel = function(label, opts) {
             if (label !== 'input') return create.call(this,label,opts);
-            return Object.assign(new EventTarget(), {
+            return window.macInput = Object.assign(new EventTarget(), {
               label,readyState:'open',bufferedAmount:0,close(){},
               send(data) {
                 if (typeof data === 'string') return;
                 const b = data instanceof Uint8Array ? data : new Uint8Array(data);
+                if (b[0] === 9) {
+                  if (b.length !== 6) throw Error('Invalid switch packet');
+                  receiptIds.push(new DataView(b.buffer,b.byteOffset).getUint32(2,true));
+                  macFrames.push([5,'Tab',b[1]]);
+                }
+                if (b[0] === 7) macTexts.push(new TextDecoder().decode(b.slice(3)));
                 if ([5,6].includes(b[0])) macFrames.push([b[0],new TextDecoder().decode(b.slice(4,4+b[3])),b[1]]);
               },
             });
@@ -1079,6 +1087,38 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         })()""", sid)
         if frames != [[5,'MetaLeft',8]] + [[5,'Tab',8],[6,'Tab',8]] * 2 + [[6,'MetaLeft',0]] + expected[:4]:
             raise RuntimeError(f"Option+Tab cycling or toolbar shortcut failed: {frames!r}")
+        result = cdp.evaluate("""(() => {
+          const byId = id => document.getElementById(id);
+          const ack = id => macInput.onmessage({data:'app-switch-received:' + id});
+          if (new Set(receiptIds).size !== 4) throw Error('Missing switch IDs');
+          ack(receiptIds[1]);
+          if (byId('remoteApp').dataset.status !== 'appPending') throw Error('Stale switch receipt');
+          ack(receiptIds[3]);
+          if (byId('remoteApp').dataset.status !== 'appReceived') throw Error('Matching switch receipt');
+          byId('keyboardButton').click();
+          byId('developerKeys').click();
+          if (!byId('panel').querySelector('.keyPreview').textContent.includes('⌘/⌃')) throw Error('Developer');
+          byId('nativeKeys').click();
+          if (byId('escapeMode').value !== 'always') throw Error('Escape default');
+          const select = value => {
+            byId('escapeMode').value = value;
+            byId('escapeMode').dispatchEvent(new Event('change'));
+            if (byId('escapeMode').value !== value) throw Error('Escape policy');
+          };
+          for (const mode of ['auto','off','always']) select(mode);
+          const field = byId('localIme');
+          field.closest('details').open = true;
+          field.dispatchEvent(new CompositionEvent('compositionstart'));
+          field.value = '本机输入';
+          field.dispatchEvent(new Event('input'));
+          field.nextElementSibling.click();
+          if (macTexts.length) throw Error('Uncommitted text leaked');
+          field.dispatchEvent(new CompositionEvent('compositionend'));
+          field.nextElementSibling.click();
+          return [macTexts,field.value,macFrames.splice(0)];
+        })()""", sid)
+        if result != [['本机输入'], '', []]:
+            raise RuntimeError(f"Keyboard controls or IME failed: {result!r}")
         cdp.evaluate("macChord('KeyF')", sid, user_gesture=True)
         wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer' && "
                    "['locked','requested','rejected','unavailable'].includes(document.getElementById('keyboardButton').dataset.lock)", sid),

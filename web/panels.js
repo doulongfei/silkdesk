@@ -136,9 +136,13 @@ export function installPanels({
     if (update && openPanel(t('update.panelTitle'), updateButton)) renderUpdate();
   };
 
+  const clearText = () => content.querySelector('#localIme')?.dispatchEvent(new Event('cleartext'));
+  window.addEventListener('blur', clearText);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearText(); });
   function closePanel() {
     if (!panel.open) return;
     disposeModes();
+    clearText();
     panel.close();
   }
 
@@ -168,6 +172,7 @@ export function installPanels({
 
   panel.addEventListener('close', () => {
     if (panel.open) return;
+    clearText();
     delete panel.dataset.kind;
     disposeModes();
     syncDataSaverUi = null;

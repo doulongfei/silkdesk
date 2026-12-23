@@ -25,11 +25,44 @@ export function appSwitcher(state, keys, mac = false) {
       if (source === code) source = null;
       return;
     }
-    if (source && (mac || keys.altTab !== 'native') && !['Tab','ShiftLeft','ShiftRight',source].includes(code)) restore();
+    if (source && (mac || keys.altTab !== 'native') && !['Tab','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight',source].includes(code)) restore();
     if (source || event.repeat) return;
     source = switchSource(event, state.held, keys, mac);
     if (source) state.retarget(source, source.replace('Alt', 'Meta'));
   }
-  return { update, restore, reset: () => { source = null; },
+  return { update, restore, active: () => source, reset: () => { source = null; },
     mapping: () => source ? { ...keys.map, [source]: 'Meta' } : keys.map };
+}
+
+// Only the latest gesture owns the toolbar indicator. A late receipt must
+// match both the WebRTC session and that exact non-repeat Command-Tab.
+export function switchDelivery(report, timeoutMs = 3000) {
+  let sequence = 0;
+  let pending = null;
+  function reset() {
+    clearTimeout(pending?.timer);
+    pending = null;
+  }
+  function send(session, event, numbered) {
+    reset();
+    const id = sequence = (sequence + 1) >>> 0 || 1;
+    const sent = session?.sendInput(numbered ? {...event, switchId:id} : event) ?? false;
+    if (!sent || !numbered) {
+      report(sent ? 'appLegacy' : 'notSent');
+      return sent;
+    }
+    report('appPending');
+    pending = {id, session, timer:setTimeout(() => {
+      if (pending?.id !== id) return;
+      pending = null;
+      report('appUnknown');
+    }, timeoutMs)};
+    return true;
+  }
+  function received(session, id) {
+    if (!pending || session !== pending.session || id !== pending.id) return;
+    reset();
+    report('appReceived');
+  }
+  return {send, received, reset};
 }

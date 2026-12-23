@@ -1,4 +1,5 @@
 import { keyboardClient } from './keyboard-client.js';
+import { switchDelivery } from './keyboard-switcher.js';
 import { remoteCombo } from './keyboard-shortcuts.js';
 import { defaultSwap } from './desktop-keys.js';
 import { installCapture } from './keyboard-capture.js';
@@ -214,7 +215,12 @@ function startViewer() {
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
     const hideFull = !document.fullscreenEnabled;
-    setLabel('full', active ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
+    const restore = !active && capture.status() === 'reenter' && capture.ready() && !isOsFullscreen();
+    const title = t(active ? 'toolbar.exitFullscreen' : restore ? 'keys.resumeFull' : 'toolbar.fullscreen');
+    setLabel('full', title);
+    $('full').setAttribute('aria-label', title);
+    $('full').title = title;
+    $('full').dataset.restore = String(restore);
     $('full').dataset.fullscreen = String(active);
     $('full').hidden = hideFull;
     const prev = $('full').previousElementSibling;
@@ -226,12 +232,23 @@ function startViewer() {
     releaseKeys: () => input?.releaseAll?.(),
     onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),
     onState: showKeyboardState,
-    onTransport: refreshCapturePanel,
+    onTransport() {
+      if (!capture.ready()) {
+        delivery.reset();
+        delete switchButton.dataset.status;
+        switchButton.title = t('keys.targetApp');
+        $('switchReceipt')?.dispatchEvent(new Event('receipt'));
+      }
+      $('inputGap').hidden = !capture.inGap() || touchViewer || host?.platform !== 'macos';
+      syncFullscreenButton();
+      refreshCapturePanel();
+    },
   });
   function refreshCapturePanel() {
     if (panel?.open) $('panelContent').querySelector('strong')?.dispatchEvent(new Event('capturechange'));
   }
   function showKeyboardState(state) {
+    syncFullscreenButton();
     const button = $('remoteEsc');
     button.dataset.lock = state;
     $('keyboardButton').dataset.lock = state;
@@ -249,31 +266,23 @@ function startViewer() {
     if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
   });
   const switchButton = $('remoteApp');
-  let ackTimer, awaitingApp;
+  const delivery = switchDelivery(appStatus);
   function appStatus(status) {
     switchButton.dataset.status = status;
+    $('switchReceipt')?.dispatchEvent(new Event('receipt'));
     switchButton.title = t('keys.targetApp') + ' · ' + t('keys.' + status);
     if ((status === 'notSent' || status === 'appUnknown') && !transfer?.hasActionToast?.())
       transfer?.showToast(t('keys.' + status), 3500);
   }
   function sendControl(data) {
     const current = getCurrent();
-    const sent = !directLock.shielded && (current?.sendInput(data) ?? false);
-    if (data.type === 'key' && data.code === 'Tab' && (data.modifiers & 8) && !data.repeat &&
+    const releasing = data.action === 'up' || data.phase === 'end';
+    const target = !directLock.shielded && (!capture.inGap() || releasing) ? current : null;
+    if (data.type === 'key' && data.code === 'Tab' && (data.modifiers & 14) === 8 && !data.repeat &&
         data.action === 'down' && host?.platform === 'macos') {
-      clearTimeout(ackTimer);
-      awaitingApp = null;
-      if (!sent) appStatus('notSent');
-      else {
-        awaitingApp = current;
-        appStatus('appPending');
-        ackTimer = setTimeout(() => {
-          awaitingApp = null;
-          if (current === getCurrent() && !directLock.shielded) appStatus('appUnknown');
-        }, 3000);
-      }
+      return delivery.send(target, data, host.appSwitchAck === 1);
     }
-    return sent;
+    return target?.sendInput(data) ?? false;
   }
   switchButton.onclick = () => {
     panels?.closePanel();
@@ -281,10 +290,10 @@ function startViewer() {
     input.keyCombo('MetaLeft', 'Tab');
     stage.focus({ preventScroll: true });
   };
-  $('remoteEsc').onclick = () => {
+  $('remoteEsc').onmousedown = event => event.preventDefault();
+  $('remoteEsc').onclick = event => {
     panels?.closePanel();
-    input.releaseModifiers();
-    input.keyTap('Escape');
+    input.sendEscape(event);
     stage.focus({ preventScroll: true });
   };
   const onViewportChange = () => {
@@ -299,7 +308,7 @@ function startViewer() {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (isOsFullscreen()) transfer?.showToast(t(client.nativeMessage), 4000);
-      else if (document.fullscreenEnabled) await capture.enter();
+      else if (document.fullscreenEnabled) await capture.enter(capture.status() === 'reenter');
     } catch (error) {
       transfer?.showToast(error.message || t('keys.off'), 4000);
     }
@@ -527,7 +536,7 @@ function startViewer() {
         if (!isSelectionCurrent(generation)) return;
       }
     }
-    session.stopSession();
+    session.stopSession({replacing:true});
     await session.connect();
   }
 
@@ -587,12 +596,7 @@ function startViewer() {
     },
     onDisplayChange: createDisplayConfigHandler,
     bindCapture: capture.bind,
-    onAppReceived(current) {
-      if (awaitingApp !== current) return;
-      clearTimeout(ackTimer);
-      awaitingApp = null;
-      appStatus('appReceived');
-    },
+    onAppReceived: delivery.received,
     getLoginID: () => directLock.loginID,
     getRecoveryDeadline: () => directLock.recoverBy,
     shielded: () => directLock.shielded,
@@ -699,6 +703,7 @@ function startViewer() {
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
+    inputPaused: () => directLock.shielded || capture.inGap(),
     send: sendControl,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,

@@ -1,5 +1,5 @@
 import { el } from './panel-stream.js';
-import { actions, availableAction, systemActions, binding, chord, composing, defaultBinding, label, protectedAlt, validBinding } from './keyboard-shortcuts.js';
+import { bindingRisk, actions, availableAction, systemActions, binding, chord, composing, defaultBinding, label, protectedAlt, validBinding } from './keyboard-shortcuts.js';
 import { mappedKey } from './keyboard-mapping.js';
 import { editBinding } from './keyboard-settings.js';
 import { t } from './i18n.js';
@@ -8,7 +8,7 @@ export function actionName(id) {
   return id.startsWith('screen') ? t('toolbar.display') + ' ' + id.slice(6) : t('keys.action.' + id);
 }
 
-export function renderBindings({ group, keys, save, button, getSwap, getHost, mac }) {
+export function renderBindings({ group, keys, save, button, getSwap, getHost, mac, enableCycle }) {
   const hint = t(mac ? 'keys.macRecordHint' : 'keys.recordHint');
   const primaryMessage = el('p', hint, 'sub keyMessage');
   primaryMessage.setAttribute('role', 'status');
@@ -21,13 +21,12 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
   const defaults = button(t('keys.restoreAll'), () => {
     keys.prefix = 'Ctrl+Alt';
     delete keys.bindings;
-    if (mac) keys.bindings = {spotlight:defaultBinding('spotlight', keys.prefix, false, true)};
     save();
     primaryMessage.textContent = systemMessage.textContent = hint;
     refresh();
   });
   group.append(primaryMessage, list, defaults);
-  if (mac) group.after(system);
+  group.after(system);
   group.addEventListener('displaychange', refresh);
   function refresh() {
     list.replaceChildren();
@@ -52,16 +51,28 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
           if (error.startsWith('screen') && !availableAction(error, count, mac))
             message.textContent += ' · ' + t('keys.hiddenDisplay');
           enabled.checked = b.enabled;
+          if (mode) mode.value = modeValue;
           message.scrollIntoView({block:'nearest'});
           return;
         }
         save();
-        message.textContent = hint;
+        const saved = binding(keys, id);
+        const risk = saved.enabled && bindingRisk(saved.chord, mac, keys);
+        message.textContent = risk ? t('keys.' + risk) : hint;
         refresh();
       };
       enabled.onchange = () => apply({enabled:enabled.checked});
       const name = el('label');
-      name.append(enabled, el('span', title + (b.auto ? ' · ' + t('keys.fallback') : '')));
+      const modeValue = !b.enabled ? 'off' : b.auto ? 'auto' : 'always';
+      const mode = id === 'escape' ? el('select') : null;
+      if (mode) {
+        for (const value of ['always','auto','off'])
+          mode.add(new Option(t(value === 'off' ? 'panel.off' : 'keys.esc.' + value), value));
+        mode.id = 'escapeMode';
+        mode.value = modeValue;
+        mode.onchange = () => apply({ enabled:mode.value !== 'off', auto:mode.value === 'auto' });
+        name.append(el('span', title), mode);
+      } else name.append(enabled, el('span', title));
       const record = button(label(b.chord, mac), () => {
         record.focus();
         record.dataset.recording = 'true';
@@ -88,12 +99,13 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
         if (/^(Alt|Shift|Meta|Control)(Left|Right)$/.test(e.code)) return;
         const value = chord(e);
         if (!validBinding(value) || protectedAlt(e, held, keys, mac)) {
-          message.textContent = t('keys.invalid');
+          const risk = bindingRisk(value, mac, keys);
+          message.textContent = t(risk ? 'keys.' + risk : 'keys.invalid');
           record.textContent = t('keys.invalid');
           return;
         }
         stop();
-        apply({chord:value, enabled:true, auto:b.auto && value === b.chord});
+        apply({chord:value, enabled:true, auto:b.enabled && b.auto});
       };
       const reset = button('↺', () => apply(defaultBinding(id, 'Ctrl+Alt', false, mac)));
       reset.title = t('keys.reset') + ' · ' + title;
@@ -102,7 +114,20 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
       if (id === 'previousApp') {
         row.append(el('small', t('keys.trigger') + ' ' + label(b.chord,mac) + ' → ' + t('keys.targetApp'), 'keyMessage'));
       }
+      if (mode) row.append(el('small', t('keys.esc.hint')));
       if (b.enabled) {
+        const risk = bindingRisk(b.chord, mac, keys);
+        if (risk) row.append(el('small', t('keys.' + risk), 'keyMessage'));
+        if (/^Alt\+(Shift\+)?Tab$/.test(b.chord) && risk !== 'cycleRisk')
+          row.append(el('small', t('keys.cycleRisk'), 'keyMessage'));
+        if (id === 'previousApp' && /^Alt\+(Shift\+)?Tab$/.test(b.chord)) {
+          const migrate = button(t('keys.migrateCycle'), () => {
+            enableCycle();
+            apply({enabled:false});
+          });
+          migrate.id = 'migrateCycle';
+          row.append(migrate);
+        }
         const right = ['Left','Right'].map(side => {
           const parts = label(b.chord).split('+');
           const last = parts.pop();

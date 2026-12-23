@@ -91,7 +91,7 @@ export function renderKeyboardPanel({
 
   let refreshBindings;
   const custom = el('div', null, 'keyMapping');
-  const profiles = [['win', 'Windows'], ['mac', 'Mac'], ['custom', t('keys.custom')]];
+  const profiles = [['win', 'Windows'], ['mac', 'Mac'], ['developer', t('keys.developer')], ['custom', t('keys.custom')]];
   const presets = segmentedField(content, t('keys.layout'), profiles, layout.current(), value => {
     layout.select(value);
     save();
@@ -100,8 +100,11 @@ export function renderKeyboardPanel({
   const items = presets.querySelectorAll('button');
   items[0].id = 'symmetricKeys';
   items[1].id = 'nativeKeys';
-  items[2].id = 'customKeys';
+  items[2].id = 'developerKeys';
+  items[3].id = 'customKeys';
+  presets.id = 'keyProfiles';
   const preview = el('p', '', 'sub keyPreview');
+  const cycleHint = el('p', '', 'sub');
   content.append(preview, custom);
   function refreshMapping() {
     custom.hidden = layout.current() !== 'custom';
@@ -127,6 +130,13 @@ export function renderKeyboardPanel({
       });
       row.querySelector('select').dataset.physicalKey = code;
     }
+    const blocked = ['Left','Right'].filter(side => {
+      const source = 'Alt' + side;
+      return target(source) !== source || (!mac && side === 'Right' && keys.altGr === 'protect');
+    });
+    cycleHint.textContent = (mac ? t('keys.optionHint') : t('keys.altHint')) + ' ' + t('keys.cycleHint');
+    if (blocked.length) cycleHint.textContent += ' ' + t('keys.cycleBlocked') + ' ' +
+      blocked.map(side => t('keys.' + side.toLowerCase()) + ' ' + names.Alt).join(', ');
     refreshBindings?.();
   }
   refreshMapping();
@@ -134,20 +144,31 @@ export function renderKeyboardPanel({
     const toggle = segmentedField(content, '⌥ Tab → ⌘ Tab', options, keys.optionTab === false ? 'off' : 'on', value => {
       keys.optionTab = value === 'on';
       save();
+      refreshMapping();
     });
     toggle.id = 'optionTab';
-    content.append(el('p', t('keys.optionHint'), 'sub'));
+
   } else {
     const mode = keys.altTab === false ? 'off' : keys.altTab === 'native' ? 'native' : 'safe';
-    selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
-      mode, value => { keys.altTab = value === 'off' ? false : value; save(); });
+    const tabField = selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
+      mode, value => { keys.altTab = value === 'off' ? false : value; save(); refreshMapping(); });
+    tabField.querySelector('select').id = 'altTabMode';
     selectField(content, 'AltGr', [['auto',t('panel.auto')],['both',t('keys.both')],['protect',t('keys.protect')],['text',t('keys.altText')]],
-      keys.altGr || 'auto', value => { keys.altGr = value; save(); });
+      keys.altGr || 'auto', value => { keys.altGr = value; save(); refreshMapping(); });
+  }
+
+  content.append(cycleHint);
+  function enableCycle() {
+    if (mac) document.getElementById('optionTab').querySelectorAll('button')[1].click();
+    else {
+      keys.altTab = 'safe';
+      document.getElementById('altTabMode').value = 'safe';
+    }
   }
 
   const shortcuts = section(t('keys.bindings'));
   shortcuts.id = 'viewerBindings';
-  refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost, mac });
+  refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost, mac, enableCycle });
   const direct = section(t('keys.remote'));
   const remote = el('div', null, 'remoteShortcuts');
   const once = button(t('keys.once'), () => {
@@ -160,13 +181,21 @@ export function renderKeyboardPanel({
   for (const [name, mod, code] of [
     ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['Delete', null, 'Delete'],
     ['⌘ Tab', ...remoteCombos.previousApp], ['⌘ Space', ...remoteCombos.spotlight], ['⌘ L', 'MetaLeft', 'KeyL'],
+    ['⌘ `', ...remoteCombos.nextWindow], ['⌘ R', ...remoteCombos.reload],
+    ['⌘ H', ...remoteCombos.hideApp], ['⌘ M', ...remoteCombos.minimize],
+    ['⌘ F', 'MetaLeft', 'KeyF'], ['⌘ N', 'MetaLeft', 'KeyN'], ['⇧ ⌘ T',['ShiftLeft','MetaLeft'],'KeyT'],
+    ['⌘ +','MetaLeft','Equal'], ['⌘ −','MetaLeft','Minus'], ['⌘ 0','MetaLeft','Digit0'],
     ['⌘ T', 'MetaLeft', 'KeyT'], ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', ...remoteCombos.missionControl],
     ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
     ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
     ['⌃ Space','ControlLeft','Space'], ['⌃ ↓', ...remoteCombos.appWindows],
+    ['⇧ ⌘ 3',['ShiftLeft','MetaLeft'],'Digit3'], ['⇧ ⌘ 4',['ShiftLeft','MetaLeft'],'Digit4'],
+    ['⌃ ⌘ Space',['ControlLeft','MetaLeft'],'Space'],
+    ['⌘ Q', 'MetaLeft','KeyQ'], ['⌃ ⌘ Q',['ControlLeft','MetaLeft'],'KeyQ'],
     ['⌃ ⌘ F', ...remoteCombos.appFullscreen], ['⇧ ⌘ 5', ...remoteCombos.captureMenu], ['⌘ ⌥ Esc',['MetaLeft','AltLeft'],'Escape'],
   ]) {
     const b = button(name, () => {
+      if (code === 'KeyQ' && !window.confirm(t(Array.isArray(mod) ? 'keys.lockConfirm' : 'keys.quitConfirm'))) return;
       focus();
       input.releaseAll();
       if (mod) input.keyCombo(mod, code);
@@ -176,6 +205,40 @@ export function renderKeyboardPanel({
     remote.append(b);
   }
   direct.append(remote);
+  // Local IME composition stays in this field. Only an explicit click
+  // transmits the committed line. The remote Mac handles ordinary typing.
+  const composer = section(t('keys.localIme'));
+  const line = el('input');
+  line.id = 'localIme';
+  line.type = 'text';
+  line.maxLength = 256;
+  line.autocomplete = 'off';
+  line.spellcheck = false;
+  line.setAttribute('aria-label', t('keys.localIme'));
+  let composingText = false;
+  const submit = button(t('keys.sendText'), () => {
+    if (composingText || !line.value || !capture.ready() || !input.commitText(line.value))
+      return showToast(t('keys.notSent'), 3000);
+    clearText();
+    focus();
+  });
+  function updateText() {
+    submit.disabled = composingText || !line.value || !capture.ready();
+  }
+  function clearText() {
+    line.value = '';
+    composingText = false;
+    updateText();
+  }
+  line.oninput = updateText;
+  line.oncompositionstart = () => { composingText = true; updateText(); };
+  line.oncompositionend = () => { composingText = false; updateText(); };
+  line.addEventListener('cleartext', clearText);
+  composer.ontoggle = () => { if (!composer.open) clearText(); };
+  heading.addEventListener('capturechange', () => capture.ready() ? updateText() : clearText());
+  updateText();
+  composer.append(el('p', t('keys.localImeHint'), 'sub'), line, submit);
+
   const diag = section(t('keys.diagnostics'));
   const report = el('p', t('keys.localOnly'), 'sub');
   report.setAttribute('role', 'status');
@@ -204,6 +267,8 @@ export function renderKeyboardPanel({
     const status = document.getElementById('remoteApp').dataset.status;
     last.textContent = status ? '⌘ Tab · ' + t('keys.' + status) : '';
   };
+  last.id = 'switchReceipt';
+  last.addEventListener('receipt', refreshStatus);
   diag.ontoggle = refreshStatus;
   refreshStatus();
   diag.append(last);

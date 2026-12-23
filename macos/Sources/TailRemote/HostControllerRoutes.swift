@@ -61,6 +61,7 @@ extension HostController {
         var status: [String: Any] = [
             "name": deviceName,
             "platform": "macos",
+            "appSwitchAck": 1,
             "url": access?.url.absoluteString as Any,
             "sameDevice": isSameDeviceRequest(req),
             "networkError": networkError as Any, "displayError": displayError as Any,

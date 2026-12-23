@@ -8,12 +8,36 @@ import { keyboardNormalizer } from './keyboard-normalizer.js';
 import { appSwitcher } from './keyboard-switcher.js';
 
 export function keyboardRouter({ state, keys, client, desktop, host, display, locked,
-  runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, preview = false }) {
+  runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, swap, cancelSwitch, preview = false }) {
   const { apple, windows, mac } = client;
   const local = new Set();
   const switcher = appSwitcher(state, keys, mac);
   const normalizer = keyboardNormalizer(state, keys, windows);
+  // A direct action must release the wire chord, without losing which
+  // physical sides are still down. Do not replay those during a drag.
+  const suspended = new Set();
   let consumed = 0;
+  let cancelled = null;
+  function suspend(event, cancel) {
+    const sides = [...suspended, ...state.held].filter(code => modifierBits[code]);
+    const source = cancelled || (cancel && switcher.active());
+    if (cancel) cancelSwitch(cancel);
+    releaseModifiers();
+    for (const code of sides) suspended.add(code);
+    cancelled = source;
+    consumed = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
+      (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+  }
+  function resume() {
+    for (const code of suspended) {
+      const target = mappedKey(code, keys.map, swap());
+      if (!state.owned(target)) state.defer(target, 0, true);
+      state.held.add(code);
+      state.physicalToWire.set(code, target);
+    }
+    suspended.clear();
+    consumed = 0;
+  }
 
   function route(event, code, down) {
     const active = desktop();
@@ -30,7 +54,7 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
       if (!down || event.repeat) return consume();
     }
     if ((panelOpen() || composing(event)) && (active || code === 'Escape')) {
-      if (down && state.held.size) releaseAll();
+      if (down && (state.held.size || suspended.size || consumed)) releaseAll();
       if (down || !state.held.has(code)) return 'handled';
     }
     if (!active) {
@@ -38,9 +62,19 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
       return null;
     }
     const bit = modifierBits[code];
-    if (bit) consumed &= ~bit;
+    // Never manufacture a modifier from a browser flag alone. Stale
+    // flags cannot resurrect a physical key after focus or transport loss.
+    const flags = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
+      (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+    for (const side of suspended) {
+      if (!(flags & modifierBits[side]) || (side === code && !event.repeat)) suspended.delete(side);
+    }
+    consumed &= flags;
+    if (bit && down && !event.repeat) consumed &= ~bit;
+    if (cancelled && (!event.altKey || code === cancelled && !down)) cancelled = null;
     const normalized = normalizer.normalize(event, code, down);
-    const protectedKey = normalizer.graph() || protectedAlt(event, state.held, keys, mac);
+    const protectedKey = normalizer.graph() || protectedAlt(event,
+      suspended.size ? new Set([...state.held, ...suspended]) : state.held, keys, mac);
     if (protectedKey) switcher.restore();
     if (normalized) {
       if (normalized === 'text') sendText(event.key);
@@ -49,19 +83,28 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
     if (down && event.repeat && !state.held.has(code)) return consume();
     if (down && runShortcut && !event.repeat && !protectedKey && !state.held.has(code)) {
       const action = shortcut(event, keys, host().displays || [], display?.()?.id, locked(), mac);
-      if (action) {
+      // Cancel while Command is still down, even when Escape came from
+      // the fallback chord. Releasing Command first would commit the switch.
+      if (switcher.active() && (code === 'Escape' || code === 'Period' || action?.remoteKey === 'Escape')) {
+        suspend(event, action?.remoteKey || code);
         local.add(code);
-        if (action.remoteKey || remoteCombo(action)) {
-          releaseModifiers();
-          consumed = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
-            (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
-        } else releaseAll();
+        return consume();
+      }
+      if (action) {
+        if (action.remoteKey || remoteCombo(action)) suspend(event);
+        else releaseAll();
+        local.add(code);
         if (action.remoteKey) keyTap(action.remoteKey);
         else runShortcut(action);
         return consume();
       }
     }
-    if ((!apple || mac) && !protectedKey) switcher.update(event, down, code);
+    if (down && !event.repeat && !bit && (suspended.size || consumed)) resume();
+    if (switcher.active() && bit && !protectedKey && !event.repeat && (bit === 2 || bit === 8)) {
+      if (down && prefixState(event, keys, locked(), host().displays?.length ?? 0, mac)) return 'complete';
+      if (!down && state.discardPending(code)) return consume();
+    }
+    if ((!apple || mac) && !protectedKey && !cancelled) switcher.update(event, down, code);
     if (!down || event.repeat || protectedKey || !modifierBits[code]) return null;
     const prefix = prefixState(event, keys, locked(), host().displays?.length ?? 0, mac);
     if (prefix) return prefix;
@@ -69,9 +112,20 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
     return (!apple || mac) && code.startsWith('Alt') && (mac ? keys.optionTab : keys.altTab) !== false ? 'partial' : null;
   }
   return {
+    sendEscape(event) {
+      if (switcher.active()) suspend(event, 'Escape');
+      else { releaseModifiers(); keyTap('Escape'); }
+    },
     route, mapping: () => desktop() ? switcher.mapping() : null,
     flags: mask => normalizer.flags(mask) & ~consumed,
-    reset() { consumed = 0; normalizer.reset(); switcher.reset(); },
+    reset() {
+      suspended.clear();
+      local.clear();
+      cancelled = null;
+      consumed = 0;
+      normalizer.reset();
+      switcher.reset();
+    },
   };
 }
 
@@ -86,7 +140,7 @@ export function keyboardProbe(keys, swap, host, locked, display = () => host().d
   const router = keyboardRouter({
     state, keys, desktop: () => true, client, host, display, locked, panelOpen: () => false,
     preview: true, releaseAll: reset, releaseModifiers: reset, runShortcut: record,
-    keyTap: record, sendText: () => {},
+    keyTap: record, swap, cancelSwitch: () => {}, sendText: () => {},
   });
   function process(event, down) {
     const code = event.code;

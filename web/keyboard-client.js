@@ -19,15 +19,22 @@ export function keyboardClient(nav = globalThis.navigator) {
 // inherit the cross-OS switch used by a Mac connecting to Windows/Linux.
 export function desktopLayout(client, keys, getSwap, setSwap) {
   const swapped = () => client.mac ? keys.macSwap === true : Boolean(getSwap?.());
-  const current = () => keys.custom || Object.keys(keys.map).length ? 'custom' : swapped() ? 'win' : 'mac';
+  const current = () => keys.developer ? 'developer' :
+    keys.custom || Object.keys(keys.map).length ? 'custom' : swapped() ? 'win' : 'mac';
   function select(value) {
+    if (value === current()) return;
+    // Preserve the entire custom layout, including the base for unspecified sides.
+    if (current() === 'custom') keys.savedLayout = { map:{...keys.map}, swap:swapped() };
     keys.custom = value === 'custom';
-    if (keys.custom) return;
-    keys.map = {};
+    keys.developer = value === 'developer';
+    const previous = keys.custom && keys.savedLayout;
+    const swap = keys.custom ? (previous?.swap ?? swapped()) : value !== 'mac';
+    keys.map = keys.custom ? {...(previous?.map ?? keys.map)} :
+      keys.developer ? {ControlRight:'Control'} : {};
     if (client.mac) {
-      if (value === 'win') keys.macSwap = true;
+      if (swap) keys.macSwap = true;
       else delete keys.macSwap;
-    } else setSwap(value === 'win');
+    } else setSwap(swap);
   }
   return { current, swapped, select };
 }

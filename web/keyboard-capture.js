@@ -1,7 +1,7 @@
 import { keyboardLockController } from './desktop-keys.js';
 
 // Fullscreen owns the preference override. Focus and transport only suspend it.
-export function installCapture({ viewer, settings, onState, releaseKeys, onError, onTransport, requireSession = false }) {
+export function installCapture({ viewer, settings, onState, releaseKeys, onError, onTransport, requireSession = false, graceMs = 4500 }) {
   let state = 'off';
   let standard = false;
   let override = null;
@@ -10,6 +10,14 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   let transport = null;
   let resumed = false;
   let leaving = false;
+  let gap = false;
+  let expiry = null;
+  let entering = false;
+  let generation = 0;
+  function clearExpiry() {
+    clearTimeout(expiry);
+    expiry = null;
+  }
   const active = () => document.fullscreenElement === viewer;
   const enabled = () => override ?? (settings()?.capture !== false);
   const publish = value => {
@@ -39,13 +47,17 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     // events. Only a fresh gesture (or a new fullscreen session) retries it.
     if (!retry && ['rejected','retry','unavailable'].includes(state)) return;
     if (!ready() || document.hidden || !focused) {
-      // Option-only locks live until fullscreen exits. A disconnected viewer
-      // must not retain that lock. Preserve fullscreen during a mere blur.
+      pause('suspended');
+      // An option-only lock cannot be released independently. Block input
+      // immediately but allow one bounded window for a transient handoff.
       if (standard && !ready()) {
-        pause('suspended');
-        return leaveStandard();
+        if (!gap || !graceMs) return leaveStandard();
+        if (expiry === null) expiry = setTimeout(() => {
+          expiry = null;
+          if (active() && standard && enabled() && !ready()) void leaveStandard();
+        }, graceMs);
       }
-      return pause('suspended');
+      return;
     }
     if (standard) return publish('requested');
     if (engaged()) return;
@@ -55,9 +67,11 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   async function leaveStandard() {
     if (leaving) return;
     leaving = true;
+    const token = generation;
+    clearExpiry();
     try {
       await document.exitFullscreen();
-      if (!active()) publish('reenter');
+      if (!active() && token === generation) publish('reenter');
     } catch (err) { onError(err); }
     finally { leaving = false; }
   }
@@ -65,6 +79,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     releaseKeys();
     focused = document.hasFocus?.() ?? focused;
     if (!active()) {
+      clearExpiry();
       override = null;
       standard = fallback = false;
       return pause(state === 'reenter' ? 'reenter' : 'off');
@@ -74,22 +89,31 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
 
   // A retired channel may emit close after the replacement has connected.
   function bind(pc, channel) {
-    transport?.detach();
-    let lastReady = ready();
+    transport?.detach(true);
+    let lastReady = false;
     const change = () => {
       if (transport?.channel !== channel) return;
-      if (lastReady && !ready()) releaseKeys();
+      if (lastReady && !ready()) {
+        gap = true;
+        releaseKeys();
+      }
+      if (ready()) {
+        clearExpiry();
+        if (gap) releaseKeys();
+        gap = false;
+      }
       lastReady = ready();
       onTransport?.();
       reconcile();
     };
     const events = [[pc,'connectionstatechange'],[channel,'open'],[channel,'closing'],[channel,'close']];
-    function detach() {
+    function detach(replacing = false) {
       if (transport?.channel !== channel) return;
       for (const [target, type] of events) target.removeEventListener(type, change);
+      releaseKeys();
+      gap = replacing && (lastReady || gap);
       transport = null;
       onTransport?.();
-      releaseKeys();
       reconcile();
     }
     transport = { pc, channel, detach };
@@ -98,9 +122,21 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     return detach;
   }
   async function enter(manual = false) {
+    if (entering || leaving || active()) return;
+    const token = ++generation;
+    entering = true;
+    try {
+      await request(manual, token);
+    } finally {
+      entering = false;
+      // The OS permission dialog can outlive an idle lock or page exit.
+      if (token !== generation && active()) await document.exitFullscreen();
+    }
+  }
+  async function request(manual, token) {
     override = manual ? true : null;
     standard = fallback = false;
-    if (enabled() && window.isSecureContext && !legacy() && ready()) {
+    if (enabled() && window.isSecureContext && !legacy() && ready() && focused && !document.hidden) {
       try {
         await viewer.requestFullscreen({ get keyboardLock() { standard = true; return 'browser'; } });
         return;
@@ -110,13 +146,15 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
         fallback = true;
       }
     }
-    await viewer.requestFullscreen();
+    if (token === generation) await viewer.requestFullscreen();
   }
   async function release(exit = false) {
+    ++generation;
+    clearExpiry();
     override = false;
     releaseKeys();
     pause(active() ? 'paused' : 'off');
-    if (active() && (exit || standard)) await document.exitFullscreen();
+    if (active() && !leaving && (exit || standard)) await document.exitFullscreen();
   }
   async function toggle(force) {
     try {
@@ -138,5 +176,5 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     reconcile();
   });
   window.addEventListener('pagehide', () => { void release(true).catch(onError); });
-  return { bind, enter, sync, release, toggle, engaged, connected, inputOpen, ready, status: () => state };
+  return { bind, enter, sync, release, toggle, engaged, connected, inputOpen, ready, inGap: () => gap, status: () => state };
 }

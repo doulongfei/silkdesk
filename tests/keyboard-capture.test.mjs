@@ -50,7 +50,7 @@ test('viewer controls and optional app switcher preserve AltGr and composition',
     assert.ok(!macSwitcher({...tab,...fields}, left, {}));
 });
 
-function session(t, {secure = true, keyboard, standard = false, settings = {}, requireSession = false} = {}) {
+function session(t, {secure = true, keyboard, standard = false, settings = {}, requireSession = false, graceMs} = {}) {
   let released = 0;
   const viewer = {requestFullscreen: async options => {
     if (standard && options) assert.equal(options.keyboardLock, 'browser');
@@ -66,7 +66,7 @@ function session(t, {secure = true, keyboard, standard = false, settings = {}, r
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete globalThis.navigator;
   });
-  const capture = installCapture({viewer,requireSession,settings:() => settings,releaseKeys:() => released++,
+  const capture = installCapture({viewer,requireSession,graceMs,settings:() => settings,releaseKeys:() => released++,
     onState:() => {},onError:assert.fail});
   return { ...capture, released:() => released };
 }
@@ -239,4 +239,64 @@ test('option-only capture holds fullscreen across focus and exits on transport l
   peer.detach(); await Promise.resolve();
   assert.equal(document.fullscreenElement,null);
   assert.equal(c.status(),'reenter');
+});
+
+test('option-only capture survives a brief network gap plus channel replacement', async t => {
+  const c=session(t,{requireSession:true,standard:true,graceMs:30});
+  const first=transport(c);
+  await c.enter(); await c.sync();
+  first.connection('disconnected');
+  assert.equal(c.inGap(),true);
+  assert.equal(c.status(),'suspended');
+  assert.ok(document.fullscreenElement);
+  first.detach(true);
+  const second=transport(c,false,true);
+  assert.equal(c.ready(),false);
+  second.connection('connected');
+  first.input('closed');
+  assert.equal(c.inGap(),false);
+  assert.equal(c.status(),'requested');
+  await new Promise(resolve=>setTimeout(resolve,45));
+  assert.ok(document.fullscreenElement);
+  second.detach();
+  await Promise.resolve();
+  assert.equal(document.fullscreenElement,null);
+});
+
+test('a planned handoff has a deadline, requires a gesture after expiry and never reopens on its own', async t=>{
+  const c=session(t,{requireSession:true,standard:true,graceMs:20});
+  const first=transport(c);
+  await c.enter(); await c.sync();
+  first.detach(true);
+  const next=transport(c,false,true);
+  assert.equal(c.status(),'suspended');
+  assert.ok(document.fullscreenElement);
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.equal(document.fullscreenElement,null);
+  assert.equal(c.status(),'reenter');
+  next.connection('connected');
+  assert.equal(document.fullscreenElement,null);
+  assert.equal(c.status(),'reenter');
+  await c.enter(true); await c.sync();
+  assert.equal(c.status(),'requested');
+  next.connection('disconnected');
+  await c.release(true);
+  assert.equal(document.fullscreenElement,null);
+  await c.sync();
+  next.connection('connected');
+  assert.equal(c.status(),'off');
+});
+
+test('lock while the fullscreen prompt is pending cancels late entry and rejects stale permission results', async t=>{
+  session(t);
+  let resolve;
+  const viewer={requestFullscreen:() => new Promise(done=>{
+    resolve=()=>{document.fullscreenElement=viewer;done();};
+  })};
+  const capture=installCapture({viewer,settings:()=>({}),releaseKeys:()=>{},onError:assert.fail,onState:()=>{}});
+  const entering=capture.enter();
+  await capture.release(true);
+  resolve(); await entering;
+  assert.equal(document.fullscreenElement,null);
+  assert.equal(capture.engaged(),false);
 });

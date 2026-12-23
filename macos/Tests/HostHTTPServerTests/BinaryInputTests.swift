@@ -4,6 +4,22 @@ import XCTest
 @testable import TailRemote
 
 final class BinaryInputTests: XCTestCase {
+    func testAppSwitchRequestIsAtomicAndNormalizesForExistingInputHandler() throws {
+        let packet = Data([0x09, 0x19, 0x78, 0x56, 0x34, 0x12])
+        let request = try XCTUnwrap(BinaryInputFrame.appSwitch(packet))
+        XCTAssertEqual(request.id, 0x12345678)
+        XCTAssertEqual(BinaryInputFrame.decode(request.key),
+                       .key(down: true, modifiers: 0x19, isRepeat: false, code: "Tab"))
+        XCTAssertNil(BinaryInputFrame.decode(packet))
+        XCTAssertNil(BinaryInputFrame.appSwitch(request.key))
+        XCTAssertNil(BinaryInputFrame.appSwitch(packet.dropLast()))
+        XCTAssertNil(BinaryInputFrame.appSwitch(packet + Data([0])))
+        XCTAssertNil(BinaryInputFrame.appSwitch(Data([9, 8, 0, 0, 0, 0])))
+        for mods: UInt8 in [0, 1, 10, 12, 0x88] {
+            XCTAssertNil(BinaryInputFrame.appSwitch(Data([9, mods, 1, 0, 0, 0])))
+        }
+    }
+
     func testDecodeMouseMove() {
         // type=0x01, mods=0x05 (Shift|Alt), x=0x8000 (32768), y=0xFFFF (65535), seq=0x01020304
         let bytes: [UInt8] = [

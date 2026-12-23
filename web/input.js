@@ -13,7 +13,7 @@ export { canSwapCtrlCmd };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, isKeyboardLocked = () => false, getSwapCtrlCmd, setSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, inputPaused = () => false, isKeyboardLocked = () => false, getSwapCtrlCmd, setSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   let flushPendingTapRef = null;
@@ -200,7 +200,17 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const router = keyboardRouter({
     state: keyboard, keys: desktopKeys, client, desktop: useDesktopKeys,
     host: getHost, display: getDisplay, locked: isKeyboardLocked, runShortcut,
-    panelOpen: () => panelEl?.open, releaseAll, releaseModifiers, keyTap,
+    panelOpen: () => panelEl?.open, releaseAll, releaseModifiers, keyTap, swap:swapEnabled,
+    cancelSwitch(code) {
+      keyboard.flush(true);
+      enqueue(() => {
+        for (const wire of [...wireHeld]) {
+          if (modifierBits[wire] && !isMetaCode(wire)) emitKey('up', wire);
+        }
+        emitKey('down', code);
+        emitKey('up', code);
+      });
+    },
     sendText: text => send({ type:'text', text }),
   });
   const mapWireCode = code => mappedKey(code, router.mapping(), swapEnabled());
@@ -504,6 +514,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   function hardwareKey(event) {
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
+    if (useDesktopKeys() && inputPaused()) return;
     const prefix = router.route(event, raw, down);
     if (prefix === 'handled') return;
     if (!down && modifierBits[raw] && useDesktopKeys() && !held.has(raw)) return;
@@ -772,6 +783,13 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       releaseKeyboard();
       keyboard.armControl();
     },
+    commitText(text) {
+      if (!useDesktopKeys() || !panelEl?.open || typeof text !== 'string' || !text ||
+          text.length > 256 || /[\x00-\x1f\x7f]/.test(text)) return false;
+      releaseAll();
+      return transmit({type:'text', text});
+    },
+    sendEscape(event) { router.sendEscape(event); },
     testEscape() {
       releaseAll();
       const down = emitKey('down', 'Escape');

@@ -327,6 +327,17 @@ export function inputSender(channel, mouseChannel) {
     }
   }
   function sendKey(event) {
+    // v1 compact Command-Tab down. Negotiated via /api/status. An atomic
+    // frame avoids races with pointer moves on the unordered mouse channel.
+    if (event.switchId && event.code === 'Tab' && event.action === 'down' &&
+        !event.repeat && (event.modifiers & 14) === 8) {
+      const packet = new DataView(new ArrayBuffer(6));
+      packet.setUint8(0, 0x09);
+      packet.setUint8(1, event.modifiers);
+      packet.setUint32(2, event.switchId, true);
+      channel.send(packet.buffer);
+      return;
+    }
     const { written } = textEncoder.encodeInto(event.code, keyBytes.subarray(4, 259));
     if (written === 0) return;
     keyBytes[0] = event.action === 'down' ? BIN_KEY_DOWN : BIN_KEY_UP;

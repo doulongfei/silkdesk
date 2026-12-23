@@ -13,7 +13,7 @@ extension HostController {
     func authorizeSessionAccess(_ req: HostRequest, sessionID: String) throws {
         if req.local { return }
         let callerIP = Self.normalizeClientIP(req.clientIP)
-        if media.sessionAccess(sessionID: sessionID, callerIP: callerIP, direct: req.direct) == .forbidden {
+        if media.sessionAccess(sessionID: sessionID, callerIP: callerIP, direct: req.direct, access: req.directAccess) == .forbidden {
             throw PlatformError("Session access denied.", status: 403)
         }
     }
@@ -203,7 +203,7 @@ extension HostController {
     @inline(never)
     func handleOffer(_ req: HostRequest) async throws -> Any {
         if req.direct {
-            guard directConfig.enabled, req.directToken == directConfig.token else {
+            guard directConfig.enabled, req.directToken == directConfig.token, allowsDirectOffer(req.directAccess) else {
                 throw PlatformError("Direct access has expired.", status: 401)
             }
         }
@@ -215,7 +215,8 @@ extension HostController {
             let hostIPs: [String]
             let viewer: TSAccess.Node?
             if req.direct {
-                guard let hostIP = DirectNetwork.resolveHostIP(hostHeader: req.hostHeader, clientIP: req.clientIP) else {
+                let approved = req.directAccess.flatMap { $0.identity == nil ? nil : $0.address }
+                guard let hostIP = approved ?? DirectNetwork.resolveHostIP(hostHeader: req.hostHeader, clientIP: req.clientIP) else {
                     throw PlatformError("No active IPv4 interface available for Direct Network.", status: 500)
                 }
                 hostIPs = [hostIP]
@@ -238,7 +239,7 @@ extension HostController {
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hevcLevel: parsed.hevcLevel,
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
-                ownerClientIP: Self.normalizeClientIP(req.clientIP),
+                ownerClientIP: Self.normalizeClientIP(req.clientIP), directAccess: req.directAccess,
                 switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, lanPerformance: parsed.lanPerformance
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]

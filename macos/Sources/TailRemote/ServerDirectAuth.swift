@@ -1,6 +1,7 @@
 import Foundation
 
 extension HostHTTPServer {
+    private struct LoginScope { let access: DirectAccess; let peer: String }
     private static let directCookieName = "tr_direct"
     private static let authWindowSeconds: TimeInterval = 60
     private static let authMaxFailures = 5
@@ -24,10 +25,34 @@ extension HostHTTPServer {
             return .error("Incorrect HTTPS host.", status: 403)
         }
         let origin = (secure ? "https://" : "http://") + host.lowercased()
-        let peerIP = gateway?.peer ?? request.clientIP
+        let peerIP = gateway?.peer ?? DirectNetwork.normalizeMappedIPv4(request.clientIP)
         // WebRTC must advertise the real interface even for Bonjour URLs.
-        let mediaHost = gateway?.address ?? host
-        let session = gateway != nil
+        let transport: DirectTransport = gateway != nil ? .gateway : (secure ? .manualTLS : .http)
+        let localIP = gateway?.address ?? request.localIP ?? ""
+        var access = DirectAccess(transport: transport, address: localIP, network: "", identity: nil, authID: nil)
+        if gatewaySelected || gateway != nil {
+            guard let plan = gatewayPlan, let row = plan.addresses.first(where: { $0.ip == localIP && $0.contains(peerIP) }),
+                  transport == .gateway || (transport == .http && !plan.options.only &&
+                  (host.lowercased() == "\(localIP):\(directConfig.port)" ||
+                   (!plan.hostname.isEmpty && host.lowercased() == "\(plan.hostname):\(directConfig.port)"))) else {
+                return .error("Network not authorized.", status: 403)
+            }
+            access = DirectAccess(transport: transport, address: localIP, network: row.network,
+                                  identity: plan.options.identity, authID: nil)
+        }
+        let mediaHost = access.identity != nil ? localIP : host
+        let session = access.identity != nil
+        let scope = LoginScope(access: access, peer: peerIP)
+        if request.method == "GET", request.path.hasPrefix("/invite/") {
+            let ticket = String(request.path.dropFirst("/invite/".count))
+            guard transport == .gateway, directSessions.redeem(ticket, origin: origin) else {
+                return .error("Invitation expired or already used. Request a new link.", status: 403)
+            }
+            return HostResponse(status: 302, headers: [
+                "location": "/", "cache-control": "no-store", "referrer-policy": "no-referrer",
+                "set-cookie": makeDirectCookie(token: directConfig.token, secure: true, scope: scope)
+            ])
+        }
 
         // Short QR/link bootstrap: GET /T/<token> or /t/<token> sets HttpOnly cookie and redirects to /.
         if request.method == "GET",
@@ -46,7 +71,7 @@ extension HostHTTPServer {
                             "location": "/",
                             "cache-control": "no-store",
                             "referrer-policy": "no-referrer",
-                            "set-cookie": makeDirectCookie(token: matchedToken, secure: secure, session: session),
+                            "set-cookie": makeDirectCookie(token: matchedToken, secure: secure, scope: scope),
                             "x-frame-options": "DENY",
                             "x-content-type-options": "nosniff"
                         ]
@@ -75,7 +100,7 @@ extension HostHTTPServer {
             if DirectNetworkConfig.tokenMatches(queryToken, expected: matchedToken) {
                 clearAuthFailures(peerIP)
                 let base = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, inlineStatus: true)
-                return makeBootstrapResponse(base: base, path: request.path, token: matchedToken, secure: secure, session: session)
+                return makeBootstrapResponse(base: base, path: request.path, token: matchedToken, secure: secure, scope: scope)
             }
             recordAuthFailure(peerIP)
         }
@@ -85,7 +110,7 @@ extension HostHTTPServer {
             guard originMatches(headers["origin"], expected: origin) else {
                 return .error("Open this action from TailRemote.", status: 403)
             }
-            return await handleDirectAuth(request, peerIP: peerIP, secure: secure, session: session)
+            return await handleDirectAuth(request, peerIP: peerIP, secure: secure, scope: scope)
         }
 
         var authenticated = false
@@ -94,9 +119,11 @@ extension HostHTTPServer {
             if let retryAfter = rateLimitRetryAfter(peerIP) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
-            let valid = session ? (gatewaySessions[cookieValue] ?? .distantPast) > Date()
-                                : DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token)
-            if valid {
+            let bound = session ? directSessions.authenticated(cookieValue, access: access, peer: peerIP) : nil
+            if let bound {
+                access = bound
+                authenticated = true
+            } else if !session && DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token) {
                 authenticated = true
             } else if session {
                 // Stale opaque sessions are expected after a helper restart.
@@ -119,7 +146,7 @@ extension HostHTTPServer {
             return .error("Tailnet access required.", status: 403)
         }
 
-        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, inlineStatus: authenticated)
+        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, directAccess: access, inlineStatus: authenticated)
         if clearStaleCookie {
             var respHeaders = resp.headers
             respHeaders["set-cookie"] = makeClearDirectCookie(secure: secure, session: session)
@@ -128,8 +155,8 @@ extension HostHTTPServer {
         return resp
     }
 
-    private func makeBootstrapResponse(base: HostResponse, path: String, token: String, secure: Bool, session: Bool) -> HostResponse {
-        let cookie = makeDirectCookie(token: token, secure: secure, session: session)
+    private func makeBootstrapResponse(base: HostResponse, path: String, token: String, secure: Bool, scope: LoginScope) -> HostResponse {
+        let cookie = makeDirectCookie(token: token, secure: secure, scope: scope)
         if base.status == 200, base.headers["content-type"]?.lowercased().hasPrefix("text/html") == true {
             var respHeaders = base.headers
             respHeaders["cache-control"] = "no-store"
@@ -200,7 +227,7 @@ extension HostHTTPServer {
         authFailures.removeAll()
     }
 
-    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String, secure: Bool, session: Bool) async -> HostResponse {
+    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String, secure: Bool, scope: LoginScope) async -> HostResponse {
         if let retryAfter = rateLimitRetryAfter(peerIP) {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
@@ -212,10 +239,10 @@ extension HostHTTPServer {
         } catch {
             return .error("Enter the passcode to connect.", status: 400, authRequired: true)
         }
-        return completeDirectAuth(body: body, peerIP: peerIP, secure: secure, session: session)
+        return completeDirectAuth(body: body, peerIP: peerIP, secure: secure, scope: scope)
     }
 
-    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool, session: Bool) -> HostResponse {
+    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool, scope: LoginScope) -> HostResponse {
         guard directConfig.enabled else {
             return .error("Direct access has expired.", status: 401, authRequired: true)
         }
@@ -233,7 +260,7 @@ extension HostHTTPServer {
         clearAuthFailures(peerIP)
         do {
             return try .json(["ok": true], status: 200, extraHeaders: [
-                "Set-Cookie": makeDirectCookie(token: directConfig.token, secure: secure, session: session)
+                "Set-Cookie": makeDirectCookie(token: directConfig.token, secure: secure, scope: scope)
             ])
         } catch {
             return .error(error.localizedDescription, status: 500)
@@ -253,24 +280,22 @@ extension HostHTTPServer {
     }
 
     private static func cookieName(_ secure: Bool, session: Bool) -> String {
-        if session { return "__Host-tr_gateway" }
+        if session { return secure ? "__Host-tr_gateway" : "tr_gateway_http" }
         return secure ? "__Host-tr_direct" : directCookieName
     }
 
-    private func makeDirectCookie(token: String, secure: Bool, session: Bool) -> String {
-        if session {
-            guard token == directConfig.token, directConfig.enabled else { return makeClearDirectCookie(secure: true, session: true) }
-            let id = LocalKeyStore.generateKey()
-            guard !id.isEmpty else { return makeClearDirectCookie(secure: true, session: true) }
-            let now = Date()
-            gatewaySessions = gatewaySessions.filter { $0.value > now }
-            if gatewaySessions.count >= 256, let first = gatewaySessions.min(by: { $0.value < $1.value }) {
-                gatewaySessions.removeValue(forKey: first.key)
+    private func makeDirectCookie(token: String, secure: Bool, scope: LoginScope) -> String {
+        let managed = scope.access.identity != nil
+        let name = Self.cookieName(secure, session: managed)
+        var value = token
+        if managed {
+            guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: gatewayPlan),
+                  let key = directSessions.create(access: scope.access, peer: scope.peer) else {
+                return makeClearDirectCookie(secure: secure, session: true)
             }
-            gatewaySessions[id] = now.addingTimeInterval(86400)
-            return "__Host-tr_gateway=\(id); Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400"
+            value = key
         }
-        return "\(Self.cookieName(secure, session: session))=\(token);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
+        return "\(name)=\(value);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=\(managed ? 86400 : 31536000)"
     }
 
     private func makeClearDirectCookie(secure: Bool, session: Bool) -> String {

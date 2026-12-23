@@ -1,0 +1,136 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"net"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/caddyserver/caddy/v2"
+	"github.com/doulongfei/tailremote/lan-gateway/internal/control"
+	"github.com/doulongfei/tailremote/lan-gateway/internal/health"
+)
+
+type supervisor struct {
+	initial config
+	applied control.Listeners
+	active  ingress
+}
+
+// The pipe serializes updates. Reuse existing sockets, preflight additions,
+// and retain a usable subset if another process wins the bind race.
+func (s *supervisor) load(next control.Listeners) bool {
+	if next.Port == s.applied.Port && next.Hostname == s.applied.Hostname && slices.Equal(next.CIDRs, s.applied.CIDRs) {
+		return true
+	}
+	c := s.initial
+	c.Port, c.Hostname, c.CIDRs = next.Port, next.Hostname, next.CIDRs
+	g, raw, err := c.prepare()
+	if err != nil {
+		return false
+	}
+	prev := gateway.Swap(&g)
+	if err := caddy.Load(raw, true); err != nil {
+		gateway.Store(prev)
+		return false
+	}
+	s.applied = next
+	s.active = g
+	return true
+}
+
+func (s *supervisor) apply(next control.Listeners) control.Status {
+	fail := func(code string) control.Status { return control.Status{Error: code} }
+	c := s.initial
+	c.Port, c.Hostname, c.CIDRs = next.Port, next.Hostname, next.CIDRs
+	if _, _, err := c.prepare(); err != nil {
+		return fail("addresses")
+	}
+	result := control.Status{Issues: map[string]string{}}
+	var existing, added []string
+	for _, cidr := range next.CIDRs {
+		ip := netip.MustParsePrefix(cidr).Addr()
+		if _, ok := s.active.networks[ip]; ok && next.Port == s.applied.Port {
+			existing = append(existing, cidr)
+			continue
+		}
+		l, e := net.Listen("tcp4", netip.AddrPortFrom(ip, next.Port).String())
+		if e != nil {
+			result.Issues[ip.String()] = "bind"
+			continue
+		}
+		l.Close()
+		added = append(added, cidr)
+	}
+	next.CIDRs = append(slices.Clone(existing), added...)
+	slices.Sort(next.CIDRs)
+	if len(next.CIDRs) == 0 {
+		return fail("bind")
+	}
+	if !s.load(next) {
+		// On an aggregate load error try the retained set, then each addition.
+		next.CIDRs = slices.Clone(existing)
+		if len(existing) > 0 && !s.load(next) {
+			return fail("reload")
+		}
+		for _, cidr := range added {
+			trial := next
+			trial.CIDRs = append(slices.Clone(next.CIDRs), cidr)
+			slices.Sort(trial.CIDRs)
+			if s.load(trial) {
+				next = trial
+			} else {
+				result.Issues[netip.MustParsePrefix(cidr).Addr().String()] = "reload"
+			}
+		}
+		if len(next.CIDRs) == 0 {
+			return fail("listener-or-key")
+		}
+	}
+	root, e := publicRoot()
+	if e != nil {
+		return fail("certificate")
+	}
+	digest := sha256.Sum256(root.Raw)
+	if len(c.Pin) > 0 && !bytes.Equal(c.Pin, digest[:]) {
+		return fail("changed-root")
+	}
+	s.initial.Pin = digest[:]
+	result.Root = root.Raw
+
+	type check struct{ ip, reason string }
+	pending := make(chan check, len(next.CIDRs))
+	deadline := time.Now().Add(8 * time.Second)
+	for addr := range s.active.networks {
+		go func() {
+			for {
+				reason := health.Check(root, addr, next.Port, next.Hostname)
+				if reason != "tls-check" || time.Now().After(deadline) {
+					pending <- check{addr.String(), reason}
+					return
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+		}()
+	}
+	for range next.CIDRs {
+		checked := <-pending
+		if checked.reason == "" {
+			result.Ready = append(result.Ready, checked.ip)
+		} else {
+			result.Issues[checked.ip] = checked.reason
+		}
+	}
+	slices.Sort(result.Ready)
+	if len(result.Ready) == 0 {
+		for _, code := range result.Issues {
+			if code == "backend" {
+				return fail(code)
+			}
+		}
+		return fail("tls-check")
+	}
+	return result
+}

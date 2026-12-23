@@ -1,43 +1,5 @@
 import Foundation
-import Security
-import CryptoKit
-
-struct GatewayVault: Sendable {
-    let directory: URL
-    let key: Data
-    var pin: Data? = nil
-
-    static func pinKey(_ id: UUID) -> String { "gatewayRoot." + id.uuidString }
-
-    static func load(_ id: UUID) throws -> Self {
-        let url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                              appropriateFor: nil, create: true)
-            .appendingPathComponent("TailRemote/Gateway/" + id.uuidString, isDirectory: true)
-        let pin = UserDefaults.standard.data(forKey: pinKey(id))
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.reddawn.tailremote.gateway",
-            kSecAttrAccount as String: id.uuidString
-        ]
-        var item: CFTypeRef?
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        let result = SecItemCopyMatching(lookup as CFDictionary, &item)
-        if result == errSecSuccess, let data = item as? Data, data.count == 32 {
-            return Self(directory: url, key: data, pin: pin)
-        }
-        guard result == errSecItemNotFound, pin == nil, !FileManager.default.fileExists(atPath: url.path) else {
-            throw LANHTTPS.Failure("Unlock the login keychain or restore the gateway key (\(result)).")
-        }
-        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-        var create = query
-        create[kSecValueData as String] = key
-        create[kSecAttrLabel as String] = "TailRemote LAN (\(id.uuidString.prefix(8)))"
-        let status = SecItemAdd(create as CFDictionary, nil)
-        guard status == errSecSuccess else { throw LANHTTPS.Failure("Gateway keychain error (\(status)).") }
-        return Self(directory: url, key: key)
-    }
-}
+import Darwin
 
 struct GatewayLaunch: Encodable, Sendable {
     let cidrs: [String]
@@ -54,7 +16,7 @@ final class GatewayProcess: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private struct Reply: Decodable { let root: Data?; let error: String? }
+    private let channel = DispatchQueue(label: "com.reddawn.tailremote.gateway.ipc")
 
     init(binary: URL, launch: GatewayLaunch) throws {
         process.executableURL = binary
@@ -65,6 +27,7 @@ final class GatewayProcess: @unchecked Sendable {
         var data = try JSONEncoder().encode(launch)
         data.append(10)
         try process.run()
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         do { try input.fileHandleForWriting.write(contentsOf: data) }
         catch { process.terminate(); throw error }
     }
@@ -86,25 +49,30 @@ final class GatewayProcess: @unchecked Sendable {
         }.value
     }
 
-    func ready() async throws -> Data {
+    func exchange(_ update: GatewayUpdate?) async throws -> GatewayReply {
         let timeout = DispatchWorkItem { [weak self] in
             if let self, self.process.isRunning { self.process.terminate() }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: timeout)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25, execute: timeout)
         defer { timeout.cancel() }
-        return try await Task.detached { [self] in
-            var data = Data()
-            while data.count < 16384 {
-                let bytes = output.fileHandleForReading.availableData
-                if bytes.isEmpty { break }
-                data.append(bytes)
-                if data.contains(10) { break }
+        return try await withCheckedThrowingContinuation { cont in
+            channel.async { [self] in
+                do {
+                    if let update {
+                        var frame = try JSONEncoder().encode(update)
+                        frame.append(10)
+                        try input.fileHandleForWriting.write(contentsOf: frame)
+                    }
+                    var data = Data()
+                    while data.count < 65536 {
+                        let bytes = output.fileHandleForReading.availableData
+                        if bytes.isEmpty { throw LANHTTPS.Failure("Gateway offline") }
+                        data.append(bytes)
+                        if data.contains(10) { break }
+                    }
+                    cont.resume(returning: try JSONDecoder().decode(GatewayReply.self, from: data))
+                } catch { cont.resume(throwing: error) }
             }
-            let reply = try? JSONDecoder().decode(Reply.self, from: data)
-            guard let root = reply?.root, SecCertificateCreateWithData(nil, root as CFData) != nil else {
-                throw LANHTTPS.Failure("TailRemoteGateway · " + (reply?.error ?? "startup failed"))
-            }
-            return root
-        }.value
+        }
     }
 }

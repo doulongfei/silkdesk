@@ -1,0 +1,31 @@
+// Package control defines the private, newline-delimited pipe protocol. After
+// startup, updates can only change listeners and names, never backend or keys.
+package control
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+)
+
+type Listeners struct {
+	CIDRs    []string
+	Hostname string
+	Port     uint16
+}
+
+type Status struct {
+	Root   []byte            `json:"root,omitempty"`
+	Ready  []string          `json:"ready,omitempty"`
+	Issues map[string]string `json:"issues,omitempty"`
+	Error  string            `json:"error,omitempty"`
+}
+
+func Read(r *bufio.Reader, v any) error {
+	line, err := r.ReadSlice('\n')
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(line, v)
+}
+func Send(w io.Writer, v Status) error { return json.NewEncoder(w).Encode(v) }

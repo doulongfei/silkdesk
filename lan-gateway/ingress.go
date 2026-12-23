@@ -8,14 +8,15 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 )
 
-// Provisioned once before caddy.Load. Never pass a backend chosen by a request.
-var gateway ingress
+// Each Caddy generation captures an immutable, validated routing table.
+var gateway atomic.Pointer[ingress]
 
 type ingress struct {
 	networks map[netip.Addr]netip.Prefix
@@ -25,7 +26,13 @@ type ingress struct {
 }
 
 func (ingress) CaddyModule() caddy.ModuleInfo {
-	return caddy.ModuleInfo{ID: "http.handlers.tailremote", New: func() caddy.Module { copy := gateway; return &copy }}
+	return caddy.ModuleInfo{ID: "http.handlers.tailremote", New: func() caddy.Module {
+		if g := gateway.Load(); g != nil {
+			copy := *g
+			return &copy
+		}
+		return new(ingress)
+	}}
 }
 
 func makeProxy(port uint16, secret string) *httputil.ReverseProxy {

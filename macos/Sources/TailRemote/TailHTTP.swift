@@ -91,6 +91,7 @@ struct HTTPRequest: Sendable {
     let headers: [String: String]
     let clientIP: String
     let clientPort: UInt16
+    let localIP: String?
     let contentLength: Int?
     fileprivate let connection: TailHTTPConnection
 
@@ -441,6 +442,10 @@ final class TailHTTPConnection: @unchecked Sendable {
             ip = "unknown"
             clientPort = 0
         }
+        var localIP: String?
+        if case .hostPort(let host, _) = connection.currentPath?.localEndpoint {
+            localIP = DirectNetwork.normalizeMappedIPv4(String(describing: host).components(separatedBy: "%")[0])
+        }
         return HTTPRequest(
             method: method,
             path: components?.path ?? target,
@@ -448,6 +453,7 @@ final class TailHTTPConnection: @unchecked Sendable {
             headers: headers,
             clientIP: ip,
             clientPort: clientPort,
+            localIP: localIP,
             contentLength: chunked ? nil : remaining,
             connection: self
         )

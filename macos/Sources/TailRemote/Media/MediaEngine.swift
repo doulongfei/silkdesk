@@ -187,6 +187,15 @@ final class MediaEngine {
         return sessions.values.contains { $0.viewer?.TailscaleIPs?.contains(address) == true }
     }
 
+    func enforceDirectAccess(plan: GatewayPlan?, validIDs: Set<UUID>) {
+        let revoked = sessions.compactMap { id, session -> String? in
+            guard session.direct else { return nil }
+            guard let access = session.directAccess else { return plan == nil ? nil : id }
+            return access.canContinue(plan: plan, validIDs: validIDs) ? nil : id
+        }
+        for id in revoked { close(sessionID: id) }
+    }
+
     func endDirectViewers() {
         var ids: [String] = []
         for (id, session) in sessions where session.direct { ids.append(id) }
@@ -207,9 +216,10 @@ final class MediaEngine {
         case forbidden
     }
 
-    func sessionAccess(sessionID: String, callerIP: String?, direct: Bool) -> SessionAccess {
+    func sessionAccess(sessionID: String, callerIP: String?, direct: Bool, access: DirectAccess? = nil) -> SessionAccess {
         guard let session = sessions[sessionID] else { return .notFound }
         guard session.direct == direct, let callerIP else { return .forbidden }
+        if direct && session.directAccess?.authID != access?.authID { return .forbidden }
         if session.ownerClientIP == callerIP { return .allowed }
         if session.viewer?.TailscaleIPs?.contains(where: { $0.lowercased() == callerIP }) == true {
             return .allowed
@@ -218,7 +228,7 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false) async throws -> (sessionID: String, sdp: String) {
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
@@ -234,6 +244,7 @@ final class MediaEngine {
             viewer: viewer,
             direct: direct,
             ownerClientIP: ownerClientIP,
+            directAccess: directAccess,
             clientID: clientID
         )
         session.didFinish = { [weak self] in Task { @MainActor in self?.close(sessionID: id) } }
@@ -414,6 +425,7 @@ private final class ActiveSession {
     let viewer: TSAccess.Node?
     let direct: Bool
     let ownerClientIP: String?
+    let directAccess: DirectAccess?
     let clientID: String?
     private let controls: PlatformInputSession
 
@@ -430,13 +442,14 @@ private final class ActiveSession {
     private var cursorTask: Task<Void, Never>?
     private var lastCursorShape: String = "default"
 
-    init(transport: TailRTCSession, capture: MediaCapture, displayID: CGDirectDisplayID, viewer: TSAccess.Node?, direct: Bool, ownerClientIP: String? = nil, clientID: String? = nil) {
+    init(transport: TailRTCSession, capture: MediaCapture, displayID: CGDirectDisplayID, viewer: TSAccess.Node?, direct: Bool, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, clientID: String? = nil) {
         self.transport = transport
         self.capture = capture
         self.displayID = displayID
         self.viewer = viewer
         self.direct = direct
         self.ownerClientIP = ownerClientIP
+        self.directAccess = directAccess
         self.clientID = clientID
         self.controls = PlatformInputSession(display: displayID)
     }

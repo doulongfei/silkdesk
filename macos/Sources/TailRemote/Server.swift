@@ -9,6 +9,7 @@ struct HostRequest: Sendable {
     let body: Data
     let local: Bool
     let direct: Bool
+    let directAccess: DirectAccess?
     let directToken: String?
     let clientIP: String?
     let hostHeader: String?
@@ -23,6 +24,7 @@ struct HostRequest: Sendable {
         directToken: String?,
         clientIP: String?,
         hostHeader: String?,
+        directAccess: DirectAccess? = nil,
         query: [String: String] = [:]
     ) {
         self.method = method
@@ -31,6 +33,7 @@ struct HostRequest: Sendable {
         self.local = local
         self.direct = direct
         self.directToken = directToken
+        self.directAccess = directAccess
         self.clientIP = clientIP
         self.hostHeader = hostHeader
         self.query = query
@@ -90,12 +93,12 @@ actor HostHTTPServer {
     private let pacer: HTTPTransferPacer
     private var directListener: TailHTTPServer?
     private var gatewayListener: TailHTTPServer?
-    private var gatewayProcess: GatewayProcess?
+    private let supervisor = GatewaySupervisor()
+    private var gatewayIdentity: UUID?
     private var gatewayID: UUID?
-    private var gatewaySelected = false
-    private var gatewayPlan: GatewayPlan?
-    private var gatewayRoot: Data?
-    var gatewaySessions: [String: Date] = [:]
+    private(set) var gatewaySelected = false
+    private(set) var gatewayPlan: GatewayPlan?
+    nonisolated let directSessions = DirectSessionManager()
     private var httpsListener: TailHTTPServer?
     private var httpsConfig: LANHTTPS?
     private var httpsGeneration: UInt64 = 0
@@ -244,7 +247,9 @@ actor HostHTTPServer {
             return
         }
 
-        if config.token != directConfig.token { gatewaySessions.removeAll() }
+        if config.token != directConfig.token { directSessions.reset() }
+        if useGateway { gatewaySelected = true }
+        
         if !httpEnabled {
             gatewaySelected = true
             let old = directListener
@@ -373,70 +378,97 @@ actor HostHTTPServer {
 
     // MARK: - Isolated LAN gateway ingress
 
-    func stopGateway() async {
+    func stopGateway(preserveSessions: Bool = false) async {
         gatewayID = nil
         gatewayPlan = nil
-        gatewayRoot = nil
-        gatewaySessions.removeAll()
-        let child = gatewayProcess
-        gatewayProcess = nil
+        gatewayIdentity = nil
+        if !preserveSessions { directSessions.reset() }
         let old = gatewayListener
         gatewayListener = nil
         syncAdvertiser()
-        await child?.stop()
+        await supervisor.stop()
         await old?.stop()
     }
 
     func gatewayIsReady(_ plan: GatewayPlan) -> Bool {
-        gatewayPlan == plan && gatewayProcess?.running == true
+        gatewayPlan == plan && gatewayID != nil
+    }
+
+    // Prune unauthorized routes before performing any async operation. Existing
+    // authorized connections stay live while the new addresses are being probed.
+    func restrictGateway(_ plan: GatewayPlan) {
+        directSessions.reconcile(plan)
+        guard let old = gatewayPlan else { return }
+        guard old.options.identity == plan.options.identity else {
+            gatewayPlan = nil
+            syncAdvertiser()
+            return
+        }
+        let retained = old.addresses.filter { plan.addresses.contains($0) }
+        gatewayPlan = retained.isEmpty ? nil : GatewayPlan(options: old.options, addresses: retained,
+                                                          hostname: old.hostname == plan.hostname ? old.hostname : "")
+        if old != gatewayPlan { syncAdvertiser() }
     }
 
     func startGateway(_ plan: GatewayPlan, vault: GatewayVault, binary: URL) async throws -> Data {
+        try await updateGateway(plan, vault: vault, binary: binary).root
+    }
+
+    func updateGateway(_ plan: GatewayPlan, vault: GatewayVault, binary: URL) async throws -> GatewayStatus {
         guard directConfig.enabled, !plan.addresses.isEmpty, httpsListener == nil,
               DirectNetworkConfig.isValidPort(plan.options.port), plan.options.port != directConfig.port else {
             throw LANHTTPS.Failure("Enable LAN and select a separate HTTPS port and a trusted network.")
         }
-        if gatewayIsReady(plan), let gatewayRoot { return gatewayRoot }
-        await stopGateway()
-        guard gatewayID == nil, directConfig.enabled else { throw CancellationError() }
-        let id = UUID()
-        let secret = LocalKeyStore.generateKey()
-        guard !secret.isEmpty else { throw LANHTTPS.Failure("Gateway random source failed") }
-        gatewayID = id
-        let upstream = TailHTTPServer(host: "127.0.0.1", port: 0, pacer: pacer)
-        gatewayListener = upstream
-        Task {
-            try? await upstream.run { request in
-                await self.gatewayResponse(request, id: id, secret: secret)
-            }
-        }
+        restrictGateway(plan)
+        if gatewayIdentity != plan.options.identity, gatewayID != nil { await stopGateway() }
+        guard directConfig.enabled else { throw CancellationError() }
+        let id = gatewayID ?? UUID()
         do {
-            try await upstream.waitUntilListening()
-            guard let port = await upstream.listeningPort, gatewayID == id else { throw CancellationError() }
-            let config = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), hostname: plan.hostname, port: plan.options.port,
+            var launch: GatewayLaunch?
+            if gatewayID == nil {
+                let secret = LocalKeyStore.generateKey()
+                guard !secret.isEmpty else { throw LANHTTPS.Failure("Gateway random source failed") }
+                gatewayIdentity = plan.options.identity
+                gatewayID = id
+                let upstream = TailHTTPServer(host: "127.0.0.1", port: 0, pacer: pacer)
+                gatewayListener = upstream
+                Task {
+                    try? await upstream.run { request in
+                        await self.gatewayResponse(request, id: id, secret: secret)
+                    }
+                }
+                try await upstream.waitUntilListening()
+                guard let port = await upstream.listeningPort, gatewayID == id else { throw CancellationError() }
+                launch = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), hostname: plan.hostname, port: plan.options.port,
                                        backend: port, directory: vault.directory.path, key: vault.key, secret: secret, pin: vault.pin)
-            let child = try GatewayProcess(binary: binary, launch: config)
-            gatewayProcess = child
-            let root = try await child.ready()
-            guard gatewayID == id, child.running, directConfig.enabled else { throw CancellationError() }
-            gatewayPlan = plan
-            gatewayRoot = root
-            syncAdvertiser()
-            return root
+            }
+            let status = try await supervisor.exchange(plan: plan, binary: binary, launch: launch)
+            guard gatewayID == id, directConfig.enabled else { throw CancellationError() }
+            if gatewayPlan != status.plan {
+                gatewayPlan = status.plan
+                syncAdvertiser()
+            }
+            return status
         } catch {
-            if gatewayID == id { await stopGateway() }
+            if gatewayID == id { await stopGateway(preserveSessions: true) }
             throw error
         }
     }
 
     private func gatewayResponse(_ request: HTTPRequest, id: UUID, secret: String) async -> HostResponse {
         let h = request.headers
-        guard id == gatewayID, let plan = gatewayPlan, gatewayProcess?.running == true,
+        guard id == gatewayID, directConfig.enabled,
               DirectNetwork.normalizeMappedIPv4(request.clientIP) == "127.0.0.1",
               DirectNetworkConfig.constantTimeEqual(h["x-tailremote-gateway"] ?? "", secret),
               let peer = h["x-tailremote-peer"], let address = h["x-tailremote-address"],
-              let host = h["host"]?.lowercased(), plan.accepts(host: host, address: address, peer: peer) else {
+              let host = h["host"]?.lowercased() else {
             return .error("Gateway authentication required.", status: 403)
+        }
+        if request.path == "/.well-known/tailremote/ready", request.method == "GET", peer == address {
+            return HostResponse(status: 200, headers: ["x-tailremote-ready": "1", "cache-control": "no-store"])
+        }
+        guard let plan = gatewayPlan, plan.accepts(host: host, address: address, peer: peer) else {
+            return .error("Gateway address unavailable.", status: 403)
         }
         return await httpResponseDirect(to: request, tlsAuthority: host, gateway: (peer, address))
     }
@@ -617,7 +649,7 @@ actor HostHTTPServer {
         return inlined.data(using: .utf8)!
     }
 
-    func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, inlineStatus: Bool = true) async -> HostResponse {
+    func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, directAccess: DirectAccess? = nil, inlineStatus: Bool = true) async -> HostResponse {
         if request.path == "/api/files/upload" && request.method == "POST" {
             guard originMatches(request.headers["origin"], expected: origin) else {
                 return .error("Open this action from TailRemote.", status: 403)
@@ -644,6 +676,7 @@ actor HostHTTPServer {
                     directToken: token,
                     clientIP: clientIP,
                     hostHeader: hostHeader,
+                    directAccess: directAccess,
                     query: request.query
                 )
                 return try await handler(input)

@@ -142,6 +142,34 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertFalse(plan.accepts(host: "mini.local:7444", address: a.ip, peer: "192.168.9.5"))
     }
 
+    func testScopedRevocationAndInvitationExpiry() throws {
+        let manager = DirectSessionManager()
+        let origin = "https://192.168.1.5:7445"
+        let now = Date()
+        let ticket = try XCTUnwrap(manager.invitation(for: origin, now: now))
+        XCTAssertFalse(manager.redeem(ticket, origin: origin + "0", now: now))
+        XCTAssertFalse(manager.redeem(ticket, origin: origin, now: now.addingTimeInterval(121)))
+        let row = GatewayAddress(name: "en0", ip: "192.168.1.5", prefix: 24, network: "home")
+        var opts = GatewayOptions(port: 7445, only: false, networks: ["home"], identity: UUID())
+        let peer = "192.168.1.2"
+        func access(_ t: DirectTransport) -> DirectAccess {
+            DirectAccess(transport: t, address: row.ip, network: row.network, identity: opts.identity, authID: nil)
+        }
+        func login(_ t: DirectTransport) throws -> DirectAccess {
+            let key = try XCTUnwrap(manager.create(access: access(t), peer: peer))
+            XCTAssertNil(manager.authenticated(key, access: access(t), peer: "192.168.1.8"))
+            return try XCTUnwrap(manager.authenticated(key, access: access(t), peer: peer))
+        }
+        let secure = try login(.gateway), plain = try login(.http)
+        opts.only = true
+        let plan = GatewayPlan(options: opts, addresses: [row], hostname: "")
+        manager.reconcile(plan)
+        XCTAssertTrue(secure.canContinue(plan: plan, validIDs: manager.validIDs()))
+        XCTAssertFalse(plain.canContinue(plan: plan, validIDs: manager.validIDs()))
+        manager.reconcile(GatewayPlan(options: opts, addresses: [], hostname: ""))
+        XCTAssertFalse(secure.canContinue(plan: plan, validIDs: manager.validIDs()))
+    }
+
     func testCaddyThroughSwift() async throws {
         guard let path = ProcessInfo.processInfo.environment["TR_GATEWAY_TEST_BINARY"] else {
             throw XCTSkip("Build the native Go helper first")
@@ -190,6 +218,21 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(state.contains(#""direct":true"#))
         XCTAssertTrue(state.contains(#""client":"127.0.0.1""#))
         XCTAssertTrue(state.contains(#""media":"127.0.0.1""#))
+        let updated = GatewayPlan(options: options, addresses: [address], hostname: "renamed.local")
+        let sameRoot = try await server.startGateway(updated, vault: vault, binary: binary)
+        XCTAssertEqual(cert, sameRoot)
+        XCTAssertTrue(try fetch("/api/status", cookie).contains(" 200 "))
+        let ticket = try XCTUnwrap(server.directSessions.invitation(for: config.url))
+        XCTAssertTrue(try fetch("/invite/" + ticket).contains(" 302 "))
+        XCTAssertTrue(try fetch("/invite/" + ticket).contains(" 403 "))
+        try await server.configureDirect(direct, httpEnabled: true, useGateway: true)
+        let plain = try request("/t/ABC123", on: direct.port)
+        XCTAssertEqual(plain.status, 403, "HTTPS-only policy must reject HTTP even if a listener exists")
+        var dual = options
+        dual.only = false
+        _ = try await server.startGateway(GatewayPlan(options: dual, addresses: [address], hostname: "renamed.local"), vault: vault, binary: binary)
+        XCTAssertEqual(try request("/t/ABC123", on: direct.port).status, 302)
+        XCTAssertEqual(try request("/", host: "127.0.0.1", headers: ["X-Forwarded-For": "192.0.2.1"], on: direct.port).status, 200)
         for _ in 0..<6 {
             XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=ABC123"]).contains(" 401 "))
         }

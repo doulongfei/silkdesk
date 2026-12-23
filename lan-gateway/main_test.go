@@ -29,6 +29,11 @@ func TestChild(t *testing.T) {
 func TestGateway(t *testing.T) {
 	secret := strings.Repeat("d", 64)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/tailremote/ready" && r.Header.Get("X-Tailremote-Gateway") == secret {
+			w.Header().Set("X-TailRemote-Ready", "1")
+			w.WriteHeader(200)
+			return
+		}
 		if r.Header.Get("X-Tailremote-Gateway") != secret || r.Header.Get("X-Tailremote-Peer") != "127.0.0.1" || r.Header.Get("X-Tailremote-Address") != "127.0.0.1" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Tailremote-Local") != "" || r.Header.Get("Forwarded") != "" || r.URL.RequestURI() != "/api/upload?x=1" {
 			w.WriteHeader(403)
 			return

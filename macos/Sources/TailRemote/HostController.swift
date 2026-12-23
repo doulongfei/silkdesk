@@ -30,6 +30,19 @@ final class HostController {
     var displayError: String?
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
     private var directListening = false
+    private var allowedPlan: GatewayPlan?
+    private var sessionManager: DirectSessionManager?
+
+    func enforceDirectAccess(_ plan: GatewayPlan?, manager: DirectSessionManager) {
+        allowedPlan = plan
+        sessionManager = manager
+        media.enforceDirectAccess(plan: plan, validIDs: manager.validIDs())
+    }
+
+    func allowsDirectOffer(_ access: DirectAccess?) -> Bool {
+        guard let access else { return allowedPlan == nil }
+        return access.canContinue(plan: allowedPlan, validIDs: sessionManager?.validIDs() ?? [])
+    }
     var directError: String?
     var onDirectConfigChanged: ((DirectNetworkConfig, @escaping @MainActor (Error?) -> Void) -> Void)?
     private var directUpdating = false

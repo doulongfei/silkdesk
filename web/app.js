@@ -539,6 +539,7 @@ function startViewer() {
         const status = await api('/api/status');
         if (getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
         host = status;
+        $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
         const next = display ? status.displays.find((d) => d.id === display.id) : null;
         if (next) {
           await selectDisplay(next, false, beginSelection(), false);
@@ -714,6 +715,7 @@ function startViewer() {
     getHost,
     setHost: (next) => {
       host = next;
+      $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
       displaySwitcher?.refresh();
     },
     getDisplay,

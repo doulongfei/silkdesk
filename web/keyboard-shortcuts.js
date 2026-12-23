@@ -1,18 +1,35 @@
 // Store physical codes. Keypad digits are aliases only when Num Lock emits digits.
+const systemCodes = {
+  appWindows: 'ArrowDown', desktopLeft: 'KeyJ', desktopRight: 'KeyL',
+  inputSource: 'KeyI', appFullscreen: 'KeyG', captureMenu: 'KeyS',
+};
+export const systemActions = Object.keys(systemCodes);
 export const baseCodes = Object.freeze({
   fullscreen: 'KeyF', keyboardPanel: 'KeyM', previous: 'ArrowLeft', next: 'ArrowRight',
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => ['screen' + (i + 1), 'Digit' + (i + 1)])),
   escape: 'KeyE', previousApp: 'KeyA', capture: 'KeyK', release: 'KeyZ',
-  spotlight: 'Space', missionControl: 'ArrowUp',
+  spotlight: 'Space', missionControl: 'ArrowUp', ...systemCodes,
 });
 export const actions = Object.keys(baseCodes);
-const optional = new Set(['previousApp', 'capture', 'release', 'spotlight', 'missionControl']);
+const optional = new Set(['previousApp', 'capture', 'release', 'spotlight', 'missionControl', ...systemActions]);
 // These direct combinations bypass physical remapping, just like the panel.
 export const remoteCombos = {
   previousApp: ['MetaLeft','Tab'],
   spotlight: ['MetaLeft','Space'],
   missionControl: ['ControlLeft','ArrowUp'],
+  appWindows: ['ControlLeft','ArrowDown'],
+  desktopLeft: ['ControlLeft','ArrowLeft'],
+  desktopRight: ['ControlLeft','ArrowRight'],
+  inputSource: ['ControlLeft','Space'],
+  appFullscreen: [['ControlLeft','MetaLeft'],'KeyF'],
+  captureMenu: [['ShiftLeft','MetaLeft'],'Digit5'],
 };
+export function availableAction(id, count, mac) {
+  if (id === 'previous' || id === 'next') return count > 1;
+  if (id.startsWith('screen')) return count > 1 && Number(id.slice(6)) <= count;
+  return mac || !systemActions.includes(id);
+}
+
 export function remoteCombo(action) {
   const id = Object.keys(remoteCombos).find(name => action[name] === true);
   return remoteCombos[id];
@@ -43,9 +60,9 @@ export function label(value, mac = false) {
   return physical.split('+').map(token => ({Ctrl:'⌃', Alt:'⌥', Shift:'⇧', Win:'⌘'})[token] || token).join(' ');
 }
 
-export function defaultBinding(id, prefix = 'Ctrl+Alt', legacy = false) {
+export function defaultBinding(id, prefix = 'Ctrl+Alt', legacy = false, mac = false) {
   return {
-    chord: (prefix === 'off' ? 'Ctrl+Alt' : prefix) + '+' + baseCodes[id],
+    chord: (prefix === 'off' ? 'Ctrl+Alt' : prefix) + '+' + (mac && id === 'spotlight' ? 'KeyP' : baseCodes[id]),
     enabled: prefix !== 'off' && (!optional.has(id) || (legacy && ['previousApp','capture','release'].includes(id))),
     auto: id === 'escape' && !legacy,
   };
@@ -72,17 +89,18 @@ export function protectedAlt(e, held, keys, mac = false) {
   return keys.altGr === 'protect' || (keys.altGr !== 'both' && typeof e.getModifierState !== 'function');
 }
 
-export function matchAction(event, keys, locked = false, mac = false) {
+export function matchAction(event, keys, locked = false, mac = false, count = 9) {
   if (composing(event) || event.key === 'AltGraph' || (!mac && event.getModifierState?.('AltGraph'))) return null;
   const physical = chord(event);
   return actions.find(id => {
+    if (!availableAction(id, count, mac)) return false;
     const b = binding(keys, id);
     return b.enabled && !(locked && b.auto) && b.chord === physical;
   }) || null;
 }
 
 export function shortcut(event, keys, displays, currentId, locked = false, mac = false) {
-  const id = matchAction(event, keys, locked, mac);
+  const id = matchAction(event, keys, locked, mac, displays.length);
   if (!id) return null;
   if (id === 'escape') return { remoteKey: 'Escape' };
   if (id.startsWith('screen')) {
@@ -97,11 +115,12 @@ export function shortcut(event, keys, displays, currentId, locked = false, mac =
   return { [id]: true };
 }
 
-export function prefixState(event, keys, locked) {
+export function prefixState(event, keys, locked, count = 9, mac = false) {
   const pressed = modifiers.filter(([flag]) => event[flag]).map(m => m[1]);
   if (!pressed.length) return null;
   let partial = false;
   for (const id of actions) {
+    if (!availableAction(id, count, mac)) continue;
     const b = binding(keys, id);
     if (!b.enabled || (locked && b.auto)) continue;
     const parts = b.chord.split('+').slice(0, -1);

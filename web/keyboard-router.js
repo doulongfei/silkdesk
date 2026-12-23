@@ -63,7 +63,7 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
     }
     if ((!apple || mac) && !protectedKey) switcher.update(event, down, code);
     if (!down || event.repeat || protectedKey || !modifierBits[code]) return null;
-    const prefix = prefixState(event, keys, locked());
+    const prefix = prefixState(event, keys, locked(), host().displays?.length ?? 0, mac);
     if (prefix) return prefix;
     if (windows && code === 'ControlLeft') return 'altgr';
     return (!apple || mac) && code.startsWith('Alt') && (mac ? keys.optionTab : keys.altTab) !== false ? 'partial' : null;

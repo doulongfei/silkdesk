@@ -366,7 +366,7 @@ test('Mac direct actions, Escape fallback and blur leave no modifier frames', t 
     down(code,6,{repeat:true}); up(code,6); up('AltLeft',2); up('ControlLeft');
   };
   for (const [id,code,mod,target,mask] of [
-    ['previousApp','KeyA','MetaLeft','Tab',8],['spotlight','Space','MetaLeft','Space',8],
+    ['previousApp','KeyA','MetaLeft','Tab',8],['spotlight','KeyP','MetaLeft','Space',8],
     ['missionControl','ArrowUp','ControlLeft','ArrowUp',2],
   ]) {
     assert.equal(binding(keys,id).enabled,false);
@@ -438,4 +438,40 @@ test('Mac releases Option before Tab without losing the command down event or le
   const {down,up,take}=macSetup(t);
   down('AltLeft',4); down('Tab',4); up('AltLeft'); up('Tab');
   assert.deepEqual(take(),[['down','MetaLeft',8],['down','Tab',8],['up','MetaLeft',0],['up','Tab',0]]);
+});
+
+test('display shortcuts follow the live remote count without losing saved bindings', async t=>{
+  const {actions,availableAction}=await import('../web/keyboard-shortcuts.js');
+  const {keys}=macSetup(t);
+  const screens=n=>actions.filter(id=>id.startsWith('screen') && availableAction(id,n,true));
+  assert.deepEqual(screens(1),[]);
+  assert.deepEqual(screens(2),['screen1','screen2']);
+  assert.deepEqual(screens(3),['screen1','screen2','screen3']);
+  assert.equal(screens(12).length,9);
+  assert.equal(editBinding(keys,'screen3',{chord:'Ctrl+KeyU',enabled:true}),null);
+  const event={code:'KeyU',ctrlKey:true};
+  assert.equal(shortcut(event,keys,displays,'a',false,true),null);
+  const third={id:'c'};
+  assert.equal(shortcut(event,keys,[...displays,third],'a',false,true).display,third);
+});
+
+test('Mac alternates send remote system chords, keep saved Spotlight and spare Windows', t=>{
+  const {input,keys,down,up,take}=macSetup(t,{runShortcut:action=>input.keyCombo(...remoteCombo(action))});
+  assert.equal(binding(keys,'spotlight').chord,'Ctrl+Alt+KeyP');
+  for(const [id,key,target,mask] of [
+    ['desktopLeft','KeyJ','ArrowLeft',2],['desktopRight','KeyL','ArrowRight',2],
+    ['appWindows','ArrowDown','ArrowDown',2],['inputSource','KeyI','Space',2],
+    ['captureMenu','KeyS','Digit5',9],['appFullscreen','KeyG','KeyF',10],
+  ]) {
+    assert.equal(binding(keys,id).enabled,false);
+    assert.equal(editBinding(keys,id,{enabled:true}),null);
+    assert.equal(shortcut({code:key,ctrlKey:true,altKey:true},keys,displays,'a',false,false),null);
+    down('ControlLeft',2);down('AltLeft',6);down(key,6);up(key,6);up('AltLeft',2);up('ControlLeft');
+    const sent=take();
+    assert.deepEqual(sent.find(e=>e[1]===target),['down',target,mask]);
+    assert.equal(sent.at(-1)[2],0);
+  }
+  editBinding(keys,'spotlight',{chord:'Ctrl+Alt+Space',enabled:true});
+  saveKeys(keys);
+  assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+Space');
 });

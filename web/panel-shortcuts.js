@@ -1,5 +1,5 @@
 import { el } from './panel-stream.js';
-import { actions, binding, chord, composing, defaultBinding, label, protectedAlt, validBinding } from './keyboard-shortcuts.js';
+import { actions, availableAction, systemActions, binding, chord, composing, defaultBinding, label, protectedAlt, validBinding } from './keyboard-shortcuts.js';
 import { mappedKey } from './keyboard-mapping.js';
 import { editBinding } from './keyboard-settings.js';
 import { t } from './i18n.js';
@@ -13,17 +13,26 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
   const message = el('p', hint, 'sub keyMessage');
   message.setAttribute('role', 'status');
   const list = el('div', null, 'keyRows');
+  const system = el('details');
+  const alternatives = el('div', null, 'keyRows');
+  system.append(el('summary', t('keys.alternatives')), el('p', t('keys.reserved'), 'sub'), alternatives);
   const defaults = button(t('keys.restoreAll'), () => {
     keys.prefix = 'Ctrl+Alt';
     delete keys.bindings;
+    if (mac) keys.bindings = {spotlight:defaultBinding('spotlight', keys.prefix, false, true)};
     save();
     message.textContent = hint;
     refresh();
   });
   group.append(message, list, defaults);
+  if (mac) group.after(system);
+  group.addEventListener('displaychange', refresh);
   function refresh() {
     list.replaceChildren();
+    alternatives.replaceChildren();
+    const count = getHost()?.displays?.length ?? 0;
     for (const id of actions) {
+      if (!availableAction(id, count, mac)) continue;
       const b = binding(keys, id);
       const row = el('div', null, 'keyRow');
       const title = actionName(id);
@@ -80,7 +89,7 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
         stop();
         apply({chord:value, enabled:true, auto:b.auto && value === b.chord});
       };
-      const reset = button('↺', () => apply(defaultBinding(id)));
+      const reset = button('↺', () => apply(defaultBinding(id, 'Ctrl+Alt', false, mac)));
       reset.title = t('keys.reset') + ' · ' + title;
       reset.setAttribute('aria-label', reset.title);
       row.append(name, record, reset);
@@ -98,15 +107,17 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
             return {Control:'⌃', Meta:'⌘', Alt:'⌥'}[target];
           }).join('') + ' ' + last;
         });
-        const inactive = id.startsWith('screen') && ((getHost()?.displays?.length || 0) < Math.max(2, Number(id.slice(6))));
+
         const common = right.some(combo => /^⌘ (?:[ACFHLNQRSTVWXZ]|Tab|Space)$|^⌘⇧ [TZ]$|^⌃ [CDZ]$/.test(combo));
-        const warning = el('small', inactive ? t('keys.noDisplay') :
+        const warning = el('small',
           t('keys.shadows') + ' ' + [...new Set(right)].join(' / ') +
           (common ? ' · ' + t('keys.common') : ''));
-        if (common && !inactive) warning.className = 'keyMessage';
+        if (common) warning.className = 'keyMessage';
         row.append(warning);
       }
-      list.append(row);
+      if (mac && id === 'spotlight' && b.chord === 'Ctrl+Alt+Space')
+        row.append(el('small', t('keys.spaceConflict'), 'keyMessage'));
+      (systemActions.includes(id) ? alternatives : list).append(row);
     }
   }
   refresh();

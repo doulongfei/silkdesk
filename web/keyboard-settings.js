@@ -36,7 +36,15 @@ function sanitize(saved, legacy) {
   return out;
 }
 
-export function readKeys() {
+export function readKeys(mac = false) {
+  const keys = loadKeys();
+  if (mac && !keys.bindings?.spotlight) {
+    (keys.bindings ??= {}).spotlight = defaultBinding('spotlight', keys.prefix, false, true);
+  }
+  return keys;
+}
+
+function loadKeys() {
   try {
     const current = localStorage.getItem(storageKey);
     if (current != null) return sanitize(JSON.parse(current), false);

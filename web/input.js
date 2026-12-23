@@ -192,7 +192,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const metaChordKeys = new Set();
   const pendingModReleases = new Map();
   const { latched } = state;
-  const desktopKeys = readKeys();
+  const desktopKeys = readKeys(client.mac);
   const layout = desktopLayout(client, desktopKeys, getSwapCtrlCmd, setSwapCtrlCmd);
   const useDesktopKeys = () => !touchViewer && !client.mobile && getHost?.()?.platform === 'macos';
   const swapEnabled = () => useDesktopKeys() ? layout.swapped() :

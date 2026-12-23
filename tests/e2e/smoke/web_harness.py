@@ -1036,6 +1036,8 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const byId = id => document.getElementById(id);
           if (byId('full').hidden) throw Error('Installed viewer fullscreen hidden');
           byId('keyboardButton').click();
+          const rows = Array.from(document.querySelectorAll('[data-record^=screen]'), b=>b.dataset.record);
+          if (rows.join() !== 'screen1,screen2') throw Error('Display list: '+rows);
           const profile = byId('nativeKeys').getAttribute('aria-pressed');
           const shortcut = document.querySelector('[data-record=fullscreen]').textContent;
           const keys = document.querySelector('.keyPreview').textContent;
@@ -1046,7 +1048,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             box.click();
           }
           byId('panel').close();
-          for (const key of ['KeyA','Space','ArrowUp']) macChord(key);
+          for (const key of ['KeyA','KeyP','ArrowUp']) macChord(key);
           return [profile,shortcut,macFrames.splice(0)];
         })()""", sid)
         expected = []

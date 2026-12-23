@@ -146,6 +146,7 @@ export function renderKeyboardPanel({
   }
 
   const shortcuts = section(t('keys.bindings'));
+  shortcuts.id = 'viewerBindings';
   refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost, mac });
   const direct = section(t('keys.remote'));
   const remote = el('div', null, 'remoteShortcuts');
@@ -162,7 +163,8 @@ export function renderKeyboardPanel({
     ['⌘ T', 'MetaLeft', 'KeyT'], ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', ...remoteCombos.missionControl],
     ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
     ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
-    ['⌃ Space','ControlLeft','Space'], ['⌘ ⌥ Esc',['MetaLeft','AltLeft'],'Escape'],
+    ['⌃ Space','ControlLeft','Space'], ['⌃ ↓', ...remoteCombos.appWindows],
+    ['⌃ ⌘ F', ...remoteCombos.appFullscreen], ['⇧ ⌘ 5', ...remoteCombos.captureMenu], ['⌘ ⌥ Esc',['MetaLeft','AltLeft'],'Escape'],
   ]) {
     const b = button(name, () => {
       focus();

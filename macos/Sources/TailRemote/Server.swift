@@ -89,6 +89,12 @@ actor HostHTTPServer {
     private let listener: TailHTTPServer
     private let pacer: HTTPTransferPacer
     private var directListener: TailHTTPServer?
+    private var gatewayListener: TailHTTPServer?
+    private var gatewayProcess: GatewayProcess?
+    private var gatewayID: UUID?
+    private var gatewayPlan: GatewayPlan?
+    private var gatewayRoot: Data?
+    var gatewaySessions: [String: Date] = [:]
     private var httpsListener: TailHTTPServer?
     private var httpsConfig: LANHTTPS?
     private var httpsGeneration: UInt64 = 0
@@ -187,7 +193,7 @@ actor HostHTTPServer {
 
     private func syncAdvertiser() {
         directAdvertiser.sync(
-            remoteURL: remoteAvailable ? remoteOrigin : nil,
+            remoteURL: remoteAvailable ? remoteOrigin : gatewayPlan?.urls.first,
             directPort: directConfig.enabled ? directBoundPort : nil
         )
     }
@@ -226,7 +232,7 @@ actor HostHTTPServer {
         try await listener.run { request in await self.httpResponse(to: request) }
     }
 
-    func configureDirect(_ config: DirectNetworkConfig) async throws {
+    func configureDirect(_ config: DirectNetworkConfig, httpEnabled: Bool = true) async throws {
         directGeneration &+= 1
         let gen = directGeneration
 
@@ -234,6 +240,20 @@ actor HostHTTPServer {
             directConfig = config
             clearAllAuthFailures()
             await stopDirect()
+            return
+        }
+
+        if config.token != directConfig.token { gatewaySessions.removeAll() }
+        if !httpEnabled {
+            let old = directListener
+            let oldTask = directTask
+            directListener = nil
+            directTask = nil
+            directConfig = config
+            directBoundPort = 0
+            syncAdvertiser()
+            await old?.stop()
+            oldTask?.cancel()
             return
         }
 
@@ -296,7 +316,7 @@ actor HostHTTPServer {
 
     func configureHTTPS(_ config: LANHTTPS?, identity: LANIdentity? = nil) async throws {
         if let config {
-            guard directConfig.enabled, config.port != directBoundPort,
+            guard gatewayID == nil, directConfig.enabled, config.port != directBoundPort,
                   DirectNetworkConfig.isValidPort(config.port), LANHTTPS.validHost(config.host) else {
                 throw LANHTTPS.Failure("Enable LAN first and select a separate HTTPS port.")
             }
@@ -334,6 +354,7 @@ actor HostHTTPServer {
 
     private func stopDirect() async {
         directBoundPort = 0
+        await stopGateway()
         try? await configureHTTPS(nil)
         syncAdvertiser()
         let server = directListener
@@ -344,6 +365,76 @@ actor HostHTTPServer {
             await server.stop()
         }
         task?.cancel()
+    }
+
+    // MARK: - Isolated LAN gateway ingress
+
+    func stopGateway() async {
+        gatewayID = nil
+        gatewayPlan = nil
+        gatewayRoot = nil
+        gatewaySessions.removeAll()
+        let child = gatewayProcess
+        gatewayProcess = nil
+        let old = gatewayListener
+        gatewayListener = nil
+        syncAdvertiser()
+        child?.stop()
+        await old?.stop()
+    }
+
+    func gatewayIsReady(_ plan: GatewayPlan) -> Bool {
+        gatewayPlan == plan && gatewayProcess?.running == true
+    }
+
+    func startGateway(_ plan: GatewayPlan, vault: GatewayVault, binary: URL) async throws -> Data {
+        guard directConfig.enabled, !plan.addresses.isEmpty, httpsListener == nil,
+              DirectNetworkConfig.isValidPort(plan.options.port), plan.options.port != directConfig.port else {
+            throw LANHTTPS.Failure("Enable LAN and select a separate HTTPS port and a trusted network.")
+        }
+        if gatewayIsReady(plan), let gatewayRoot { return gatewayRoot }
+        await stopGateway()
+        guard gatewayID == nil, directConfig.enabled else { throw CancellationError() }
+        let id = UUID()
+        let secret = LocalKeyStore.generateKey()
+        guard !secret.isEmpty else { throw LANHTTPS.Failure("Gateway random source failed") }
+        gatewayID = id
+        let upstream = TailHTTPServer(host: "127.0.0.1", port: 0, pacer: pacer)
+        gatewayListener = upstream
+        Task {
+            try? await upstream.run { request in
+                await self.gatewayResponse(request, id: id, secret: secret)
+            }
+        }
+        do {
+            try await upstream.waitUntilListening()
+            guard let port = await upstream.listeningPort, gatewayID == id else { throw CancellationError() }
+            let config = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), hostname: plan.hostname, port: plan.options.port,
+                                       backend: port, directory: vault.directory.path, key: vault.key, secret: secret)
+            let child = try GatewayProcess(binary: binary, launch: config)
+            gatewayProcess = child
+            let root = try await child.ready()
+            guard gatewayID == id, child.running, directConfig.enabled else { throw CancellationError() }
+            gatewayPlan = plan
+            gatewayRoot = root
+            syncAdvertiser()
+            return root
+        } catch {
+            if gatewayID == id { await stopGateway() }
+            throw error
+        }
+    }
+
+    private func gatewayResponse(_ request: HTTPRequest, id: UUID, secret: String) async -> HostResponse {
+        let h = request.headers
+        guard id == gatewayID, let plan = gatewayPlan, gatewayProcess?.running == true,
+              DirectNetwork.normalizeMappedIPv4(request.clientIP) == "127.0.0.1",
+              DirectNetworkConfig.constantTimeEqual(h["x-tailremote-gateway"] ?? "", secret),
+              let peer = h["x-tailremote-peer"], let address = h["x-tailremote-address"],
+              let host = h["host"]?.lowercased(), plan.accepts(host: host, address: address, peer: peer) else {
+            return .error("Gateway authentication required.", status: 403)
+        }
+        return await httpResponseDirect(to: request, tlsAuthority: host, gateway: (peer, address))
     }
 
     // MARK: - Loopback & Tailscale Serve Handler

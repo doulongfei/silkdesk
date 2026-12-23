@@ -8,7 +8,7 @@ extension HostHTTPServer {
 
     // MARK: - Direct Network (LAN / VPN) Handler
 
-    func httpResponseDirect(to request: HTTPRequest, tlsAuthority: String? = nil) async -> HostResponse {
+    func httpResponseDirect(to request: HTTPRequest, tlsAuthority: String? = nil, gateway: (peer: String, address: String)? = nil) async -> HostResponse {
         guard directConfig.enabled, !directConfig.token.isEmpty else {
             return .error("Direct Network is disabled.", status: 403)
         }
@@ -24,7 +24,10 @@ extension HostHTTPServer {
             return .error("Incorrect HTTPS host.", status: 403)
         }
         let origin = (secure ? "https://" : "http://") + host.lowercased()
-        let peerIP = request.clientIP
+        let peerIP = gateway?.peer ?? request.clientIP
+        // WebRTC must advertise the real interface even for Bonjour URLs.
+        let mediaHost = gateway?.address ?? host
+        let session = gateway != nil
 
         // Short QR/link bootstrap: GET /T/<token> or /t/<token> sets HttpOnly cookie and redirects to /.
         if request.method == "GET",
@@ -43,7 +46,7 @@ extension HostHTTPServer {
                             "location": "/",
                             "cache-control": "no-store",
                             "referrer-policy": "no-referrer",
-                            "set-cookie": makeDirectCookie(token: matchedToken, secure: secure),
+                            "set-cookie": makeDirectCookie(token: matchedToken, secure: secure, session: session),
                             "x-frame-options": "DENY",
                             "x-content-type-options": "nosniff"
                         ]
@@ -71,8 +74,8 @@ extension HostHTTPServer {
             let matchedToken = directConfig.token
             if DirectNetworkConfig.tokenMatches(queryToken, expected: matchedToken) {
                 clearAuthFailures(peerIP)
-                let base = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: true)
-                return makeBootstrapResponse(base: base, path: request.path, token: matchedToken, secure: secure)
+                let base = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, inlineStatus: true)
+                return makeBootstrapResponse(base: base, path: request.path, token: matchedToken, secure: secure, session: session)
             }
             recordAuthFailure(peerIP)
         }
@@ -82,45 +85,47 @@ extension HostHTTPServer {
             guard originMatches(headers["origin"], expected: origin) else {
                 return .error("Open this action from TailRemote.", status: 403)
             }
-            return await handleDirectAuth(request, peerIP: peerIP, secure: secure)
+            return await handleDirectAuth(request, peerIP: peerIP, secure: secure, session: session)
         }
 
         var authenticated = false
         var clearStaleCookie = false
-        if let cookieValue = extractDirectCookie(request, secure: secure) {
+        if let cookieValue = extractDirectCookie(request, secure: secure, session: session) {
             if let retryAfter = rateLimitRetryAfter(peerIP) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
-            if !directConfig.token.isEmpty && DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token) {
+            let valid = session ? (gatewaySessions[cookieValue] ?? .distantPast) > Date()
+                                : DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token)
+            if valid {
                 authenticated = true
             } else {
                 recordAuthFailure(peerIP)
                 if let retryAfter = rateLimitRetryAfter(peerIP) {
-                    return rateLimitedResponse(retryAfter: retryAfter, clearCookie: true, secure: secure)
+                    return rateLimitedResponse(retryAfter: retryAfter, clearCookie: true, secure: secure, session: session)
                 }
                 clearStaleCookie = true
             }
         }
         if request.path.hasPrefix("/api/"), !authenticated {
             var extra: [String: String] = [:]
-            if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure) }
+            if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure, session: session) }
             return .error("Authentication required.", status: 401, authRequired: true, extraHeaders: extra)
         }
         if request.path == "/api/peers" {
             return .error("Tailnet access required.", status: 403)
         }
 
-        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: host, inlineStatus: authenticated)
+        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, inlineStatus: authenticated)
         if clearStaleCookie {
             var respHeaders = resp.headers
-            respHeaders["set-cookie"] = makeClearDirectCookie(secure: secure)
+            respHeaders["set-cookie"] = makeClearDirectCookie(secure: secure, session: session)
             return HostResponse(status: resp.status, headers: respHeaders, body: resp.body, file: resp.file)
         }
         return resp
     }
 
-    private func makeBootstrapResponse(base: HostResponse, path: String, token: String, secure: Bool) -> HostResponse {
-        let cookie = makeDirectCookie(token: token, secure: secure)
+    private func makeBootstrapResponse(base: HostResponse, path: String, token: String, secure: Bool, session: Bool) -> HostResponse {
+        let cookie = makeDirectCookie(token: token, secure: secure, session: session)
         if base.status == 200, base.headers["content-type"]?.lowercased().hasPrefix("text/html") == true {
             var respHeaders = base.headers
             respHeaders["cache-control"] = "no-store"
@@ -155,9 +160,9 @@ extension HostHTTPServer {
         return max(1, min(Int(Self.authWindowSeconds), remaining))
     }
 
-    private func rateLimitedResponse(retryAfter: Int, clearCookie: Bool = false, secure: Bool = false) -> HostResponse {
+    private func rateLimitedResponse(retryAfter: Int, clearCookie: Bool = false, secure: Bool = false, session: Bool = false) -> HostResponse {
         var extra = ["Retry-After": String(retryAfter)]
-        if clearCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure) }
+        if clearCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure, session: session) }
         return .error(
             "Too many failed attempts. Try again in a minute.",
             status: 429,
@@ -191,7 +196,7 @@ extension HostHTTPServer {
         authFailures.removeAll()
     }
 
-    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String, secure: Bool) async -> HostResponse {
+    private func handleDirectAuth(_ request: HTTPRequest, peerIP: String, secure: Bool, session: Bool) async -> HostResponse {
         if let retryAfter = rateLimitRetryAfter(peerIP) {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
@@ -203,10 +208,10 @@ extension HostHTTPServer {
         } catch {
             return .error("Enter the passcode to connect.", status: 400, authRequired: true)
         }
-        return completeDirectAuth(body: body, peerIP: peerIP, secure: secure)
+        return completeDirectAuth(body: body, peerIP: peerIP, secure: secure, session: session)
     }
 
-    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool) -> HostResponse {
+    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool, session: Bool) -> HostResponse {
         guard directConfig.enabled else {
             return .error("Direct access has expired.", status: 401, authRequired: true)
         }
@@ -224,34 +229,46 @@ extension HostHTTPServer {
         clearAuthFailures(peerIP)
         do {
             return try .json(["ok": true], status: 200, extraHeaders: [
-                "Set-Cookie": makeDirectCookie(token: directConfig.token, secure: secure)
+                "Set-Cookie": makeDirectCookie(token: directConfig.token, secure: secure, session: session)
             ])
         } catch {
             return .error(error.localizedDescription, status: 500)
         }
     }
 
-    private func extractDirectCookie(_ request: HTTPRequest, secure: Bool) -> String? {
+    private func extractDirectCookie(_ request: HTTPRequest, secure: Bool, session: Bool) -> String? {
         guard let cookieHeader = request.headers["cookie"] else { return nil }
         for part in cookieHeader.split(separator: ";") {
             let trimmed = part.trimmingCharacters(in: .whitespaces)
             guard let eq = trimmed.firstIndex(of: "=") else { continue }
-            if trimmed[..<eq] == Self.cookieName(secure) {
+            if trimmed[..<eq] == Self.cookieName(secure, session: session) {
                 return String(trimmed[trimmed.index(after: eq)...])
             }
         }
         return nil
     }
 
-    private static func cookieName(_ secure: Bool) -> String {
+    private static func cookieName(_ secure: Bool, session: Bool) -> String {
         secure ? "__Host-tr_direct" : directCookieName
     }
 
-    private func makeDirectCookie(token: String, secure: Bool) -> String {
-        "\(Self.cookieName(secure))=\(token);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
+    private func makeDirectCookie(token: String, secure: Bool, session: Bool) -> String {
+        if session {
+            guard token == directConfig.token, directConfig.enabled else { return makeClearDirectCookie(secure: true, session: true) }
+            let id = LocalKeyStore.generateKey()
+            guard !id.isEmpty else { return makeClearDirectCookie(secure: true, session: true) }
+            let now = Date()
+            gatewaySessions = gatewaySessions.filter { $0.value > now }
+            if gatewaySessions.count >= 256, let first = gatewaySessions.min(by: { $0.value < $1.value }) {
+                gatewaySessions.removeValue(forKey: first.key)
+            }
+            gatewaySessions[id] = now.addingTimeInterval(86400)
+            return "__Host-tr_gateway=\(id); Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400"
+        }
+        return "\(Self.cookieName(secure, session: session))=\(token);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000"
     }
 
-    private func makeClearDirectCookie(secure: Bool) -> String {
-        "\(Self.cookieName(secure))=;\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+    private func makeClearDirectCookie(secure: Bool, session: Bool) -> String {
+        "\(Self.cookieName(secure, session: session))=;\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
     }
 }

@@ -120,6 +120,76 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertThrowsError(try fetch("/"))
     }
 
+    func testGatewayNetworkPolicy() throws {
+        for name in ["utun2", "lo0", "bridge100", "awdl0", "en"] {
+            XCTAssertNil(GatewayAddress.candidate(name: name, ip: "10.0.0.4", mask: 0xffffff00, router: "-"))
+        }
+        for ip in ["8.8.8.8","100.64.0.1","127.0.0.1","172.32.0.1","192.169.1.1","::1"] {
+            XCTAssertNil(GatewayAddress.candidate(name: "en0", ip: ip, mask: 0xffffff00, router: "-"))
+        }
+        let a = try XCTUnwrap(GatewayAddress.candidate(name: "en1", ip: "192.168.10.4", mask: 0xfffffc00, router: "-"))
+        XCTAssertTrue(a.contains("192.168.8.3"))
+        XCTAssertFalse(a.contains("192.168.12.3"))
+        let options = GatewayOptions(port: 7445, only: true, networks: [a.network], identity: UUID())
+        let plan = GatewayPlan(options: options, addresses: [a], hostname: "mini.local")
+        XCTAssertTrue(plan.accepts(host: "mini.local:7445", address: a.ip, peer: "192.168.9.5"))
+        XCTAssertFalse(plan.accepts(host: "192.168.11.2:7445", address: a.ip, peer: "192.168.9.5"))
+        XCTAssertFalse(plan.accepts(host: "mini.local:7445", address: a.ip, peer: "10.0.0.5"))
+        XCTAssertFalse(plan.accepts(host: "mini.local:7444", address: a.ip, peer: "192.168.9.5"))
+    }
+
+    func testCaddyThroughSwift() async throws {
+        guard let path = ProcessInfo.processInfo.environment["TR_GATEWAY_TEST_BINARY"] else {
+            throw XCTSkip("Build the native Go helper first")
+        }
+        let binary = URL(fileURLWithPath: path)
+        let direct = DirectNetworkConfig(enabled: true, port: try unusedPort(), token: "ABC123")
+        try await server.configureDirect(direct, httpEnabled: false)
+        let address = GatewayAddress(name: "test", ip: "127.0.0.1", prefix: 8, network: "test")
+        let options = GatewayOptions(port: try unusedPort(), only: true, networks: ["test"], identity: UUID())
+        let plan = GatewayPlan(options: options, addresses: [address], hostname: "mini.local")
+        let vault = GatewayVault(directory: root.appendingPathComponent("gateway"), key: Data(repeating: 10, count: 32))
+        let cert = try await server.startGateway(plan, vault: vault, binary: binary)
+        let config = LANHTTPS(host: address.ip, port: options.port, certificates: [cert])
+        let pem = root.appendingPathComponent("public.pem")
+        let b64 = config.certificates[0].base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+        try Data("-----BEGIN CERTIFICATE-----\n\(b64)\n-----END CERTIFICATE-----\n".utf8).write(to: pem)
+
+        func fetch(_ path: String, _ args: [String] = []) throws -> String {
+            let curl = Process()
+            curl.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            curl.arguments = ["-q", "-sS", "--http1.1", "--max-time", "8", "--noproxy", "*",
+                              "--cacert", pem.path, "-i", config.url + path] + args
+            let stdout = Pipe()
+            curl.standardOutput = stdout
+            try curl.run()
+            let out = stdout.fileHandleForReading.readDataToEndOfFile()
+            curl.waitUntilExit()
+            guard curl.terminationStatus == 0 else { throw LANHTTPS.Failure("curl failed (\(curl.terminationStatus))") }
+            return String(decoding: out, as: UTF8.self)
+        }
+
+        let json = ["-d", #"{"token":"ABC123"}"#]
+        let bad = try fetch("/api/auth", json + ["-H", "Origin: http://\(config.authority)"])
+        XCTAssertTrue(bad.contains(" 403 "))
+        let ok = try fetch("/api/auth", json + ["-H", "Origin: \(config.url)"])
+        XCTAssertTrue(ok.contains(" 200 "))
+        let value = try XCTUnwrap(ok.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
+        XCTAssertEqual(value.count, 64)
+        XCTAssertTrue(ok.contains("Secure; HttpOnly"))
+        XCTAssertFalse(ok.contains("ABC123"))
+        let cookie = ["-b", "__Host-tr_gateway=" + value]
+        XCTAssertTrue(try fetch("/api/status", cookie + ["-H", "X-TailRemote-Local: forged"]).contains(" 200 "))
+        XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=ABC123"]).contains(" 401 "))
+        XCTAssertTrue(try fetch("/api/peers", cookie).contains(" 403 "))
+        XCTAssertTrue(try fetch("/t/ABC123").contains(" 302 "))
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: direct.port, token: "ABC124"), httpEnabled: false)
+        XCTAssertTrue(try fetch("/api/status", cookie).contains(" 401 "))
+        try await server.configureDirect(DirectNetworkConfig())
+        let ready = await server.gatewayIsReady(plan)
+        XCTAssertFalse(ready)
+    }
+
     private func request(
         _ path: String,
         method: String = "GET",

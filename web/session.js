@@ -253,6 +253,7 @@ export function initSession({
 
   function retire(session, { pageExit = false, deleteRemote = true, replacing = false } = {}) {
     if (!session) return;
+    session.detachInputLoss?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
     clearFirstFrameWatchdog(session, false);
@@ -364,6 +365,25 @@ export function initSession({
       };
       current = session;
       session.detachCapture = bindCapture?.(pc, channel);
+      // An RTCDataChannel that has closed cannot reopen. A healthy video
+      // stream can otherwise mask this failure indefinitely.
+      const inputLost = () => {
+        if (current !== session || generation !== version || suppressAutoReconnect) return;
+        ++version;
+        markGap();
+        clearTimeout(connectOverlayTimer);
+        // A temporary lease check can cover a live video. Wait for
+        // verification before attempting to open another input channel.
+        waitingForLease = needsLease();
+        const replacing = waitingForLease || scheduleAutoReconnect(t('conn.lost'));
+        retire(session, { replacing });
+        current = null;
+        resetRemoteCursor();
+      };
+      for (const type of ['closing','close']) channel.addEventListener(type, inputLost);
+      session.detachInputLoss = () => {
+        for (const type of ['closing','close']) channel.removeEventListener(type, inputLost);
+      };
       ov()?.startSlowConnectDiag(session);
       const onDisplayConfigChanged = onDisplayChange(session);
       const directionSwitched = (reason = t('conn.directionSwitched')) => {
@@ -689,7 +709,10 @@ export function initSession({
       ensureVideoPlaying();
     } catch (error) {
       if (generation !== version) return;
-      retire(current);
+      const terminal = error.authRequired || error.code === 'reverse-control' ||
+        (error.status >= 400 && error.status < 500);
+      const replacing = !terminal && scheduleAutoReconnect(error.detail || error.message);
+      retire(current, { replacing });
       current = null;
       resetRemoteCursor();
       if (error.status === 401 || error.authRequired) {
@@ -710,7 +733,7 @@ export function initSession({
           context: 'WebRTC signaling',
           error: error.detail || error.message || `HTTP ${error.status}`,
         });
-      } else if (!scheduleAutoReconnect(error.detail || error.message)) {
+      } else if (!replacing) {
         ov()?.showConnection(t('conn.failed'), true, {
           context: 'WebRTC signaling',
           error: error.detail || error.message || String(error),
@@ -742,6 +765,7 @@ export function initSession({
   });
 
   video.onplaying = () => {
+    if (!current) return;
     clearTimeout(pauseResumeTimer);
     if (pauseResumeAttempts > 0) {
       pauseResumeTimer = setTimeout(() => {

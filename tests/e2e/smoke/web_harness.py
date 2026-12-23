@@ -988,6 +988,8 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           proto.setRemoteDescription = async () => { window.macOffer = true; };
           const origFetch = window.fetch.bind(window);
           window.fetch = (path, options) => {
+            if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
+              return Promise.resolve(Response.json({error:'Temporary failure'},{status:503}));
             if (path === '/api/session-lease') return Promise.resolve(Response.json({seconds:26,warn:true,id:'one'}));
             if (path === '/api/session-lock' && options.method === 'POST') {
               window.lockSent = true;
@@ -1131,6 +1133,24 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("macChord('KeyF')", sid)
         wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
                    "Mac fullscreen exit leaked keys")
+        # Closing the reliable input channel alone must trigger recovery
+        # even when the peer is still connected. The first new offer fails.
+        cdp.evaluate('''(() => {
+          window.oldInput = macInput;
+          window.macOffer = false;
+          window.testInputLoss = true;
+          window.reconnectOffers = 0;
+          oldInput.readyState = 'closing';
+          oldInput.dispatchEvent(new Event('closing'));
+          oldInput.readyState = 'closed';
+          oldInput.dispatchEvent(new Event('close'));
+          if (document.getElementById('inputGap').hidden) throw Error('Input gap not covered');
+        })()''', sid)
+        wait_until(lambda: cdp.evaluate("macOffer && reconnectOffers === 2 && oldInput !== macInput && "
+                   "document.getElementById('inputGap').hidden", sid), "Input-only reconnect did not recover")
+        cdp.evaluate("oldInput.dispatchEvent(new Event('close')); macChord('KeyE')", sid)
+        if cdp.evaluate("macFrames.splice(0)", sid) != [[5,'Escape',0],[6,'Escape',0]]:
+            raise RuntimeError("Stale input channel affected the replacement")
         wait_until(lambda: cdp.evaluate("!document.getElementById('leaseWarning').hidden && "
                    "!document.getElementById('lockDirect').hidden", sid), "Lease warning missing")
         cdp.evaluate("document.getElementById('lockDirect').click()", sid)

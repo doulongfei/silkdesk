@@ -15,9 +15,13 @@ export function mappedFlags(flags, held, map, swap) {
   for (const name of targets) {
     const left = name + 'Left', right = name + 'Right';
     if (!(flags & modifierBits[left])) continue;
-    // A pointer event can arrive without a preceding physical keydown.
-    if (!held.has(right) || held.has(left)) out |= modifierBits[mappedKey(left, map, swap)];
-    if (held.has(right)) out |= modifierBits[mappedKey(right, map, swap)];
+    const l = modifierBits[mappedKey(left, map, swap)];
+    const r = modifierBits[mappedKey(right, map, swap)];
+    // Focus can return with a modifier already down. If the two sides
+    // disagree, never guess Command from an unobserved Ctrl or Option.
+    if (!held.has(left) && !held.has(right)) out |= l === r ? l : modifierBits[left];
+    if (held.has(left)) out |= l;
+    if (held.has(right)) out |= r;
   }
   return out;
 }

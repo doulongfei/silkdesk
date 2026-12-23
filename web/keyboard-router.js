@@ -18,15 +18,16 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
   const suspended = new Set();
   let consumed = 0;
   let cancelled = null;
-  function suspend(event, cancel) {
+  const physicalMask = event => (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
+    (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+  function suspend(event, cancel, release = releaseModifiers) {
     const sides = [...suspended, ...state.held].filter(code => modifierBits[code]);
     const source = cancelled || (cancel && switcher.active());
     if (cancel) cancelSwitch(cancel);
-    releaseModifiers();
+    release();
     for (const code of sides) suspended.add(code);
     cancelled = source;
-    consumed = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
-      (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+    consumed = physicalMask(event);
   }
   function resume() {
     for (const code of suspended) {
@@ -64,14 +65,15 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
     const bit = modifierBits[code];
     // Never manufacture a modifier from a browser flag alone. Stale
     // flags cannot resurrect a physical key after focus or transport loss.
-    const flags = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
-      (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+    const flags = physicalMask(event);
     for (const side of suspended) {
       if (!(flags & modifierBits[side]) || (side === code && !event.repeat)) suspended.delete(side);
     }
     consumed &= flags;
     if (bit && down && !event.repeat) consumed &= ~bit;
     if (cancelled && (!event.altKey || code === cancelled && !down)) cancelled = null;
+    if (windows && code === 'AltRight' && down && suspended.size &&
+        (event.key === 'AltGraph' || event.getModifierState?.('AltGraph'))) resume();
     const normalized = normalizer.normalize(event, code, down);
     const protectedKey = normalizer.graph() || protectedAlt(event,
       suspended.size ? new Set([...state.held, ...suspended]) : state.held, keys, mac);
@@ -92,6 +94,7 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
       }
       if (action) {
         if (action.remoteKey || remoteCombo(action)) suspend(event);
+        else if (action.display || action.fullscreen) suspend(event, null, releaseAll);
         else releaseAll();
         local.add(code);
         if (action.remoteKey) keyTap(action.remoteKey);
@@ -114,15 +117,25 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
   return {
     sendEscape(event) {
       if (switcher.active()) suspend(event, 'Escape');
-      else { releaseModifiers(); keyTap('Escape'); }
+      else { suspend(event); keyTap('Escape'); }
     },
     route, mapping: () => desktop() ? switcher.mapping() : null,
     flags: mask => normalizer.flags(mask) & ~consumed,
-    reset() {
-      suspended.clear();
-      local.clear();
-      cancelled = null;
-      consumed = 0;
+    resumePointer(event) {
+      if (!desktop() || (!suspended.size && !consumed)) return;
+      const flags = physicalMask(event);
+      for (const side of suspended) if (!(flags & modifierBits[side])) suspended.delete(side);
+      resume();
+    },
+    reset(preserveChord = false) {
+      // A DOM fullscreen transition or in-place display switch may run a
+      // second wire cleanup. Keep the physical prefix only across that cleanup.
+      if (!preserveChord) {
+        suspended.clear();
+        local.clear();
+        cancelled = null;
+        consumed = 0;
+      }
       normalizer.reset();
       switcher.reset();
     },

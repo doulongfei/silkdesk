@@ -231,8 +231,8 @@ export function renderKeyboardPanel({
     updateText();
   }
   line.oninput = updateText;
-  line.oncompositionstart = () => { composingText = true; updateText(); };
-  line.oncompositionend = () => { composingText = false; updateText(); };
+  line.addEventListener('compositionstart', () => { composingText = true; updateText(); });
+  line.addEventListener('compositionend', () => { composingText = false; updateText(); });
   line.addEventListener('cleartext', clearText);
   composer.ontoggle = () => { if (!composer.open) clearText(); };
   heading.addEventListener('capturechange', () => capture.ready() ? updateText() : clearText());

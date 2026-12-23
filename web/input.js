@@ -384,6 +384,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     event.preventDefault();
     stage.focus({ preventScroll: true });
     state.pos = p;
+    if (!state.buttons) router.resumePointer(event);
     pointer('down', event.button, modifiers(event), event.detail);
   });
   window.addEventListener('mousemove', (event) => {
@@ -460,6 +461,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (!p) return;
       event.preventDefault();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+      if (!state.buttons) router.resumePointer(event);
       const isPinchWheel =
         event.ctrlKey &&
         !event.deltaMode &&
@@ -698,6 +700,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   flushPendingTapRef = flushPendingTap;
 
   function releaseModifiers() {
+    // macOS may omit the non-modifier keyup inside a Command chord. Once
+    // Meta is suspended, its physical keyup can no longer perform this fix.
+    flushMetaChordKeys(0);
     keyboard.clearModifiers();
     router.reset();
     clearLatched();
@@ -706,8 +711,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       for (const code of [...wireHeld]) if (modifierBits[code]) emitKey('up', code, 0);
     });
   }
-  function releaseKeyboard(emitWire = true) {
-    router.reset();
+  function releaseKeyboard(emitWire = true, preserveChord = false) {
+    router.reset(preserveChord);
     keyboard.flush(true);
     const hadLatched = latched.size > 0;
     if (emitWire) {
@@ -720,7 +725,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     pendingModReleases.clear();
     if (hadLatched) onModifiersChange?.();
   }
-  function releaseAll(emitWire = true) {
+  function releaseAll(emitWire = true, preserveChord = false) {
     cancelPending?.();
     rawTransmit.cancelPending?.();
     cancelSoftKeyboard();
@@ -734,7 +739,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     queuedMove = null;
     queuedTaps.length = 0;
     endPinch();
-    releaseKeyboard(emitWire);
+    releaseKeyboard(emitWire, preserveChord);
     if (emitWire) {
       const buttonsToRelease = wireButtons | state.buttons;
       for (let button = 0; button < buttonBits.length; button++)
@@ -763,6 +768,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   return {
     releaseAll, releaseKeyboard, releaseModifiers,
+    releaseForView: () => releaseAll(true, true),
     desktopKeys, client, layout,
     saveDesktopKeys() {
       releaseKeyboard();
@@ -784,7 +790,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       keyboard.armControl();
     },
     commitText(text) {
-      if (!useDesktopKeys() || !panelEl?.open || typeof text !== 'string' || !text ||
+      if (inputPaused() || !useDesktopKeys() || !panelEl?.open || typeof text !== 'string' || !text ||
           text.length > 256 || /[\x00-\x1f\x7f]/.test(text)) return false;
       releaseAll();
       return transmit({type:'text', text});

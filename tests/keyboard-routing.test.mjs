@@ -20,7 +20,7 @@ function setup(t, extra = {}, platform = 'Win32') {
   const frame = {left:0,top:0,width:100,height:100};
   const input = installInput({
     stage, softKeyboard:new EventTarget(), zoom:{frame,viewport:frame}, touchViewer:false,
-    getHost:() => ({platform:'macos',displays}), getDisplay:() => displays[0], getSwapCtrlCmd:() => true,
+    getHost:() => ({platform:'macos',displays}), getDisplay:() => displays[0], getSwapCtrlCmd:() => true, setSwapCtrlCmd:()=>{},
     send:event => {sent.push(event); return true;}, runShortcut:action => actions.push(action), ...extra,
   });
   function dispatch(target, type, code, mods=0, opts={}) {
@@ -602,4 +602,64 @@ test('IME drafts require an open panel, an explicit send and a single bounded li
   paused=true;
   down('ControlRight',2); down('KeyP',2); up('KeyP',2); up('ControlRight');
   assert.deepEqual(sent,[{type:'text',text:'拼音输入 🐈'}]);
+});
+
+test('developer right Ctrl stays Control after a toolbar Escape, display change or fullscreen event',t=>{
+  const {input,down,up,take,actions} = setup(t,{onRemoteClipboardAction:assert.fail});
+  input.layout.select('developer');
+  for (const trigger of ['toolbar','Digit1','KeyF']) {
+    down('ControlRight',2);
+    if (trigger==='toolbar') input.sendEscape({ctrlKey:true});
+    else {
+      down('AltLeft',6);down(trigger,6);
+      input.releaseForView();
+      up(trigger,6); up('AltLeft',2);
+    }
+    take();
+    down('KeyC',2); up('KeyC',2); up('ControlRight');
+    assert.deepEqual(take(),[
+      ['down','ControlRight',2],['down','KeyC',2],['up','KeyC',2],['up','ControlRight',0]]);
+  }
+  assert.deepEqual(actions,[{display:displays[0]},{fullscreen:true}]);
+  window.dispatchEvent(new Event('blur'));
+  down('KeyQ',2); up('KeyQ',2);
+  assert.deepEqual(take(),[['down','KeyQ',2],['up','KeyQ',0]]);
+});
+
+test('a new pointer action after a direct action restores Ctrl without contaminating an existing drag', t=>{
+  const {input,stage,dispatch,down,up,sent}=setup(t);
+  input.layout.select('developer');
+  for (const type of ['mousedown','wheel']) {
+    down('ControlRight',2);down('AltLeft',6);down('KeyE',6);up('KeyE',6);up('AltLeft',2);
+    const point={clientX:12,clientY:24,button:0,buttons:type==='mousedown'?1:0,deltaY:2,deltaX:0};
+    dispatch(stage,type,'',2,point);
+    if (type==='mousedown') dispatch(window,'mouseup','',2,{...point,buttons:0});
+    up('ControlRight');
+    const pointerEvents=sent.splice(0).filter(e=>e.type!=='key');
+    assert.deepEqual(pointerEvents.map(e=>[e.type,e.modifiers]),type==='mousedown'?
+      [['pointer',2],['pointer',2]]:[['wheel',2]]);
+  }
+});
+
+test('a direct action flushes a missing macOS Command chord keyup in order',t=>{
+  const {input,down,up,take,keys}=macSetup(t);
+  editBinding(keys,'escape',{chord:'Win+KeyE'});
+  for(const toolbar of [true,false]) {
+    down('MetaLeft',8); down('KeyS',8);
+    if(toolbar) input.sendEscape({metaKey:true});
+    else { down('KeyE',8); up('KeyE',8); }
+    up('MetaLeft'); up('KeyS');
+    assert.deepEqual(take(),[
+      ['down','MetaLeft',8],['down','KeyS',8],['up','KeyS',8],['up','MetaLeft',0],
+      ['down','Escape',0],['up','Escape',0]]);
+  }
+});
+
+test('right AltGraph text mode respects real Control held through a direct action',t=>{
+  const {keys,down,up,sent}=setup(t);
+  keys.altGr='text';
+  down('ControlRight',2);down('AltLeft',6);down('KeyE',6);up('KeyE',6);up('AltLeft',2);
+  down('AltRight',6,{key:'AltGraph'});down('KeyQ',6,{key:'@'});up('KeyQ',6);up('AltRight',2);up('ControlRight');
+  assert.equal(sent.find(e=>e.code==='KeyQ').modifiers,12);
+  assert.ok(sent.every(e=>e.type==='key'));
 });

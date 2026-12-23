@@ -76,7 +76,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     finally { leaving = false; }
   }
   function sync() {
-    releaseKeys();
+    releaseKeys('fullscreen');
     focused = document.hasFocus?.() ?? focused;
     if (!active()) {
       clearExpiry();

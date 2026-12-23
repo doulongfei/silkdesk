@@ -268,6 +268,8 @@ test('a planned handoff has a deadline, requires a gesture after expiry and neve
   const first=transport(c);
   await c.enter(); await c.sync();
   first.detach(true);
+  const transient=transport(c,false,false);
+  transient.detach(true); // transient offer failure keeps original grace
   const next=transport(c,false,true);
   assert.equal(c.status(),'suspended');
   assert.ok(document.fullscreenElement);

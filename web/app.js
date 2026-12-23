@@ -229,7 +229,7 @@ function startViewer() {
   const capture = installCapture({
     viewer: $('viewer'), requireSession: true,
     settings: () => !touchViewer && host?.platform === 'macos' ? input?.desktopKeys : null,
-    releaseKeys: () => input?.releaseAll?.(),
+    releaseKeys: reason => reason === 'fullscreen' ? input?.releaseForView() : input?.releaseAll(),
     onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),
     onState: showKeyboardState,
     onTransport() {
@@ -444,7 +444,7 @@ function startViewer() {
   }
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
-    if (display && display.id !== next?.id) input?.releaseAll?.();
+    if (display && display.id !== next?.id) input?.releaseForView();
     if (!isSelectionCurrent(generation)) return;
     await viewerHzReady;
     if (!isSelectionCurrent(generation)) return;

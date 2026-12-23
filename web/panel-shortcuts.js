@@ -84,6 +84,9 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
       reset.title = t('keys.reset') + ' · ' + title;
       reset.setAttribute('aria-label', reset.title);
       row.append(name, record, reset);
+      if (id === 'previousApp') {
+        row.append(el('small', t('keys.trigger') + ' ' + label(b.chord,mac) + ' → ' + t('keys.targetApp'), 'keyMessage'));
+      }
       if (b.enabled) {
         const right = ['Left','Right'].map(side => {
           const parts = label(b.chord).split('+');

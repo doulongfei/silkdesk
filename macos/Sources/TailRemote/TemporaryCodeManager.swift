@@ -19,6 +19,9 @@ struct TemporaryCodeManager {
         let code: String
     }
     private let salt = SymmetricKey(size: .bits256)
+    enum Rotation { case idle, generating, failed }
+    var rotation: Rotation = .idle
+    var rotatingGrant: UUID?
     private(set) var pending: Pending?
     private(set) var revision = UUID()
 
@@ -36,11 +39,15 @@ struct TemporaryCodeManager {
         let grant = Grant(id: UUID(), mode: mode, deadline: now.advanced(by: .seconds(seconds)),
                           identity: identity, duration: seconds, digest: digest(value))
         pending = Pending(grant: grant, code: value)
+        rotation = .idle
+        rotatingGrant = nil
         revision = UUID()
     }
 
     mutating func clear() {
         pending = nil
+        rotation = .idle
+        rotatingGrant = nil
         revision = UUID()
     }
 }
@@ -57,6 +64,7 @@ struct LoginSummary: Sendable {
     let grantID: UUID?
     let mode: TemporaryMode?
     let reconnecting: Bool
+    let streaming: Bool
 }
 
 struct LoginState: Sendable {

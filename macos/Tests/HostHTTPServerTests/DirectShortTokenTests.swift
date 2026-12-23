@@ -325,7 +325,18 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(try fetch("/api/status", cookie).contains(" 200 "))
         let scope = DirectAccess(transport: .gateway, address: address.ip, network: address.network, identity: options.identity, authID: nil)
         let ticket = try XCTUnwrap(server.directSessions.invitation(for: config.url, access: scope))
-        XCTAssertTrue(try fetch("/invite/" + ticket).contains(" 302 "))
+        let link = "/invite/" + ticket
+        let confirm = ["-H", "Origin: \(config.url)", "-d", "login=none"]
+        for _ in 0..<2 {
+            let preview = try fetch(link)
+            XCTAssertTrue(preview.contains(" 200 "))
+            XCTAssertTrue(preview.contains("method=\"post\""))
+            XCTAssertFalse(preview.lowercased().contains("set-cookie:"))
+        }
+        XCTAssertTrue(try fetch(link, ["-d", "login=none"]).contains(" 403 "))
+        XCTAssertTrue(try fetch(link, cookie + confirm).contains(" 403 "))
+        XCTAssertTrue(try fetch(link, confirm).contains(" 303 "))
+        XCTAssertTrue(try fetch(link, confirm).contains(" 403 "))
         XCTAssertTrue(try fetch("/invite/" + ticket).contains(" 403 "))
         try await server.configureDirect(direct, httpEnabled: true, useGateway: true)
         let plain = try request("/t/ABC123", on: direct.port)
@@ -354,7 +365,12 @@ final class DirectShortTokenTests: XCTestCase {
         let sessionKey = try XCTUnwrap(pinLogin.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
         XCTAssertNotEqual(sessionKey, record)
         let logged = ["-b", "__Host-tr_gateway=" + sessionKey]
-        XCTAssertTrue(try fetch("/api/session-lease", logged).contains(" 200 "))
+        let initialLease = try fetch("/api/session-lease", logged)
+        XCTAssertTrue(initialLease.contains(" 200 "))
+        XCTAssertTrue(initialLease.contains(#""grace":0"#))
+        XCTAssertTrue(initialLease.contains(#""recovery":"#))
+        let staleOffer = try fetch("/api/offer", logged + args + ["-H", "X-Login-ID: outdated", "-d", "{}"])
+        XCTAssertTrue(staleOffer.contains("direct-ended"))
         XCTAssertTrue(try fetch("/api/session-lock", logged + args + ["-X","POST"]).contains(" 204 "))
         XCTAssertTrue(try fetch("/api/status", logged).contains("direct-locked"))
         let unlocked = try fetch("/api/auth", logged + args + ["-d", #"{"token":"0123","unlock":true}"#])

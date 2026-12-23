@@ -444,6 +444,7 @@ private final class ActiveSession {
     var didStart: (() -> Void)?
     var didFail: ((Error) -> Void)?
 
+    private let streamID = UUID()
     private var connected = false
     private var captureStarted = false
     private var closed = false
@@ -612,6 +613,9 @@ private final class ActiveSession {
         transport.onConnected = { [weak self] in
             guard let self, !self.closed, !self.connected else { return }
             self.connected = true
+            if let id = self.directAccess?.authID {
+                self.manager?.media(id, stream: self.streamID, connected: true)
+            }
             self.startCursorPolling()
             if self.captureStarted {
                 self.capture.requestKeyframe()
@@ -628,6 +632,10 @@ private final class ActiveSession {
                     guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
                 }
                 self.controls.handle(data)
+                // Acknowledge delivery to the input handler, not a change of frontmost app.
+                if first == 0x05, case let .key(_, mods, false, "Tab")? = BinaryInputFrame.decode(data), mods & 8 != 0 {
+                    self.sendMessage("app-switch-received")
+                }
             } else if data == Self.pictureReady {
                 self.capture.viewerHasPicture()
             } else if data == Self.requestKeyframe {
@@ -649,6 +657,9 @@ private final class ActiveSession {
     }
 
     func shutdown() {
+        if connected, let id = directAccess?.authID {
+            manager?.media(id, stream: streamID, connected: false)
+        }
         closed = true
         prepareTask?.cancel()
         prepareTask = nil

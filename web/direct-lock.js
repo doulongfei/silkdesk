@@ -1,12 +1,21 @@
 // The host owns the idle clock. Only meaningful input can extend it.
 // The local deadline also obscures the last frame if the channel goes away.
-export function watchLease({ read, now = Date.now, warn, lock, cover = () => {} }) {
+const VERIFY_MS = 12000;
+
+// A recovery budget is relative to the request, never to when ICE noticed a failure.
+export function retryDeadline(lease, at) {
+  if (!(lease.recovery > 0)) return 0; // older hosts retain the legacy retry policy
+  return at + Math.min(lease.seconds, lease.recovery) * 1000;
+}
+
+export function watchLease({ read, now = Date.now, warn, lock, cover = () => {}, accept = () => {} }) {
+  let verifyBy = 0;
   let generation = 0, deadline = 0, next = 0, busy = false, warning = false, active = false;
   let login = null;
   const stop = () => {
     generation++;
     busy = active = false;
-    deadline = next = 0;
+    deadline = next = verifyBy = 0;
     login = null;
     cover(false);
     warn(0);
@@ -18,7 +27,7 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {} 
     const seconds = Math.ceil((deadline - at) / 1000);
     // A last-second input may have already extended the host deadline.
     // Shield the old frame while waiting for confirmation, even offline.
-    if (deadline && seconds <= 0) cover(true);
+    if (at >= verifyBy || (deadline && seconds <= 0)) cover(true);
     warn(warning && seconds > 0 && seconds <= 30 ? seconds : 0);
     if (busy || (!force && at < next && (!deadline || seconds > 0))) return;
     busy = true;
@@ -29,8 +38,10 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {} 
       if (id !== generation) return;
       if (!(lease.seconds > 0) || (login && login !== lease.id)) return expire();
       login = lease.id;
+      verifyBy = at + VERIFY_MS;
+      accept(lease, at);
       deadline = at + lease.seconds * 1000;
-      cover(deadline <= now());
+      cover(Math.min(deadline, verifyBy) <= now());
       warning = lease.warn === true;
       warn(warning && lease.seconds <= 30 ? lease.seconds : 0);
     } catch (error) {
@@ -39,10 +50,11 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {} 
       if (id === generation) busy = false;
     }
   }
-  return { tick, stop, start() { stop(); active = true; warning = false; return tick(true); } };
+  return { tick, stop, start() { stop(); active = true; warning = false; verifyBy = now() + VERIFY_MS; return tick(true); } };
 }
 
-export function installLock({ api, t, shutdown }) {
+export function installLock({ api, t, shutdown, privacy, verified }) {
+  let recoverBy = 0, expiresAt = 0;
   const el = id => document.getElementById(id);
   const screen = el('lockedScreen'), prompt = el('leaseWarning'), button = el('lockDirect');
   const guard = el('leaseGuard');
@@ -70,7 +82,7 @@ export function installLock({ api, t, shutdown }) {
       if (state.kind === 'invitation') { invitation = true; finish('lock.invite'); return; }
       el('lockHint').textContent = t(state.kind === 'temporary' ? 'lock.temp' : 'lock.hint');
     } catch (e) {
-      if (e.status === 401 || e.status === 403) finish('lock.ended');
+      if (e.status === 401 || e.status === 403) finish(expiresAt && Date.now() >= expiresAt ? 'lock.expired' : 'lock.ended');
     } finally { inspecting = false; }
   }
   async function signOut() {
@@ -93,15 +105,22 @@ export function installLock({ api, t, shutdown }) {
   const watch = watchLease({
     read: async () => {
       const lease = await api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(4500), loginID });
-      loginID ??= lease.id;
       return lease;
+    },
+    accept(lease, at) {
+      loginID ??= lease.id;
+      recoverBy = retryDeadline(lease, at);
+      expiresAt = lease.absolute > 0 ? at + lease.absolute * 1000 : 0;
+      queueMicrotask(() => { if (!locked && !guard.open && lease.id === loginID) verified(); });
     },
     warn(seconds) {
       prompt.hidden = !seconds;
       if (seconds) prompt.textContent = t('lock.warn', { seconds });
     },
     cover(on) {
-      if (on && !guard.open) guard.showModal();
+      if (on === guard.open) return;
+      privacy(on);
+      if (on) guard.showModal();
       if (!on && guard.open) guard.close();
     },
     lock: () => show(),
@@ -148,13 +167,20 @@ export function installLock({ api, t, shutdown }) {
     }
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (locked) void inspect(); else void watch.tick(true); } });
+  window.addEventListener('online', () => { if (locked) void inspect(); else void watch.tick(true); });
+  window.addEventListener('pageshow', () => void watch.tick(true));
   window.addEventListener('tailremote:locked', show);
   return {
     get locked() { return locked; },
+    get shielded() { return locked || guard.open; },
+    get loginID() { return loginID; },
+    get recoverBy() { return recoverBy; },
     show,
-    sync(enabled) {
+    sync(enabled, expected) {
       if (locked) return;
       stop();
+      loginID = expected;
+      recoverBy = expiresAt = 0;
       if (!enabled) return;
       button.hidden = logout.hidden = false;
       void watch.start();

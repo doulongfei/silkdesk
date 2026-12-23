@@ -256,6 +256,11 @@ final class LANSettings: NSObject {
                 error.stringValue = lanText("两次输入不一致。", "Passcodes do not match.")
                 continue
             }
+            if manual && value.count < 8 && !confirmAction(
+                lanText("使用较短的固定码？", "Use a short passcode?"),
+                lanText("短码容易被猜中，建议使用至少 12 个字符的长密码。", "Short codes are easy to guess. Prefer at least 12 characters.")) {
+                continue
+            }
             saving = true
             Task { [self] in
                 do {
@@ -406,7 +411,11 @@ extension LANSettings {
                 info.stringValue = modeText(item.mode) + " · " + durationText(item.remaining) +
                     (item.busy ? lanText(" · 使用中", " · In use") : lanText(" · 待登录", " · Ready"))
             } else {
-                info.stringValue = lanText("暂无待用码。已使用的单次码请在会话管理中撤销。", "No pending code. Revoke used codes in Sessions.")
+                switch manager.rotation {
+                case .generating: info.stringValue = lanText("正在生成下一枚临时码…", "Generating next code…")
+                case .failed: info.stringValue = lanText("自动换码失败，请检查 HTTPS 后重新生成。", "Rotation failed. Check HTTPS and generate again.")
+                case .idle: info.stringValue = lanText("暂无待用码。已使用的单次码请在会话管理中撤销。", "No pending code. Revoke used codes in Sessions.")
+                }
             }
         }
         refresh()
@@ -455,7 +464,11 @@ extension LANSettings {
             let picker = NSPopUpButton(frame: .zero, pullsDown: false)
             for row in rows {
                 let kind = row.mode.map { modeText($0) } ?? (row.kind == .invitation ? lanText("邀请", "Invite") : lanText("固定", "Fixed"))
-                let state = row.locked ? lanText("已锁定", "Locked") : row.reconnecting ? lanText("等待重连", "Reconnecting") : lanText("在线", "Online")
+                let state: String
+                if row.locked { state = lanText("已锁定", "Locked") }
+                else if row.reconnecting { state = lanText("等待重连", "Reconnecting") }
+                else if row.streaming { state = lanText("已连接", "Connected") }
+                else { state = lanText("已登录，未连接画面", "Signed in, no stream") }
                 picker.addItem(withTitle: String(row.id.uuidString.prefix(6)) + " · " + row.device + " · " + row.peer + " · " + kind + " · " + state)
             }
             if rows.isEmpty { picker.addItem(withTitle: lanText("暂无会话", "No sessions")) }

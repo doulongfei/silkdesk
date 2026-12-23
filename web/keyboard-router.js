@@ -11,7 +11,7 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
   runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, preview = false }) {
   const { apple, windows, mac } = client;
   const local = new Set();
-  const switcher = appSwitcher(state, keys);
+  const switcher = appSwitcher(state, keys, mac);
   const normalizer = keyboardNormalizer(state, keys, windows);
   let consumed = 0;
 
@@ -61,12 +61,12 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
         return consume();
       }
     }
-    if (!apple && !protectedKey) switcher.update(event, down, code);
+    if ((!apple || mac) && !protectedKey) switcher.update(event, down, code);
     if (!down || event.repeat || protectedKey || !modifierBits[code]) return null;
     const prefix = prefixState(event, keys, locked());
     if (prefix) return prefix;
     if (windows && code === 'ControlLeft') return 'altgr';
-    return !apple && code.startsWith('Alt') && keys.altTab !== false ? 'partial' : null;
+    return (!apple || mac) && code.startsWith('Alt') && (mac ? keys.optionTab : keys.altTab) !== false ? 'partial' : null;
   }
   return {
     route, mapping: () => desktop() ? switcher.mapping() : null,

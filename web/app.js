@@ -138,6 +138,7 @@ function startViewer() {
     $('qualityButton').title = t('toolbar.streamTitle');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
     $('keyboardButton').hidden = $('remoteEsc').hidden;
+    $('remoteApp').hidden = $('remoteEsc').hidden;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
     $('remoteEsc').title = t('keys.sendEscape');
   }
@@ -247,6 +248,39 @@ function startViewer() {
     void capture.sync();
     if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
   });
+  const switchButton = $('remoteApp');
+  let ackTimer, awaitingApp;
+  function appStatus(status) {
+    switchButton.dataset.status = status;
+    switchButton.title = t('keys.targetApp') + ' · ' + t('keys.' + status);
+    if ((status === 'notSent' || status === 'appUnknown') && !transfer?.hasActionToast?.())
+      transfer?.showToast(t('keys.' + status), 3500);
+  }
+  function sendControl(data) {
+    const current = getCurrent();
+    const sent = !directLock.shielded && (current?.sendInput(data) ?? false);
+    if (data.type === 'key' && data.code === 'Tab' && (data.modifiers & 8) && !data.repeat &&
+        data.action === 'down' && host?.platform === 'macos') {
+      clearTimeout(ackTimer);
+      awaitingApp = null;
+      if (!sent) appStatus('notSent');
+      else {
+        awaitingApp = current;
+        appStatus('appPending');
+        ackTimer = setTimeout(() => {
+          awaitingApp = null;
+          if (current === getCurrent() && !directLock.shielded) appStatus('appUnknown');
+        }, 3000);
+      }
+    }
+    return sent;
+  }
+  switchButton.onclick = () => {
+    panels?.closePanel();
+    input.releaseAll();
+    input.keyCombo('MetaLeft', 'Tab');
+    stage.focus({ preventScroll: true });
+  };
   $('remoteEsc').onclick = () => {
     panels?.closePanel();
     input.releaseModifiers();
@@ -316,7 +350,21 @@ function startViewer() {
   }
   refreshPin();
 
-  const directLock = installLock({ api, t, shutdown() {
+  let previousVolume = 1;
+  const directLock = installLock({ api, t, verified: () => session?.resumeVerified(), privacy(on) {
+    if (on) {
+      previousVolume = video.volume;
+      video.volume = 0;
+      input?.releaseAll();
+      transfer?.cancelTransfers?.();
+      transfer?.resetSession?.();
+      panels?.closePanel();
+      void capture.release(true).catch(() => {});
+    } else {
+      video.volume = previousVolume;
+    }
+    video.style.visibility = on ? 'hidden' : '';
+  }, shutdown() {
     beginSelection();
     panels?.closePanel();
     session.setSuppressAutoReconnect(true);
@@ -343,7 +391,7 @@ function startViewer() {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
       host = status;
-      directLock.sync(status.directLock === true);
+      directLock.sync(status.directLock === true, status.directLoginID);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();
       }
@@ -538,6 +586,15 @@ function startViewer() {
     },
     onDisplayChange: createDisplayConfigHandler,
     bindCapture: capture.bind,
+    onAppReceived(current) {
+      if (awaitingApp !== current) return;
+      clearTimeout(ackTimer);
+      awaitingApp = null;
+      appStatus('appReceived');
+    },
+    getLoginID: () => directLock.loginID,
+    getRecoveryDeadline: () => directLock.recoverBy,
+    shielded: () => directLock.shielded,
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,
@@ -613,7 +670,7 @@ function startViewer() {
   transfer = installTransfer({
     stage,
     zoom,
-    getCurrent,
+    getCurrent: () => directLock.shielded ? null : getCurrent(),
     getDisplay,
     getHostName: () => host?.name || 'host',
     restoreStageFocus,
@@ -641,7 +698,7 @@ function startViewer() {
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
-    send: (data) => getCurrent()?.sendInput(data) ?? false,
+    send: sendControl,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,

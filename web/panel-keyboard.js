@@ -130,7 +130,14 @@ export function renderKeyboardPanel({
     refreshBindings?.();
   }
   refreshMapping();
-  if (!mac) {
+  if (mac) {
+    const toggle = segmentedField(content, '⌥ Tab → ⌘ Tab', options, keys.optionTab === false ? 'off' : 'on', value => {
+      keys.optionTab = value === 'on';
+      save();
+    });
+    toggle.id = 'optionTab';
+    content.append(el('p', t('keys.optionHint'), 'sub'));
+  } else {
     const mode = keys.altTab === false ? 'off' : keys.altTab === 'native' ? 'native' : 'safe';
     selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
       mode, value => { keys.altTab = value === 'off' ? false : value; save(); });
@@ -190,5 +197,13 @@ export function renderKeyboardPanel({
     report.textContent = input.testEscape() ? t('keys.sent') : t('keys.notSent');
   });
   diag.append(el('p', t(mac ? 'keys.macLimit' : 'keys.limit'), 'sub'), probe, report, test);
+  const last = el('p', '', 'sub');
+  const refreshStatus = () => {
+    const status = document.getElementById('remoteApp').dataset.status;
+    last.textContent = status ? '⌘ Tab · ' + t('keys.' + status) : '';
+  };
+  diag.ontoggle = refreshStatus;
+  refreshStatus();
+  diag.append(last);
   if (secure && !standalone && !installer) diag.append(el('p', t('keys.appHint'), 'sub'));
 }

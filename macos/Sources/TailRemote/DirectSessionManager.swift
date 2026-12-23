@@ -39,6 +39,8 @@ final class DirectSessionManager: @unchecked Sendable {
         var activity: Instant
         var seen: Instant
         var locked = false
+        var streams = Set<UUID>()
+        var disconnected: Instant?
     }
     private var temporary = TemporaryCodeManager()
     private struct Invite { let value: String; let expiry: Date; let access: DirectAccess; let origin: String }
@@ -71,12 +73,34 @@ final class DirectSessionManager: @unchecked Sendable {
 
     // Heartbeats maintain presence only. Idle time, invitation/code validity
     // and the hard expiry are independent and checked before any renewal.
+    private func guestDeadline(_ entry: Session) -> Instant {
+        let base = min(entry.seen, entry.disconnected ?? entry.seen)
+        return base.advanced(by: .seconds(policy.grace))
+    }
+
+    // A login can have multiple tabs and overlapping peers during renegotiation.
+    // Only the last stream closing starts a media gap. HTTP polling cannot erase it.
+    func media(_ id: UUID, stream: UUID, connected: Bool) {
+        lock.withLock {
+            expire()
+            guard let key = sessions.first(where: { $0.value.id == id })?.key,
+                  var entry = sessions[key], !entry.locked else { return }
+            if connected {
+                entry.streams.insert(stream)
+                entry.disconnected = nil
+            } else if entry.streams.remove(stream) != nil && entry.streams.isEmpty {
+                entry.disconnected = clock()
+            }
+            sessions[key] = entry
+        }
+    }
+
     private func expire() {
         let now = clock()
         if let pending = temporary.pending, pending.grant.deadline <= now { temporary.clear() }
         for key in Array(sessions.keys) {
             guard let entry = sessions[key] else { continue }
-            if entry.expiry <= now || (entry.kind != .fixed && entry.seen.advanced(by: .seconds(policy.grace)) <= now) {
+            if entry.expiry <= now || (entry.kind != .fixed && guestDeadline(entry) <= now) {
                 sessions.removeValue(forKey: key)
             } else if !entry.locked && remaining(entry, now: now) == 0 {
                 sessions[key]?.locked = true
@@ -84,12 +108,17 @@ final class DirectSessionManager: @unchecked Sendable {
         }
     }
 
-    func lease(_ id: UUID) -> (seconds: Int, warn: Bool)? {
+    func lease(_ id: UUID) -> (seconds: Int, warn: Bool, kind: LoginKind, absolute: Int, grace: Int, recovery: Int, streaming: Bool)? {
         lock.withLock {
             expire()
             guard let entry = sessions.values.first(where: { $0.id == id }), !entry.locked else { return nil }
             let left = remaining(entry, now: clock())
-            return left > 0 ? (left, policy.warn) : nil
+            let now = clock()
+            let absolute = seconds(until: entry.expiry, now: now)
+            let grace = entry.kind == .fixed ? 0 : policy.grace
+            let recovery = grace == 0 ? left : min(left, seconds(until: guestDeadline(entry), now: now))
+            guard recovery > 0 else { return nil }
+            return (left, policy.warn, entry.kind, absolute, grace, recovery, !entry.streams.isEmpty)
         }
     }
 
@@ -99,7 +128,7 @@ final class DirectSessionManager: @unchecked Sendable {
                   let entry = sessions[key], !entry.locked else { return false }
             let now = clock()
             guard remaining(entry, now: now) > 0, entry.kind == .fixed ||
-                entry.seen.advanced(by: .seconds(policy.grace)) > now else { return false }
+                guestDeadline(entry) > now else { return false }
             sessions[key]?.activity = now
             sessions[key]?.seen = now
             return true
@@ -114,6 +143,7 @@ final class DirectSessionManager: @unchecked Sendable {
     // clients only ever see the per-authentication ID.
     func manage(_ id: UUID, end: Bool) {
         lock.withLock {
+            expire()
             guard let key = sessions.first(where: { $0.value.managementID == id })?.key else { return }
             if end { sessions.removeValue(forKey: key) } else { sessions[key]?.locked = true }
         }
@@ -127,6 +157,7 @@ final class DirectSessionManager: @unchecked Sendable {
 
     func lockAll() {
         lock.withLock {
+            expire()
             for key in Array(sessions.keys) { sessions[key]?.locked = true }
             invites.removeAll()
             copies.removeAll()
@@ -149,7 +180,8 @@ final class DirectSessionManager: @unchecked Sendable {
             return sessions.values.map {
                 LoginSummary(id: $0.managementID, kind: $0.kind, device: $0.device, peer: $0.peer, locked: $0.locked,
                              remaining: seconds(until: $0.expiry, now: now), grantID: $0.grant?.id,
-                             mode: $0.grant?.mode, reconnecting: $0.seen.advanced(by: .seconds(20)) < now)
+                             mode: $0.grant?.mode, reconnecting: $0.disconnected != nil || $0.seen.advanced(by: .seconds(20)) < now,
+                             streaming: !$0.streams.isEmpty)
             }.sorted { $0.id.uuidString < $1.id.uuidString }
         }
     }
@@ -175,12 +207,20 @@ final class DirectSessionManager: @unchecked Sendable {
 
     func revokeGrant(_ id: UUID) {
         lock.withLock {
-            if temporary.pending?.grant.id == id { temporary.clear() }
+            if temporary.pending?.grant.id == id || temporary.rotatingGrant == id { temporary.clear() }
             sessions = sessions.filter { $0.value.grant?.id != id }
         }
     }
 
     func revokeInvites() { lock.withLock { invites.removeAll(); copies.removeAll() } }
+
+    var rotation: TemporaryCodeManager.Rotation { lock.withLock { temporary.rotation } }
+
+    func rotationFailed(_ revision: UUID) {
+        lock.withLock {
+            if temporary.revision == revision, temporary.rotation == .generating { temporary.rotation = .failed }
+        }
+    }
 
     var issueRevision: UUID { lock.withLock { temporary.revision } }
 
@@ -217,6 +257,10 @@ final class DirectSessionManager: @unchecked Sendable {
                   !sessions.values.contains(where: { $0.grant?.id == grant.id }),
                   let key = insert(access, peer, device, .temporary, grant) else { return nil }
             if grant.mode != .timed { temporary.clear() }
+            if grant.mode == .rotating {
+                temporary.rotation = .generating
+                temporary.rotatingGrant = grant.id
+            }
             return (key, grant.mode == .rotating ? grant.duration : nil, temporary.revision)
         }
     }
@@ -241,9 +285,21 @@ final class DirectSessionManager: @unchecked Sendable {
             entry.seen = clock()
             entry.activity = entry.seen
             entry.locked = false
+            entry.streams.removeAll()
+            entry.disconnected = entry.kind == .fixed ? nil : entry.seen
             sessions.removeValue(forKey: cookie)
             sessions[key] = entry
             return key
+        }
+    }
+
+    func availableInvite(_ candidate: String, origin: String, access: DirectAccess) -> Bool {
+        lock.withLock {
+            let now = Date()
+            return (copies + Array(invites.values)).contains {
+                $0.origin == origin && $0.access == access && $0.expiry > now &&
+                DirectNetworkConfig.constantTimeEqual(candidate, $0.value)
+            }
         }
     }
 
@@ -269,6 +325,7 @@ final class DirectSessionManager: @unchecked Sendable {
             if let pending = temporary.pending, plan?.options.only != true || plan?.options.identity != pending.grant.identity {
                 temporary.clear()
             }
+            if temporary.rotatingGrant != nil && plan?.options.only != true { temporary.clear() }
             sessions = sessions.filter { $0.value.access.allowed(by: plan) &&
                 ($0.value.kind != .temporary || plan?.options.only == true) }
             let urls = Set(plan?.urls ?? [])
@@ -292,7 +349,8 @@ final class DirectSessionManager: @unchecked Sendable {
         let end = now.advanced(by: .seconds(86400))
         let expiry = grant.flatMap { $0.mode == .timed ? min($0.deadline, end) : nil } ?? end
         sessions[key] = Session(id: UUID(), access: access, peer: peer, device: device, kind: kind,
-                                grant: grant, expiry: expiry, activity: now, seen: now)
+                                grant: grant, expiry: expiry, activity: now, seen: now,
+                                disconnected: kind == .fixed ? nil : now)
         return key
     }
 
@@ -333,10 +391,13 @@ final class DirectSessionManager: @unchecked Sendable {
     }
 
     func loginWithInvite(_ candidate: String, origin: String, access: DirectAccess,
-                         peer: String, device: String, replacing: String?) -> String? {
+                         peer: String, device: String, replacing: String?, confirmation: String) -> String? {
         lock.withLock {
             expire()
-            guard access.transport == .gateway,
+            let current = replacing.flatMap { sessions[$0] }.flatMap { prior -> UUID? in
+                prior.peer == peer && prior.access == access ? prior.id : nil
+            }
+            guard confirmation == "login=" + (current?.uuidString ?? "none"), access.transport == .gateway,
                   consume(candidate, origin: origin, access: access, now: Date()),
                   let key = insert(access, peer, device, .invitation, nil) else { return nil }
             if let replacing, let prior = sessions[replacing], prior.peer == peer, prior.access == access {

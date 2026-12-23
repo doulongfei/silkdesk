@@ -329,8 +329,10 @@ test('Mac Ctrl Option prefixes stay local in either order, with Option reported 
     }
   }
 });
-test('Mac unbound chords and Option Tab pass through without PC app switching', t => {
-  const {down,up,take,actions}=macSetup(t);
+test('Mac pass-through remains available with Option Tab disabled', t => {
+  const {down,up,take,actions,keys}=macSetup(t);
+  // Explicit opt-out retains the original physical Option behavior.
+  keys.optionTab = false;
   for (const code of ['Tab','Space','KeyA','ArrowUp']) {
     down('AltLeft',4);
     if (code!=='Tab') down('ControlRight',6);
@@ -399,4 +401,41 @@ test('Mac client still swaps Command on a Windows host and ignores viewer-only s
   assert.equal(take()[1][2],2);
   down('ControlLeft',2); down('AltLeft',6); down('KeyF',6); up('KeyF',6); up('AltLeft',2); up('ControlLeft');
   assert.deepEqual(actions,[]);
+});
+
+test('Mac Option Tab holds Command across cycles, reverses, releases on either side and blur', t => {
+  const {down,up,take,keys}=macSetup(t);
+  keys.altTab = false; // Windows policy is independent
+  for (const side of ['Left','Right']) {
+    const option = 'Alt'+side, meta = 'Meta'+side;
+    down(option,4); down('Tab',4); up('Tab',4);
+    down('Tab',4); up('Tab',4);
+    down('ShiftLeft',5); down('Tab',5); up('Tab',5); up('ShiftLeft',4);
+    if (side === 'Right') window.dispatchEvent(new Event('blur'));
+    up(option);
+    assert.deepEqual(take(), [
+      ['down',meta,8],['down','Tab',8],['up','Tab',8],['down','Tab',8],['up','Tab',8],
+      ['down','ShiftLeft',9],['down','Tab',9],['up','Tab',9],['up','ShiftLeft',8],['up',meta,0],
+    ]);
+  }
+});
+test('Mac switching respects physical remaps, custom chords and saved opt-out', t => {
+  const {keys,down,up,take,actions}=macSetup(t);
+  const cycle = () => {down('AltLeft',4); down('Tab',4); up('Tab',4); up('AltLeft');};
+  keys.map.AltLeft='Control';
+  cycle();
+  assert.equal(take().find(e=>e[1]==='Tab')[2],2);
+  delete keys.map.AltLeft;
+  assert.equal(editBinding(keys,'spotlight',{enabled:true,chord:'Alt+Tab'}),null);
+  cycle();
+  assert.deepEqual(actions,[{spotlight:true}]);
+  assert.deepEqual(take(),[]);
+  keys.optionTab=false;
+  saveKeys(keys);
+  assert.equal(readKeys().optionTab,false);
+});
+test('Mac releases Option before Tab without losing the command down event or leaving keys held',t=>{
+  const {down,up,take}=macSetup(t);
+  down('AltLeft',4); down('Tab',4); up('AltLeft'); up('Tab');
+  assert.deepEqual(take(),[['down','MetaLeft',8],['down','Tab',8],['up','MetaLeft',0],['up','Tab',0]]);
 });

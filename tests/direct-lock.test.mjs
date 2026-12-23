@@ -81,3 +81,28 @@ test('zero lease or rejected policy immediately locks', async () => {
   await h.watch.start();
   assert.equal(h.locks, 2);
 });
+
+test('privacy shield does not wait for idle/expiry, even with no first lease',async()=>{
+  for (const first of [false,true]) {
+    const h=harness();
+    if (first) h.lease(86400); else h.fail(0);
+    await h.watch.start();
+    h.fail(503);
+    await h.advance(11);
+    assert.equal(h.guard,false);
+    await h.advance(1);
+    assert.equal(h.guard,true);
+    h.lease(80);
+    await h.advance(5);
+    assert.equal(h.guard,false);
+    assert.equal(h.locks,0);
+  }
+});
+test('recovery uses host budget, shortened by hard and idle deadlines', async()=>{
+  const {retryDeadline}=await import('../web/direct-lock.js');
+  for (const grace of [60,120,300,600]) {
+    assert.equal(retryDeadline({seconds:3600,recovery:grace},500),500+grace*1000);
+    assert.equal(retryDeadline({seconds:30,recovery:grace},500),30500);
+  }
+  assert.equal(retryDeadline({seconds:60},500),0);
+});

@@ -1054,6 +1054,21 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             expected.extend([[5,mod,mask],[5,key,mask],[6,key,mask],[6,mod,0]])
         if result != ["true","⌃ ⌥ F",expected]:
             raise RuntimeError(f"Mac profile or direct actions failed: {result!r}")
+        frames = cdp.evaluate("""(() => {
+          const stage = document.getElementById('stage');
+          const key = (type, code, altKey) => stage.dispatchEvent(new KeyboardEvent(type,
+              {code,altKey,bubbles:true,cancelable:true}));
+          key('keydown','AltLeft',true);
+          for (let i = 0; i < 2; i++) {
+            key('keydown','Tab',true);
+            key('keyup','Tab',true);
+          }
+          key('keyup','AltLeft',false);
+          document.getElementById('remoteApp').click();
+          return macFrames.splice(0);
+        })()""", sid)
+        if frames != [[5,'MetaLeft',8]] + [[5,'Tab',8],[6,'Tab',8]] * 2 + [[6,'MetaLeft',0]] + expected[:4]:
+            raise RuntimeError(f"Option+Tab cycling or toolbar shortcut failed: {frames!r}")
         cdp.evaluate("macChord('KeyF')", sid, user_gesture=True)
         wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer' && "
                    "['locked','requested','rejected','unavailable'].includes(document.getElementById('keyboardButton').dataset.lock)", sid),

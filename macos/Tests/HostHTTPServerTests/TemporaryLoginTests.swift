@@ -25,6 +25,7 @@ final class TemporaryLoginTests: XCTestCase {
         let key = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome")?.cookie)
         let selection = try XCTUnwrap(m.summaries().first?.id)
         let old = try XCTUnwrap(m.authenticated(key, access: access, peer: peer)?.authID)
+        m.media(old, stream: UUID(), connected: true)
         XCTAssertNil(m.pendingCode())
         XCTAssertNil(m.admitTemporary("00112233", access: access, peer: "other", device: "X"))
         for _ in 0..<5 {
@@ -124,6 +125,77 @@ final class TemporaryLoginTests: XCTestCase {
         m.reconcile(GatewayPlan(options: opts, addresses: [row], hostname: ""))
         XCTAssertNil(m.pendingCode())
         XCTAssertTrue(m.summaries().isEmpty)
+    }
+
+    func testMediaGapIsNotRenewedByHeartbeatAndTracksOverlappingPeers() throws {
+        for grace in IdlePolicy.graceChoices {
+            let clock = Clock()
+            let m = DirectSessionManager(clock: { clock.now })
+            m.configure(IdlePolicy(minutes: 0, warn: false, grace: grace))
+            issue(m, .single)
+            let login = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
+            let id = try XCTUnwrap(m.state(login.cookie, access: access, peer: peer)?.id)
+            let a = UUID(), b = UUID()
+            m.media(id, stream: a, connected: true)
+            m.media(id, stream: b, connected: true)
+            m.media(id, stream: a, connected: false)
+            XCTAssertTrue(try XCTUnwrap(m.lease(id)).streaming)
+            XCTAssertEqual(m.lease(id)?.recovery, grace)
+            m.media(id, stream: b, connected: false)
+            clock.step(grace - 1)
+            XCTAssertNotNil(m.state(login.cookie, access: access, peer: peer, heartbeat: true))
+            XCTAssertEqual(m.lease(id)?.recovery, 1)
+            XCTAssertTrue(try XCTUnwrap(m.summaries().first).reconnecting)
+            clock.step(1)
+            m.media(id, stream: a, connected: true)
+            XCTAssertNil(m.lease(id))
+        }
+    }
+
+    func testIdleLockCannotResetExistingGapOrExtendPendingNegotiation() throws {
+        let clock = Clock()
+        let m = DirectSessionManager(clock: { clock.now })
+        m.configure(IdlePolicy(minutes: 5, warn: true, grace: 600))
+        issue(m, .single)
+        let guest = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
+        clock.step(300)
+        XCTAssertTrue(try XCTUnwrap(m.state(guest.cookie, access: access, peer: peer, heartbeat: true)).locked)
+        clock.step(300)
+        XCTAssertNil(m.state(guest.cookie, access: access, peer: peer, heartbeat: true))
+    }
+
+    func testRecoveryAndFixedCodeIndependence() throws {
+        let clock = Clock()
+        let m = DirectSessionManager(clock: { clock.now })
+        let fixed = try XCTUnwrap(m.create(access: access, peer: peer))
+        let fixedID = try XCTUnwrap(m.state(fixed, access: access, peer: peer)?.id)
+        let guest = try XCTUnwrap(m.create(access: access, peer: peer, invitation: true))
+        let id = try XCTUnwrap(m.state(guest, access: access, peer: peer)?.id)
+        let stream = UUID()
+        m.media(id, stream: stream, connected: true)
+        m.media(id, stream: stream, connected: false)
+        clock.step(110)
+        m.media(id, stream: UUID(), connected: true)
+        XCTAssertNotNil(m.state(guest, access: access, peer: peer, heartbeat: true))
+        clock.step(30)
+        XCTAssertEqual(m.lease(id)?.recovery, 90)
+        XCTAssertEqual(m.lease(fixedID)?.recovery, 460)
+        XCTAssertEqual(m.lease(fixedID)?.grace, 0)
+    }
+
+    func testRotationCannotResurrectRevokedGrant() throws {
+        let m = DirectSessionManager()
+        issue(m, .rotating)
+        let id = try XCTUnwrap(m.pendingCode()?.id)
+        let login = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
+        XCTAssertEqual(m.rotation, .generating)
+        m.rotationFailed(login.revision)
+        XCTAssertEqual(m.rotation, .failed)
+        m.revokeGrant(id)
+        XCTAssertFalse(m.issue("66554433", mode: .rotating, seconds: 60, identity: identity, revision: login.revision))
+        m.rotationFailed(login.revision)
+        XCTAssertEqual(m.rotation, .idle)
+        XCTAssertNil(m.pendingCode())
     }
 
     func testConcurrentSingleRedemption() {

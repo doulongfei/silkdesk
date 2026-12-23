@@ -78,7 +78,10 @@ extension HostController {
             status["loginService"] = HubViewModel.serviceStatusName(SMAppService.mainApp.status)
             status["unlockService"] = HubViewModel.serviceStatusName(PrivilegedDaemonService.service.status)
         }
-        if req.direct { status["directLock"] = true }
+        if req.direct {
+            status["directLock"] = true
+            if let id = req.directAccess?.authID { status["directLoginID"] = id.uuidString }
+        }
         if !req.direct {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)
             if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }

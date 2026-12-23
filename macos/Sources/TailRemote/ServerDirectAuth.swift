@@ -31,6 +31,15 @@ extension HostHTTPServer {
         guard directGeneration == generation, gatewayPlan == plan, directConfig.enabled else { return false }
         return directSessions.issue(value, mode: mode, seconds: seconds, identity: plan.options.identity, revision: revision)
     }
+    private func rotateTemporary(seconds: Int, revision: UUID, generation: UInt64) async {
+        for attempt in 0..<3 {
+            guard directGeneration == generation, directSessions.issueRevision == revision else { break }
+            if await issueTemporary(mode: .rotating, seconds: seconds, revision: revision) { return }
+            if attempt < 2 { try? await Task.sleep(for: .milliseconds(350)) }
+        }
+        directSessions.rotationFailed(revision)
+    }
+
     private static let directCookieName = "tr_direct"
     private static let authWindowSeconds: TimeInterval = 60
     private static let authMaxFailures = 5
@@ -77,7 +86,7 @@ extension HostHTTPServer {
         let scope = LoginScope(access: access, peer: peerIP, device: Self.deviceName(headers["user-agent"] ?? ""),
                                cookie: extractDirectCookie(request, secure: secure, session: session))
         if let expected = headers["x-login-id"],
-           request.path.hasPrefix("/api/session-") || request.path == "/api/auth" {
+           request.path.hasPrefix("/api/session-") || request.path == "/api/auth" || request.path == "/api/offer" {
             let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
             guard active?.id.uuidString == expected else {
                 return .error("Session changed.", status: 401, code: "direct-ended", authRequired: true)
@@ -97,14 +106,39 @@ extension HostHTTPServer {
             return (try? .json(["locked": state.locked, "kind": state.kind.rawValue, "id": state.id.uuidString])) ??
                 .error("No state", status: 500)
         }
-        if request.method == "GET", request.path.hasPrefix("/invite/") {
+        if request.path.hasPrefix("/invite/") {
             let ticket = String(request.path.dropFirst("/invite/".count))
-            guard transport == .gateway,
-                  let key = directSessions.loginWithInvite(ticket, origin: origin, access: access, peer: peerIP,
-                                                          device: scope.device, replacing: scope.cookie) else {
+            guard transport == .gateway, directSessions.availableInvite(ticket, origin: origin, access: access) else {
                 return .error("Invitation expired or already used. Request a new link.", status: 403)
             }
-            return HostResponse(status: 302, headers: [
+            if request.method == "GET" {
+                let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
+                let zh = headers["accept-language"]?.lowercased().hasPrefix("zh") == true
+                let title = zh ? "连接这台 Mac" : "Connect to this Mac"
+                let warning = active == nil ?
+                    (zh ? "确认后将使用一次性邀请。仅接受可信的邀请。" : "Continue to redeem this one-time invitation. Only accept trusted invites.") :
+                    (zh ? "继续将结束当前浏览器的登录，并切换到邀请会话。" : "Continuing ends this browser’s current login and replaces it with the invited session.")
+                let html = """
+                <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+                <title>TailRemote</title><style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:17px system-ui;margin:18vh auto;padding:24px;max-width:26em}
+                h1{font-size:24px}p{line-height:1.6}button{background:#0864ca;border:0;border-radius:10px;color:white;font:inherit;padding:12px 22px;cursor:pointer}</style>
+                <main>TailRemote<h1>\(title)</h1><p>\(warning)</p>
+                <form method="post"><input type="hidden" name="login" value="\(active?.id.uuidString ?? "none")">
+                <button type="submit">\(zh ? "确认连接" : "Confirm connection")</button></form></main>
+                """
+                return HostResponse(status: 200, type: "text/html; charset=utf-8", body: Data(html.utf8),
+                    extraHeaders: ["referrer-policy": "origin", "x-robots-tag": "noindex, nofollow",
+                                   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"])
+            }
+            let generation = directGeneration
+            guard request.method == "POST", originMatches(headers["origin"], expected: origin),
+                  let body = try? await request.readBodyData(maxBytes: 128),
+                  directGeneration == generation, directConfig.enabled, access.allowed(by: gatewayPlan),
+                  let key = directSessions.loginWithInvite(ticket, origin: origin, access: access, peer: peerIP,
+                      device: scope.device, replacing: scope.cookie, confirmation: String(decoding: body, as: UTF8.self)) else {
+                return .error("Invitation expired or already used. Request a new link.", status: 403)
+            }
+            return HostResponse(status: 303, headers: [
                 "location": "/", "cache-control": "no-store", "referrer-policy": "no-referrer",
                 "set-cookie": sessionCookie(key, secure: true, session: true)
             ])
@@ -213,7 +247,9 @@ extension HostHTTPServer {
         if let id = access.authID {
             if request.path == "/api/session-lease", request.method == "GET",
                let lease = directSessions.lease(id) {
-                return (try? .json(["seconds": lease.seconds, "warn": lease.warn, "id": id.uuidString])) ?? .error("No lease", status: 500)
+                return (try? .json(["seconds": lease.seconds, "warn": lease.warn, "id": id.uuidString,
+                                    "kind": lease.kind.rawValue, "absolute": lease.absolute, "grace": lease.grace,
+                                    "recovery": lease.recovery, "streaming": lease.streaming])) ?? .error("No lease", status: 500)
             }
             if request.path == "/api/session-lock", request.method == "POST" {
                 guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }
@@ -350,7 +386,8 @@ extension HostHTTPServer {
                 value = login.cookie
                 if let seconds = login.rotate {
                     let revision = login.revision
-                    Task { _ = await self.issueTemporary(mode: .rotating, seconds: seconds, revision: revision) }
+                    let generation = directGeneration
+                    Task { await self.rotateTemporary(seconds: seconds, revision: revision, generation: generation) }
                 }
             }
         }

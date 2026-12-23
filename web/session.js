@@ -106,6 +106,10 @@ export function initSession({
   onDisplayChange,
   getInput,
   bindCapture,
+  onAppReceived,
+  getLoginID = () => undefined,
+  getRecoveryDeadline = () => 0,
+  shielded = () => false,
   getTransfer,
   getOverlay,
   overlay,
@@ -125,6 +129,20 @@ export function initSession({
   let autoReconnectAttempts = 0;
   let autoReconnectStartedAt = 0;
   let pendingReconnect = false;
+  let staleFrameTimer;
+  let waitingForLease = false;
+  const needsLease = () => shielded() || (getRecoveryDeadline() > 0 && Date.now() >= getRecoveryDeadline());
+  function markGap() {
+    getInput()?.releaseAll();
+    if (!getHost()?.directLock || staleFrameTimer != null) return;
+    staleFrameTimer = setTimeout(() => {
+      staleFrameTimer = null;
+      if (current?.pc?.connectionState !== 'connected') {
+        video.pause();
+        video.srcObject = null;
+      }
+    }, 12000);
+  }
   let suppressAutoReconnect = false;
   let startupRecoveryAttempts = 0;
   let hevcAutoFallback = false;
@@ -175,6 +193,9 @@ export function initSession({
     disconnectTimer = null;
     pendingReconnect = false;
     if (resetAttempts) {
+      waitingForLease = false;
+      clearTimeout(staleFrameTimer);
+      staleFrameTimer = null;
       autoReconnectAttempts = 0;
       autoReconnectStartedAt = 0;
     }
@@ -195,8 +216,11 @@ export function initSession({
     const delay = autoReconnectAttempts < AUTO_RECONNECT_DELAYS.length
       ? AUTO_RECONNECT_DELAYS[autoReconnectAttempts]
       : AUTO_RECONNECT_STEADY_DELAY_MS;
-    if (autoReconnectAttempts > 0 && (now - autoReconnectStartedAt) + delay > AUTO_RECONNECT_MAX_MS) {
+    const deadline = getRecoveryDeadline() || autoReconnectStartedAt + AUTO_RECONNECT_MAX_MS;
+    if (now + delay > deadline) {
       clearAutoReconnect(true);
+      waitingForLease = !!getRecoveryDeadline();
+      video.srcObject = null;
       ov()?.showConnection(t('conn.lost'), true, {
         context: 'Web Viewer reconnect',
         error: fallbackMessage || 'Auto-reconnect exhausted',
@@ -208,7 +232,10 @@ export function initSession({
     ov()?.showConnection(host?.name ? t('conn.connectingTo', { name: host.name }) : t('conn.connecting'), false);
     autoReconnectTimer = setTimeout(() => {
       autoReconnectTimer = null;
-      if (!ov()?.hostUpdating && !suppressAutoReconnect && getDisplay()) connect();
+      if (ov()?.hostUpdating || suppressAutoReconnect || !getDisplay()) return;
+      if (getRecoveryDeadline() && Date.now() >= getRecoveryDeadline()) {
+        scheduleAutoReconnect(fallbackMessage);
+      } else connect();
     }, delay);
     return true;
   }
@@ -285,6 +312,11 @@ export function initSession({
   }
 
   async function connect(switchDirection = false) {
+    if (needsLease()) {
+      waitingForLease = true;
+      return;
+    }
+    waitingForLease = false;
     suppressAutoReconnect = false;
     clearAutoReconnect(false);
     const generation = ++version;
@@ -364,7 +396,11 @@ export function initSession({
             setTouchCursorShape(nextCursor);
             return;
           }
-          await getTransfer().handleRemoteMessage(msg);
+          if (!shielded()) await getTransfer().handleRemoteMessage(msg);
+          return;
+        }
+        if (data === 'app-switch-received') {
+          onAppReceived?.(session);
           return;
         }
         if (data === 'direct-locked' && getHost()?.directLock) {
@@ -566,6 +602,7 @@ export function initSession({
           jb.start();
           presentationWatchdog.start();
         } else if (pc.connectionState === 'disconnected') {
+          markGap();
           jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
@@ -576,6 +613,7 @@ export function initSession({
             scheduleAutoReconnect(t('conn.lost'));
           }, 1500);
         } else if (pc.connectionState === 'failed') {
+          markGap();
           jb.stop();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
@@ -636,7 +674,9 @@ export function initSession({
         request.maxHeight = maxSize.maxHeight;
       }
       session.offerMaxSize = maxSize ? { maxWidth: maxSize.maxWidth, maxHeight: maxSize.maxHeight } : null;
-      const answer = await api('/api/offer', 'POST', request);
+      const answer = await api('/api/offer', 'POST', request, {
+        loginID: getLoginID(), signal: AbortSignal.timeout(30000),
+      });
       session.id = answer.sessionID;
       if (generation !== version) {
         retire(session);
@@ -727,6 +767,7 @@ export function initSession({
   const recoverConnection = (event) => {
     if (event?.type === 'visibilitychange') current?.resetPresentationWatchdog?.();
     if (document.visibilityState !== 'visible' || ov()?.hostUpdating || suppressAutoReconnect || !getDisplay()) return;
+    if (needsLease()) { waitingForLease = true; return; }
     const state = current?.pc?.connectionState;
     if (pendingReconnect || !current || state === 'disconnected' || state === 'failed' || state === 'closed') {
       clearAutoReconnect(true);
@@ -776,6 +817,11 @@ export function initSession({
   window.addEventListener('online', recoverConnection);
 
   return {
+    resumeVerified() {
+      if (!waitingForLease || needsLease()) return;
+      waitingForLease = false;
+      recoverConnection();
+    },
     get current() { return current; },
     getConnStates: () => ({ ice: lastIceState, conn: lastConnState }),
     getRtcStats: () => lastRtcStats,

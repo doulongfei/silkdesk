@@ -62,3 +62,23 @@ Windows 新来源默认使用 Windows 预设，左右按键分别发送到 Mac�
 4. 试用自定义快捷键、重复绑定提示和恢复默认。刷新相同地址，检查偏好保留。
 
 参考 [Chrome 键盘捕获](https://developer.chrome.com/docs/capabilities/web-apis/keyboard-lock)、[Fullscreen API](https://developer.mozilla.org/en-US/docs/Web/API/Element/requestFullscreen)、[Chrome 网页应用](https://support.google.com/chrome/answer/9658361?hl=zh-Hans)。
+
+### 捕获恢复与输入兼容性
+
+- 通过 Ctrl + Alt + F 或工具栏进入网页全屏。网页聚焦、可见、WebRTC 已连接且输入通道已打开后才申请捕获。临时释放在本次全屏期间有效。拒绝后不会因反复切换窗口而持续重试，点键盘面板中的“恢复键盘捕获”或“全屏捕获键盘”即可重试。
+- Chrome 支持独立锁定时，失焦或断线暂停捕获，窗口与通道都恢复后尝试重新捕获。仅支持全屏选项的浏览器，断线时需要退出全屏才能释放；恢复连接后再次点击捕获。同一会话内切换显示器不退出全屏。
+- 普通鼠标移动不提交等待中的快捷键修饰键。单独长按修饰键约 130 毫秒仍会发给 Mac。点击、拖动和滚动按实际组合处理。备用 Esc 不再先释放鼠标或中止剪贴板队列。
+- Windows 默认保留左右 Alt 对称映射。仅在明确识别 AltGraph 且左 Ctrl 与右 Alt 紧邻时消除等待中的合成 Ctrl。已发出的 Ctrl 和普通 Ctrl + Alt 保留。国际布局可选“AltGr 可打印字符直发”，仅对已识别的单个可打印字符使用文本通道，不处理死键序列和输入法组合。
+- 诊断按钮复用实际路由和应用切换逻辑，使用独立状态，不发送输入。若按键被 Windows 或浏览器截获，诊断按钮也收不到它。
+
+### Windows 实机回归检查
+
+| 场景 | 预期 |
+| --- | --- |
+| 受信任 HTTPS，点击远程画面，Ctrl + Alt + F | 查看是否捕获，短按 Esc 关闭 Mac 菜单，长按保留 Chrome 退出能力 |
+| 输入 Ctrl + Alt 后无按键移动鼠标，按 1 / 2 交替切屏 | 同一连接保持全屏，没有额外的 Command / Option 事件 |
+| HTTP 或手动释放捕获后拖动测试文件，按 Ctrl + Alt + E | 先收到 Esc，松开鼠标前未提交拖放 |
+| Ctrl + Tab，或浏览器允许的 Alt + Tab 后按 Q | 默认安全切换恢复 Option，避免误发 Command + Q |
+| 临时 Control，按 C 未松开时再按 D | 只给 C 添加 Control |
+| 全屏切走再返回，短时断网再连接 | 输入通道就绪前暂停，恢复或显示手动恢复入口，无残留按键 |
+| 录制 Ctrl + C 或 Ctrl + Shift + Z 后查看提示并恢复 | 显示对应的常用 Mac 快捷键占用提示 |

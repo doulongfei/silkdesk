@@ -509,6 +509,7 @@ def run_swap_ctrl_cmd_check(
                   const chord = { ctrlKey: true, altKey: true };
                   fire('keydown', 'ControlLeft', { ctrlKey: true });
                   fire('keydown', 'AltLeft', chord);
+                  stage.dispatchEvent(new MouseEvent('mousemove', {...chord,bubbles:true,clientX:400,clientY:300}));
                   fire('keydown', 'KeyE', chord);
                   fire('keydown', 'KeyE', { ...chord, repeat: true });
                   fire('keyup', 'AltLeft', { ctrlKey: true });
@@ -546,6 +547,9 @@ def run_swap_ctrl_cmd_check(
                   probe.click();
                   probe.dispatchEvent(new KeyboardEvent('keydown', {code:'MetaRight', bubbles:true}));
                   const label = probe.textContent;
+                  probe.dispatchEvent(new KeyboardEvent('keyup', {code:'MetaRight'}));
+                  for (const code of ['AltLeft','Tab']) probe.dispatchEvent(new KeyboardEvent('keydown', {code,altKey:true}));
+                  if (!probe.textContent.includes('CommandLeft + Tab') || frames.length) throw Error('Probe: ' + probe.textContent);
                   document.getElementById('panel').close();
                   stage.focus();
                   frames.length = 0;

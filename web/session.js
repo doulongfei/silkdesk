@@ -105,6 +105,7 @@ export function initSession({
   onFirstFrame,
   onDisplayChange,
   getInput,
+  bindCapture,
   getTransfer,
   getOverlay,
   overlay,
@@ -233,7 +234,8 @@ export function initSession({
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
       pauseResumeAttempts = 0;
-      getInput().releaseAll();
+      if (session.detachCapture) session.detachCapture();
+      else getInput().releaseAll();
       getTransfer?.()?.resetSession?.();
     }
     session.pc.close();
@@ -329,6 +331,7 @@ export function initSession({
         offerMaxSize: null,
       };
       current = session;
+      session.detachCapture = bindCapture?.(pc, channel);
       ov()?.startSlowConnectDiag(session);
       const onDisplayConfigChanged = onDisplayChange(session);
       const directionSwitched = (reason = t('conn.directionSwitched')) => {

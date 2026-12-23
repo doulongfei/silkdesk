@@ -77,7 +77,7 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost }) 
           return;
         }
         stop();
-        apply({chord:value, enabled:true, auto:false});
+        apply({chord:value, enabled:true, auto:b.auto && value === b.chord});
       };
       const reset = button('↺', () => apply(defaultBinding(id)));
       reset.title = t('keys.reset') + ' · ' + title;
@@ -95,8 +95,12 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost }) 
           }).join('') + ' ' + last;
         });
         const inactive = id.startsWith('screen') && ((getHost()?.displays?.length || 0) < Math.max(2, Number(id.slice(6))));
-        row.append(el('small', inactive ? t('keys.noDisplay') :
-          t('keys.shadows') + ' ' + [...new Set(right)].join(' / ')));
+        const common = right.some(combo => /^⌘ (?:[ACFHLNQRSTVWXZ]|Tab|Space)$|^⌘⇧ [TZ]$|^⌃ [CDZ]$/.test(combo));
+        const warning = el('small', inactive ? t('keys.noDisplay') :
+          t('keys.shadows') + ' ' + [...new Set(right)].join(' / ') +
+          (common ? ' · ' + t('keys.common') : ''));
+        if (common && !inactive) warning.className = 'keyMessage';
+        row.append(warning);
       }
       list.append(row);
     }

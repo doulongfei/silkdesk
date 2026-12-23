@@ -1,6 +1,7 @@
 import { el, segmentedField, selectField } from './panel-stream.js';
 import { mappedKey, sources } from './keyboard-mapping.js';
-import { matchAction, composing, protectedAlt } from './keyboard-shortcuts.js';
+import { composing } from './keyboard-shortcuts.js';
+import { keyboardProbe } from './keyboard-router.js';
 import { actionName, renderBindings } from './panel-shortcuts.js';
 import { canSwapCtrlCmd } from './input.js';
 import { t } from './i18n.js';
@@ -19,7 +20,7 @@ function button(label, run) {
 }
 
 export function renderKeyboardPanel({
-  content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost,
+  content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost, getDisplay,
 }) {
   const keys = input.desktopKeys;
   const swap = canSwapCtrlCmd('macos');
@@ -57,8 +58,10 @@ export function renderKeyboardPanel({
     heading.textContent = location.host + ' · ' + (secure ? t('keys.secure') : 'HTTP') +
       (standalone ? ' · App' : '') + (document.fullscreenElement ? ' · ' + t('toolbar.fullscreen') : native ? ' · F11' : '');
     note.textContent = t('keys.' + state);
-    toggle.textContent = t(capture.engaged() ? 'keys.release' : 'keys.acquire');
-    toggle.disabled = native || !secure || !document.fullscreenEnabled;
+    const channel = !capture.connected() ? 'keys.disconnected' : capture.inputOpen() ? 'keys.ready' : 'keys.waiting';
+    heading.textContent += ' · ' + t(channel);
+    toggle.textContent = t(capture.engaged() ? 'keys.release' : state === 'retry' ? 'keys.restoreCapture' : 'keys.acquire');
+    toggle.disabled = !capture.ready() || native || !secure || !document.fullscreenEnabled;
   }
   heading.addEventListener('capturechange', refreshCapture);
   refreshCapture();
@@ -137,7 +140,7 @@ export function renderKeyboardPanel({
     const mode = keys.altTab === false ? 'off' : keys.altTab === 'native' ? 'native' : 'safe';
     selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
       mode, value => { keys.altTab = value === 'off' ? false : value; save(); });
-    selectField(content, 'AltGr', [['auto',t('panel.auto')],['both',t('keys.both')],['protect',t('keys.protect')]],
+    selectField(content, 'AltGr', [['auto',t('panel.auto')],['both',t('keys.both')],['protect',t('keys.protect')],['text',t('keys.altText')]],
       keys.altGr || 'auto', value => { keys.altGr = value; save(); });
   }
 
@@ -175,21 +178,18 @@ export function renderKeyboardPanel({
   report.setAttribute('role', 'status');
   const probe = button(t('keys.probe'), () => probe.focus());
   probe.id = 'keyProbe';
-  const held = new Set();
+  const probeRouter = keyboardProbe(keys, getSwap, getHost, () => capture.status() === 'locked', getDisplay);
   probe.onkeydown = e => {
     e.stopPropagation();
     if (composing(e)) return;
     if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
     e.preventDefault();
-    if (sources.includes(e.code) || ['Escape','ShiftLeft','ShiftRight'].includes(e.code)) held.add(e.code);
-    const id = protectedAlt(e,held,keys) ? null : matchAction(e, keys, capture.status() === 'locked');
-    const special = held.has(e.code) || e.code === 'Tab';
-    probe.textContent = special ? e.code + ' → ' + target(e.code).replace('Meta','Command').replace('Alt','Option') : t('keys.probe');
-    const missing = id?.startsWith('screen') && (getHost()?.displays?.length || 0) < Math.max(2,Number(id.slice(6)));
-    report.textContent = (id && !missing ? actionName(id) : t('keys.noMatch')) + ' · ' + t('keys.localOnly');
+    const { action, wire } = probeRouter.process(e, true);
+    probe.textContent = wire ? e.code + ' → ' + wire.replace('Meta','Command').replace('Alt','Option') : t('keys.probe');
+    report.textContent = (action ? actionName(action) : t('keys.noMatch')) + ' · ' + t('keys.localOnly');
   };
-  probe.onkeyup = e => held.delete(e.code);
-  probe.onblur = () => { held.clear(); probe.textContent = t('keys.probe'); report.textContent = t('keys.localOnly'); };
+  probe.onkeyup = e => probeRouter.process(e, false);
+  probe.onblur = () => { probeRouter.reset(); probe.textContent = t('keys.probe'); report.textContent = t('keys.localOnly'); };
   const test = button(t('keys.testSend'), () => {
     report.textContent = input.testEscape() ? t('keys.sent') : t('keys.notSent');
   });

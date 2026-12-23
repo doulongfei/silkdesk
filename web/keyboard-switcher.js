@@ -30,6 +30,6 @@ export function appSwitcher(state, keys) {
     source = switchSource(event, state.held, keys);
     if (source) state.retarget(source, source.replace('Alt', 'Meta'));
   }
-  return { update, reset: () => { source = null; },
+  return { update, restore, reset: () => { source = null; },
     mapping: () => source ? { ...keys.map, [source]: 'Meta' } : keys.map };
 }

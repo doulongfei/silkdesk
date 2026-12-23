@@ -13,7 +13,7 @@ function sanitize(saved, legacy) {
   if (['Ctrl+Alt','Ctrl+Shift','off'].includes(saved.prefix)) out.prefix = saved.prefix;
   if (saved.capture === false) out.capture = false;
   if (saved.altTab === false || saved.altTab === 'native') out.altTab = saved.altTab;
-  if (['both','protect'].includes(saved.altGr)) out.altGr = saved.altGr;
+  if (['both','protect','text'].includes(saved.altGr)) out.altGr = saved.altGr;
   if (saved.custom === true) out.custom = true;
   for (const code of sources) {
     if (['Meta','Control','Alt'].includes(saved.map?.[code])) out.map[code] = saved.map[code];

@@ -201,7 +201,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const router = keyboardRouter({
     state: keyboard, keys: desktopKeys, apple: isAppleClient, desktop: useDesktopKeys,
     host: getHost, display: getDisplay, locked: isKeyboardLocked, runShortcut,
-    panelOpen: () => panelEl?.open, releaseAll, keyTap,
+    panelOpen: () => panelEl?.open, releaseAll, releaseModifiers, keyTap,
+    windows: /^Win/i.test(navigator.platform || navigator.userAgent || ''),
+    sendText: text => send({ type:'text', text }),
   });
   const mapWireCode = code => mappedKey(code, router.mapping(), swapEnabled());
   const hasPhysicalMeta = () => held.has('MetaLeft') || held.has('MetaRight');
@@ -263,7 +265,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     return flags;
   }
   function eventModifiers(event) {
-    return mappedFlags(rawEventModifiers(event), held, router.mapping(), swapEnabled());
+    return mappedFlags(router.flags(rawEventModifiers(event)), held, router.mapping(), swapEnabled());
   }
   function key(action, code, flags = 0, repeat = false) {
     flushPendingTapRef?.();
@@ -383,7 +385,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const p = pointAt(event.clientX, event.clientY, Boolean(state.buttons));
     if (!p) return;
     state.pos = p;
-    pointer('move', 0, modifiers(event));
+    // A hover must neither commit the local chord nor leak its modifier bits.
+    pointer('move', 0, state.buttons ? modifiers(event) :
+      keyboard.hoverFlags(eventModifiers(event)) | modifiers());
   });
   document.addEventListener('mouseleave', () => clearHudAvoidance());
   window.addEventListener('mouseup', (event) => {
@@ -501,6 +505,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const raw = rawKeyCode(event);
     const prefix = router.route(event, raw, down);
     if (prefix === 'handled') return;
+    if (!down && modifierBits[raw] && useDesktopKeys() && !held.has(raw)) return;
     if (!prefix) keyboard.flush();
     let code;
     if (down) {
@@ -597,7 +602,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (duplicate) return;
       if (prefix) {
         const physical = rawEventModifiers(event) & 15;
-        keyboard.defer(wireCode, mods, prefix === 'complete' && Boolean(physical & (physical - 1)));
+        keyboard.defer(wireCode, mods, prefix === 'complete' && Boolean(physical & (physical - 1)), prefix === 'altgr' ? 30 : 130);
         return;
       }
     } else {
@@ -680,9 +685,30 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   flushPendingTapRef = flushPendingTap;
 
-  function releaseAll(emitWire = true) {
-    keyboard.flush(true);
+  function releaseModifiers() {
+    keyboard.clearModifiers();
     router.reset();
+    clearLatched();
+    // Keep ordering with a paste in progress. Never release a drag here.
+    enqueue(() => {
+      for (const code of [...wireHeld]) if (modifierBits[code]) emitKey('up', code, 0);
+    });
+  }
+  function releaseKeyboard(emitWire = true) {
+    router.reset();
+    keyboard.flush(true);
+    const hadLatched = latched.size > 0;
+    if (emitWire) {
+      for (const code of [...wireHeld]) emitKey('up', code, 0);
+    }
+    keyboard.clear();
+    resolvedCodes.clear();
+    metaChordKeys.clear();
+    latched.clear();
+    pendingModReleases.clear();
+    if (hadLatched) onModifiersChange?.();
+  }
+  function releaseAll(emitWire = true) {
     cancelPending?.();
     rawTransmit.cancelPending?.();
     cancelSoftKeyboard();
@@ -696,16 +722,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     queuedMove = null;
     queuedTaps.length = 0;
     endPinch();
-    const hadLatched = latched.size > 0;
-    if (emitWire) {
-      for (const code of [...wireHeld]) emitKey('up', code, 0);
-    }
-    keyboard.clear();
-    resolvedCodes.clear();
-    metaChordKeys.clear();
-    latched.clear();
-    pendingModReleases.clear();
-    if (hadLatched) onModifiersChange?.();
+    releaseKeyboard(emitWire);
     if (emitWire) {
       const buttonsToRelease = wireButtons | state.buttons;
       for (let button = 0; button < buttonBits.length; button++)
@@ -733,10 +750,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (document.hidden) releaseAll();
   });
   return {
-    releaseAll,
+    releaseAll, releaseKeyboard, releaseModifiers,
     desktopKeys,
     saveDesktopKeys() {
-      releaseAll();
+      releaseKeyboard();
       return saveKeys(desktopKeys);
     },
     sendSas,
@@ -751,7 +768,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     },
     keyTap,
     armControl() {
-      releaseAll();
+      releaseKeyboard();
       keyboard.armControl();
     },
     testEscape() {

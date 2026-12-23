@@ -169,3 +169,88 @@ test('Windows and Linux targets and touch clients keep existing behavior', t => 
   assert.equal(take()[2][2],6);
   assert.deepEqual(actions,[]);
 });
+
+test('hover never commits a local chord, including repeated screen switches', t => {
+  const {down, up, actions, sent, dispatch} = setup(t);
+  for (let i=0;i<100;i++) {
+    const side = i%2 ? 'Left' : 'Right';
+    down('Control'+side,2); down('Alt'+side,6);
+    dispatch(window,'mousemove','',6,{clientX:20,clientY:30,buttons:0});
+    const key = i%3 ? 'Digit2' : 'KeyF';
+    down(key,6); down(key,6,{repeat:true}); up(key,6);
+    up('Alt'+side,2); up('Control'+side);
+    assert.deepEqual(actions.shift(), i%3 ? {display:displays[1]} : {fullscreen:true});
+  }
+  assert.equal(actions.length,0);
+  assert.equal(sent.length,100);
+  assert.ok(sent.every(e => e.type === 'pointer' && e.modifiers === 0));
+});
+test('fallback escape preserves drag and sends no synthetic mouseup', t => {
+  const {down,up,stage,sent,dispatch} = setup(t);
+  const point = {clientX:42,clientY:22,button:0,buttons:1};
+  dispatch(stage,'mousedown','',0,point);
+  down('ControlLeft',2); down('AltLeft',6); down('KeyE',6); up('KeyE',6);
+  dispatch(window,'mousemove','',6,point);
+  up('AltLeft',2); up('ControlLeft');
+  dispatch(window,'mouseup','',0,{...point,buttons:0});
+  assert.deepEqual(sent.map(e=>[e.action,e.code||e.type,e.modifiers]),[
+    ['down','pointer',0],['down','Escape',0],['up','Escape',0],['move','pointer',0],['up','pointer',0]]);
+});
+test('temporary Control ends before overlapping D without releasing physical Control', t => {
+  const {input,down,up,take} = setup(t);
+  for (const physical of [false,true]) {
+    input.armControl();
+    if (physical) down('MetaLeft',8);
+    down('KeyC'); down('KeyD'); up('KeyD'); up('KeyC');
+    if (physical) up('MetaLeft');
+    const frames = take();
+    assert.equal(frames.find(e=>e[1]==='KeyD')[2],physical?2:0);
+    assert.equal(frames.filter(e=>e[1]==='ControlLeft').length,2);
+    assert.equal(frames.at(-1)[2],0);
+  }
+});
+test('explicit AltGraph cancels adjacent synthetic Ctrl and never fires fullscreen', t => {
+  const {down,up,take,actions} = setup(t);
+  down('ControlLeft',2);
+  down('AltRight',6,{key:'AltGraph'});
+  down('KeyF',6); up('KeyF',6); up('AltRight',2); up('ControlLeft');
+  assert.deepEqual(actions,[]);
+  assert.deepEqual(take(),[['down','AltRight',4],['down','KeyF',4],['up','KeyF',4],['up','AltRight',0]]);
+});
+test('AltGr character mode supports repeat and leaves a real held Ctrl intact', t => {
+  const {down,up,sent,keys,take} = setup(t);
+  keys.altGr='text';
+  down('ControlLeft',2);
+  down('AltRight',6,{key:'AltGraph'});
+  down('KeyQ',6,{key:'@'}); down('KeyQ',6,{key:'@',repeat:true});
+  up('AltRight',2); up('ControlLeft'); up('KeyQ');
+  assert.deepEqual(sent.splice(0),Array(2).fill({type:'text',text:'@'}));
+  down('ControlLeft',2); down('KeyS',2); up('KeyS',2);
+  down('AltRight',6,{key:'AltGraph'}); down('KeyQ',6,{key:'@'});
+  up('KeyQ',6); up('AltRight',2); up('ControlLeft');
+  assert.equal(take().find(e=>e[1]==='KeyQ')[2],12);
+});
+test('protected right Alt restores Option after app switching', t => {
+  const {down,up,take,keys} = setup(t);
+  keys.altGr = 'protect';
+  down('AltLeft',4); down('Tab',4); up('Tab',4); down('AltRight',4);
+  down('KeyQ',4); up('KeyQ',4); up('AltRight',4); up('AltLeft');
+  const frames = take();
+  assert.equal(frames.find(e=>e[1]==='KeyQ')[2],4);
+  assert.equal(frames.at(-1)[2],0);
+});
+test('diagnostics share dynamic routing and never exit fullscreen or send keys', async t => {
+  const {keys,sent} = setup(t);
+  const {keyboardProbe} = await import('../web/keyboard-router.js');
+  const probe = keyboardProbe(keys,()=>true,()=>({displays}),()=>false);
+  const fire = (code,mods={}) => probe.process({code,preventDefault(){},...mods},true);
+  assert.equal(fire('AltLeft',{altKey:true}).wire,'AltLeft');
+  assert.equal(fire('Tab',{altKey:true}).wire,'MetaLeft + Tab');
+  probe.reset();
+  document.fullscreenElement = {};
+  document.exitFullscreen = assert.fail;
+  fire('F11');
+  assert.equal(fire('KeyF',{ctrlKey:true,altKey:true}).action,'fullscreen');
+  assert.deepEqual(sent,[]);
+  probe.reset();
+});

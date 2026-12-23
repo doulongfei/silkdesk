@@ -17,10 +17,10 @@ export function keyboardState(key) {
     waiting.clear();
     if (!discard) for (const [code, flags] of pending) key('down', code, flags);
   }
-  function defer(code, mods, complete) {
+  function defer(code, mods, complete, delay = 130) {
     clearTimeout(timer);
     waiting.set(code, mods);
-    if (!complete) timer = setTimeout(flush, 130);
+    if (!complete) timer = setTimeout(flush, delay);
   }
   const owned = code => [...physicalToWire.values()].includes(code);
   function retarget(source, target) {
@@ -32,7 +32,21 @@ export function keyboardState(key) {
     if (!owned(target)) key('down', target);
     physicalToWire.set(source, target);
   }
+  function discardPending(source) {
+    const wire = physicalToWire.get(source);
+    if (!wire || !waiting.has(wire)) return false;
+    held.delete(source);
+    physicalToWire.delete(source);
+    if (!owned(wire)) waiting.delete(wire);
+    return true;
+  }
+  function hoverFlags(mask) {
+    for (const wire of waiting.keys()) mask &= ~modifierBits[wire];
+    for (const wire of wireHeld) mask |= modifierBits[wire] || 0;
+    return mask;
+  }
   function beginControl(code) {
+    if (controlOwner && controlOwner !== code && !modifierBits[code]) endControl(controlOwner);
     if (oneShot && !modifierBits[code]) {
       oneShot = false;
       controlOwner = code;
@@ -47,15 +61,20 @@ export function keyboardState(key) {
     physicalToWire.delete('once');
     if (!owned('ControlLeft')) key('up', 'ControlLeft');
   }
-  function clear() {
+  function clearModifiers() {
     flush(true);
+    for (const code of held) if (modifierBits[code]) held.delete(code);
+    physicalToWire.clear();
     controlOwner = null;
     oneShot = false;
+  }
+  function clear() {
+    clearModifiers();
     held.clear();
-    physicalToWire.clear();
     wireHeld.clear();
   }
   return { held, wireHeld, physicalToWire, clear, flush, defer, retarget, owned,
+    clearModifiers, discardPending, hoverFlags,
     armControl: () => { oneShot = true; }, beginControl, endControl,
     controlActive: () => controlOwner !== null };
 }

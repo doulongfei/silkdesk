@@ -1,20 +1,24 @@
 import { modifierBits } from './input-soft-keyboard.js';
 import { browserFullscreenKey } from './desktop-keys.js';
-import { shortcut, prefixState, composing, protectedAlt } from './keyboard-shortcuts.js';
+import { matchAction, shortcut, prefixState, composing, protectedAlt } from './keyboard-shortcuts.js';
+import { mappedKey } from './keyboard-mapping.js';
+import { keyboardState } from './keyboard-state.js';
+import { keyboardNormalizer } from './keyboard-normalizer.js';
 import { appSwitcher } from './keyboard-switcher.js';
 
 export function keyboardRouter({ state, keys, apple, desktop, host, display, locked,
-  runShortcut, panelOpen, releaseAll, keyTap }) {
+  runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, windows, preview = false }) {
   const local = new Set();
   const switcher = appSwitcher(state, keys);
-  let altGraph = false;
+  const normalizer = keyboardNormalizer(state, keys, windows);
+  let consumed = 0;
 
   function route(event, code, down) {
     const active = desktop();
     const consume = () => { event.preventDefault(); return 'handled'; };
     if (browserFullscreenKey(event, apple, active)) {
       if (document.fullscreenElement) {
-        if (down && !event.repeat) document.exitFullscreen?.()?.catch?.(() => {});
+        if (!preview && down && !event.repeat) document.exitFullscreen?.()?.catch?.(() => {});
         return consume();
       }
       return 'handled';
@@ -27,15 +31,29 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
       if (down && state.held.size) releaseAll();
       if (down || !state.held.has(code)) return 'handled';
     }
-    if (down && event.repeat && !state.held.has(code) && (active || code === 'Escape')) return consume();
-    if (!active) return null;
-    if (code === 'AltRight') altGraph = down && protectedAlt(event, state.held, keys);
-    const protectedKey = altGraph || protectedAlt(event, state.held, keys);
+    if (!active) {
+      if (code === 'Escape' && down && event.repeat && !state.held.has(code)) return consume();
+      return null;
+    }
+    const bit = modifierBits[code];
+    if (bit) consumed &= ~bit;
+    const normalized = normalizer.normalize(event, code, down);
+    const protectedKey = normalizer.graph() || protectedAlt(event, state.held, keys);
+    if (protectedKey) switcher.restore();
+    if (normalized) {
+      if (normalized === 'text') sendText(event.key);
+      return consume();
+    }
+    if (down && event.repeat && !state.held.has(code)) return consume();
     if (down && runShortcut && !event.repeat && !protectedKey && !state.held.has(code)) {
       const action = shortcut(event, keys, host().displays || [], display?.()?.id, locked());
       if (action) {
         local.add(code);
-        releaseAll();
+        if (action.remoteKey || action.previousApp) {
+          releaseModifiers();
+          consumed = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
+            (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
+        } else releaseAll();
         if (action.remoteKey) keyTap(action.remoteKey);
         else runShortcut(action);
         return consume();
@@ -45,10 +63,50 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
     if (!down || event.repeat || apple || protectedKey || !modifierBits[code]) return null;
     const prefix = prefixState(event, keys, locked());
     if (prefix) return prefix;
+    if (windows && code === 'ControlLeft') return 'altgr';
     return code.startsWith('Alt') && keys.altTab !== false ? 'partial' : null;
   }
   return {
     route, mapping: () => desktop() ? switcher.mapping() : null,
-    reset() { altGraph = false; switcher.reset(); },
+    flags: mask => normalizer.flags(mask) & ~consumed,
+    reset() { consumed = 0; normalizer.reset(); switcher.reset(); },
   };
+}
+
+// Private scratch state for the focused probe. Use the same routing and
+// dynamic Alt+Tab decisions, without invoking viewer actions or any transport.
+export function keyboardProbe(keys, swap, host, locked, display = () => host().displays?.[0]) {
+  const state = keyboardState(() => {});
+  const platform = navigator.platform || navigator.userAgent || '';
+  let action;
+  const reset = () => { state.clear(); router.reset(); };
+  const record = () => { action = true; };
+  const router = keyboardRouter({
+    state, keys, desktop: () => true, apple: /Mac|iPhone|iPad|iPod/i.test(platform),
+    windows: /^Win/i.test(platform), host, display, locked, panelOpen: () => false,
+    preview: true, releaseAll: reset, releaseModifiers: reset, runShortcut: record,
+    keyTap: record, sendText: () => {},
+  });
+  function process(event, down) {
+    const code = event.code;
+    action = false;
+    const prefix = router.route(event, code, down);
+    if (prefix === 'handled') return { action: action && matchAction(event, keys, locked()) };
+    if (!prefix) state.flush();
+    const target = mappedKey(code, router.mapping(), swap());
+    if (!down) {
+      state.held.delete(code);
+      state.physicalToWire.delete(code);
+      return {};
+    }
+    if (modifierBits[code]) {
+      state.held.add(code);
+      state.physicalToWire.set(code, target);
+      if (prefix) state.defer(target, 0, prefix === 'complete');
+      return {wire:target};
+    }
+    if (code === 'Tab' || code === 'Escape') return {wire:[...new Set(state.physicalToWire.values()),code].join(' + ')};
+    return {};
+  }
+  return { process, reset };
 }

@@ -50,7 +50,7 @@ test('viewer controls and optional app switcher preserve AltGr and composition',
     assert.ok(!macSwitcher({...tab,...fields}, left, {}));
 });
 
-function session(t, {secure = true, keyboard, standard = false, settings = {}} = {}) {
+function session(t, {secure = true, keyboard, standard = false, settings = {}, requireSession = false} = {}) {
   let released = 0;
   const viewer = {requestFullscreen: async options => {
     if (standard && options) assert.equal(options.keyboardLock, 'browser');
@@ -58,7 +58,7 @@ function session(t, {secure = true, keyboard, standard = false, settings = {}} =
   }};
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {configurable:true,value:{keyboard}});
-  globalThis.document = {fullscreenElement:null, exitFullscreen:async () => { document.fullscreenElement = null; }};
+  globalThis.document = Object.assign(new EventTarget(), {fullscreenElement:null, exitFullscreen:async () => { document.fullscreenElement = null; }});
   globalThis.window = Object.assign(new EventTarget(), {isSecureContext:secure});
   t.after(() => {
     delete globalThis.window;
@@ -66,7 +66,7 @@ function session(t, {secure = true, keyboard, standard = false, settings = {}} =
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete globalThis.navigator;
   });
-  const capture = installCapture({viewer,settings:() => settings,releaseKeys:() => released++,
+  const capture = installCapture({viewer,requireSession,settings:() => settings,releaseKeys:() => released++,
     onState:() => {},onError:assert.fail});
   return { ...capture, released:() => released };
 }
@@ -158,4 +158,85 @@ test('option-only fullscreen gets a new gesture after a manual request', async t
   await c.sync(); await c.toggle(true); await c.sync();
   assert.equal(c.status(),'requested');
   assert.equal(settings.capture,false);
+});
+
+function transport(c, connected = true, open = true) {
+  const pc = Object.assign(new EventTarget(), {connectionState:connected ? 'connected':'connecting'});
+  const channel = Object.assign(new EventTarget(), {readyState:open ? 'open':'connecting'});
+  const detach = c.bind(pc,channel);
+  return { detach,
+    connection(state) { pc.connectionState = state; pc.dispatchEvent(new Event('connectionstatechange')); },
+    input(state) { channel.readyState = state; channel.dispatchEvent(new Event(state === 'closed' ? 'close':state)); },
+  };
+}
+
+test('capture waits for both channels, retires old listeners and respects a manual pause', async t => {
+  let calls=0, unlocks=0;
+  const c=session(t,{requireSession:true,keyboard:{lock:async()=>calls++,unlock:()=>unlocks++}});
+  await c.enter(); await c.sync();
+  assert.equal(c.status(),'suspended');
+  const first=transport(c,false,false);
+  first.input('open');
+  assert.equal(calls,0);
+  first.connection('connected');
+  first.connection('connected'); await c.sync(); await Promise.resolve();
+  assert.equal(c.status(),'locked');
+  assert.equal(calls,1);
+  first.connection('disconnected');
+  assert.equal(c.status(),'suspended');
+  assert.equal(unlocks,1);
+  first.connection('connected'); await Promise.resolve();
+  assert.equal(c.status(),'locked');
+  first.input('closed');
+  assert.equal(c.status(),'suspended');
+  const second=transport(c); await Promise.resolve();
+  first.connection('failed'); first.detach();
+  assert.equal(c.status(),'locked');
+  assert.equal(calls,3);
+  await c.toggle(false);
+  second.detach(); transport(c); await Promise.resolve();
+  assert.equal(c.status(),'paused');
+  assert.equal(calls,3);
+  assert.ok(document.fullscreenElement);
+});
+test('hidden and blur coalesce, denied restore only retries after a user gesture', async t => {
+  let requests=0;
+  const c=session(t,{keyboard:{lock:async()=>{
+    if (++requests===2) throw new DOMException('activation','NotAllowedError');
+  }}});
+  await c.enter(); await c.sync();
+  window.dispatchEvent(new Event('blur'));
+  document.hidden=true; document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('focus'));
+  assert.equal(c.status(),'suspended');
+  assert.equal(requests,1);
+  document.hidden=false; document.dispatchEvent(new Event('visibilitychange'));
+  await Promise.resolve();
+  assert.equal(c.status(),'retry');
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
+  assert.equal(requests,2);
+  await c.toggle(true);
+  assert.equal(c.status(),'locked');
+});
+test('a pending request cannot revive a disconnected capture', async t => {
+  let resolve;
+  const c=session(t,{requireSession:true,keyboard:{lock:()=>new Promise(done=>resolve=done)}});
+  const peer=transport(c);
+  await c.enter(); const pending=c.sync();
+  peer.input('closing'); resolve(); await pending;
+  assert.equal(c.status(),'suspended');
+  assert.equal(c.engaged(),false);
+});
+test('option-only capture holds fullscreen across focus and exits on transport loss', async t => {
+  const c=session(t,{requireSession:true,standard:true});
+  const peer=transport(c);
+  await c.enter(); await c.sync();
+  window.dispatchEvent(new Event('blur'));
+  assert.ok(document.fullscreenElement);
+  window.dispatchEvent(new Event('focus'));
+  assert.equal(c.status(),'requested');
+  peer.detach(); await Promise.resolve();
+  assert.equal(document.fullscreenElement,null);
+  assert.equal(c.status(),'reenter');
 });

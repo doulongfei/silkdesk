@@ -626,6 +626,7 @@ def main() -> int:
                   let unlockCalls = 0;
                   let fsEl = null;
                   const origFsDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'fullscreenElement');
+                  const ready = Object.getOwnPropertyDescriptor(RTCDataChannel.prototype, 'readyState');
                   const origKbDesc = Object.getOwnPropertyDescriptor(Navigator.prototype, 'keyboard');
                   try {
                     Object.defineProperty(document, 'fullscreenElement', {
@@ -646,6 +647,12 @@ def main() -> int:
                     });
                     fsEl = document.getElementById('viewer');
                     document.dispatchEvent(new Event('fullscreenchange'));
+                    // The mocked SDP exchange has no actual remote input peer.
+                    const waiting = document.getElementById('keyboardButton').dataset.lock;
+                    if (waiting !== 'suspended' || lockCalls.length) throw Error('Lock before input ready: ' + waiting);
+                    Object.defineProperty(RTCDataChannel.prototype, 'readyState', {configurable:true, get:()=> 'open'});
+                    document.dispatchEvent(new Event('fullscreenchange'));
+                    Object.defineProperty(RTCDataChannel.prototype, 'readyState', ready);
                     const stage = document.getElementById('stage');
                     stage.focus();
                     const altDown = new KeyboardEvent('keydown', { code: 'AltLeft', key: 'Alt', altKey: true, cancelable: true, bubbles: true });
@@ -671,6 +678,7 @@ def main() -> int:
                       tabPrevented: tabDown.defaultPrevented,
                     };
                   } finally {
+                    Object.defineProperty(RTCDataChannel.prototype, 'readyState', ready);
                     if (origFsDesc) Object.defineProperty(document, 'fullscreenElement', origFsDesc);
                     else delete document.fullscreenElement;
                     if (origKbDesc) Object.defineProperty(navigator, 'keyboard', origKbDesc);

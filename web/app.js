@@ -95,7 +95,7 @@ function startViewer() {
     try {
       localStorage.setItem('tailremote.swapCtrlCmd', swapCtrlCmd ? '1' : '0');
     } catch {}
-    input?.releaseAll?.();
+    input?.releaseKeyboard?.();
   };
   const getCurrent = () => session?.current;
   const beginSelection = () => ++selectionGeneration;
@@ -220,20 +220,24 @@ function startViewer() {
     if (prev?.classList.contains('divider')) prev.hidden = hideFull;
   };
   const capture = installCapture({
-    viewer: $('viewer'),
+    viewer: $('viewer'), requireSession: true,
     settings: () => !touchViewer && host?.platform === 'macos' ? input?.desktopKeys : null,
     releaseKeys: () => input?.releaseAll?.(),
     onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),
     onState: showKeyboardState,
+    onTransport: refreshCapturePanel,
   });
+  function refreshCapturePanel() {
+    if (panel?.open) $('panelContent').querySelector('strong')?.dispatchEvent(new Event('capturechange'));
+  }
   function showKeyboardState(state) {
     const button = $('remoteEsc');
     button.dataset.lock = state;
     $('keyboardButton').dataset.lock = state;
     $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + state);
-    if (panel?.open) $('panelContent').querySelector('strong')?.dispatchEvent(new Event('capturechange'));
+    refreshCapturePanel();
     if (state === 'reenter') transfer?.showToast(t('keys.reenter'), 6000);
-    if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http'].includes(state)) return;
+    if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http', 'retry', 'suspended'].includes(state)) return;
     if (!transfer?.hasActionToast?.()) transfer?.showToast(t('keys.' + state), 6000);
   }
   document.addEventListener('fullscreenchange', () => {
@@ -245,7 +249,7 @@ function startViewer() {
   });
   $('remoteEsc').onclick = () => {
     panels?.closePanel();
-    input.releaseAll();
+    input.releaseModifiers();
     input.keyTap('Escape');
     stage.focus({ preventScroll: true });
   };
@@ -516,6 +520,7 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
+    bindCapture: capture.bind,
     getInput: () => input,
     getTransfer: () => transfer,
     getOverlay: () => overlay,

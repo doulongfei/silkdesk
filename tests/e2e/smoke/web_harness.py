@@ -794,10 +794,17 @@ def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
             let reconnectCalls = 0;
             let srcClearedObserved = false;
             let blockRvfc = false;
+            let presented = 0;
+            let atRebind = 0;
+            let checks = 0;
+            const interval = 300;
 
             const origRvfc = video.requestVideoFrameCallback.bind(video);
             video.requestVideoFrameCallback = (cb) => origRvfc((...args) => {
-              if (!blockRvfc) cb(...args);
+              if (!blockRvfc) {
+                presented++;
+                cb(...args);
+              }
             });
 
             const origSrcDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
@@ -814,16 +821,23 @@ def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
               video,
               isSessionActive: () => active,
               readDiag: async () => {
+                checks++;
                 decoded += 15;
                 return { framesDecoded: decoded };
               },
               onResumeVideo: () => {
                 resumeCalls++;
+                // Resume the producer on the rebind itself. Polling for this
+                // moment spent much of the old 80 ms window before the first
+                // 30 fps capture and compositor callback could be delivered.
+                atRebind = presented;
+                drawing = true;
                 video.play().catch(() => {});
+                draw();
               },
               onRequestKeyframe: () => { keyframeCalls++; },
               onReconnect: () => { reconnectCalls++; },
-              checkIntervalMs: 80,
+              checkIntervalMs: interval,
             });
             onPause = () => watchdog.onPause();
             onPlaying = () => watchdog.onPlaying();
@@ -832,15 +846,16 @@ def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
 
             watchdog.start();
             // 1) Healthy playback with live canvas frames must not trigger recovery
-            await new Promise((r) => setTimeout(r, 200));
-            const healthyNoTrigger = keyframeCalls === 0 && resumeCalls === 0 && reconnectCalls === 0;
+            const healthy = await waitFor(() => presented >= 2 && checks >= 2);
+            const healthyNoTrigger = healthy && keyframeCalls === 0 && resumeCalls === 0 && reconnectCalls === 0;
 
             // 2) Stalled presentation triggers Stage 1 rebind; resuming frames recovers rVFC without Stage 2
             drawing = false;
             const stage1Ok = await waitFor(() => keyframeCalls >= 1 && resumeCalls >= 1 && video.srcObject === stream);
-            drawing = true;
-            await new Promise((r) => setTimeout(r, 200));
-            const recoveredNoEscalation = reconnectCalls === 0 && video.srcObject === stream && !video.paused;
+            const firstCheck = checks;
+            const recovered = await waitFor(() => presented >= atRebind + 2 && checks >= firstCheck + 2);
+            const recoveredNoEscalation = recovered && reconnectCalls === 0 && keyframeCalls === 1 &&
+              resumeCalls === 1 && video.srcObject === stream && !video.paused;
 
             // 3) Blocked rVFC escalates from Stage 1 to a single Stage 2 reconnect
             keyframeCalls = 0;
@@ -849,8 +864,8 @@ def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
             blockRvfc = true;
             const stage1Persistent = await waitFor(() => keyframeCalls >= 1 && resumeCalls >= 1 && video.srcObject === stream);
             const stage2Ok = await waitFor(() => reconnectCalls === 1);
-            await new Promise((r) => setTimeout(r, 180));
-            const boundedReconnect = reconnectCalls === 1;
+            await new Promise((r) => setTimeout(r, interval * 2));
+            const boundedReconnect = reconnectCalls === 1 && keyframeCalls === 1 && resumeCalls === 1;
 
             return {
               healthyNoTrigger,

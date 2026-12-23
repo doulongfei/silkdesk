@@ -31,7 +31,30 @@ final class HostController {
     var directConfig: DirectNetworkConfig = SettingsStore.loadDirectNetwork()
     private var directListening = false
     private var allowedPlan: GatewayPlan?
-    private var sessionManager: DirectSessionManager?
+    private(set) var sessionManager: DirectSessionManager?
+    private var idleTask: Task<Void, Never>?
+    weak var lanMenu: LANHTTPSMenu?
+
+    func monitorDirect(_ manager: DirectSessionManager) {
+        sessionManager = manager
+        manager.configure(.saved)
+        media.sessionManager = manager
+        idleTask?.cancel()
+        idleTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+                guard let self else { return }
+                if self.directConfig.enabled {
+                    self.media.enforceDirectAccess(plan: self.allowedPlan, validIDs: manager.validIDs())
+                }
+            }
+        }
+    }
+
+    func lockDirect() {
+        sessionManager?.reset()
+        media.endDirectViewers()
+    }
 
     func enforceDirectAccess(_ plan: GatewayPlan?, manager: DirectSessionManager) {
         allowedPlan = plan
@@ -121,6 +144,7 @@ final class HostController {
         enabled: Bool? = nil,
         port: UInt16? = nil,
         rotateToken: Bool = false,
+        credential: String? = nil,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         if directUpdating {
@@ -129,12 +153,12 @@ final class HostController {
                     completion(.failure(PlatformError("Host unavailable.", status: 500)))
                     return
                 }
-                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+                self.runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, credential: credential, completion: completion)
             }
             return
         }
         directUpdating = true
-        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
+        runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, credential: credential, completion: completion)
     }
 
     func performGatewayChange(_ operation: @escaping @MainActor () async -> Void) {
@@ -162,11 +186,19 @@ final class HostController {
         enabled: Bool?,
         port: UInt16?,
         rotateToken: Bool,
+        credential: String?,
         completion: @escaping @MainActor (Result<DirectNetworkConfig, Error>) -> Void
     ) {
         let next: DirectNetworkConfig
         do {
-            next = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
+            var prepared = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
+            if let credential {
+                guard GatewayOptions.saved?.only == true, credential.hasPrefix("tr-argon2id-v1:") else {
+                    throw LANHTTPS.Failure("Enable HTTPS only · 请先启用仅 HTTPS 模式")
+                }
+                prepared.token = credential
+            }
+            next = prepared
         } catch {
             directError = error.localizedDescription
             finishDirectUpdate()
@@ -216,7 +248,8 @@ final class HostController {
     }
 
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
-        let ifaces = GatewayViewModel.interfaces(includeInvitations: includeToken)
+        let ifaces = directConfig.protectedCode && !GatewayViewModel.usingGateway ? [] :
+            GatewayViewModel.interfaces(includeInvitations: includeToken)
         let addresses = ifaces.map { iface -> [String: Any] in
             var row: [String: Any] = [
                 "interface": iface.name,
@@ -240,7 +273,7 @@ final class HostController {
         ]
         if let failure = directError ?? GatewayViewModel.error { payload["error"] = failure }
         if includeToken && !directConfig.token.isEmpty {
-            payload["token"] = directConfig.token
+            if !directConfig.protectedCode { payload["token"] = directConfig.token }
             payload["urls"] = ifaces.map { $0.share(port: directConfig.port, token: directConfig.token) }
         }
         return payload
@@ -254,6 +287,9 @@ final class HostController {
 
     func handle(_ req: HostRequest) async -> HostResponse {
         do {
+            if let id = req.directAccess?.authID, sessionManager?.lease(id) == nil {
+                return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
+            }
             if let syncPayload = try handleSyncRoute(req) {
                 return try .json(syncPayload)
             }
@@ -286,6 +322,9 @@ final class HostController {
                 response = payload
             case ("POST", "/api/direct"):
                 let parsed = try parseDirectPost(req)
+                if parsed.rotateToken && directConfig.protectedCode {
+                    throw PlatformError("Change this passcode in the Mac app.", status: 409)
+                }
                 _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<DirectNetworkConfig, Error>) in
                     updateDirect(enabled: parsed.enabled, port: parsed.port, rotateToken: parsed.rotateToken) { cont.resume(with: $0) }
                 }

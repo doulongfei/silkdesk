@@ -13,6 +13,9 @@ extension HostHTTPServer {
         guard directConfig.enabled, !directConfig.token.isEmpty else {
             return .error("Direct Network is disabled.", status: 403)
         }
+        if directConfig.protectedCode && gateway == nil {
+            return .error("Use the approved HTTPS address.", status: 403)
+        }
         let headers = request.headers
         guard headers["tailscale-funnel-request"] == nil,
               let host = headers["host"], !host.isEmpty else {
@@ -55,7 +58,7 @@ extension HostHTTPServer {
         }
 
         // Short QR/link bootstrap: GET /T/<token> or /t/<token> sets HttpOnly cookie and redirects to /.
-        if request.method == "GET",
+        if !directConfig.protectedCode, request.method == "GET",
            (request.path.hasPrefix("/T/") || request.path.hasPrefix("/t/")) {
             let pathToken = String(request.path.dropFirst(3))
             if !pathToken.isEmpty && !pathToken.contains("/") {
@@ -91,7 +94,7 @@ extension HostHTTPServer {
         }
 
         // One-click QR / link bootstrap: GET /?token=<secret> sets HttpOnly cookie and strips token from URL.
-        if request.method == "GET" && !request.path.hasPrefix("/api/"),
+        if !directConfig.protectedCode && request.method == "GET" && !request.path.hasPrefix("/api/"),
            let queryToken = request.query["token"], !queryToken.isEmpty {
             if let retryAfter = rateLimitRetryAfter(peerIP) {
                 return rateLimitedResponse(retryAfter: retryAfter)
@@ -119,13 +122,11 @@ extension HostHTTPServer {
             if let retryAfter = rateLimitRetryAfter(peerIP) {
                 return rateLimitedResponse(retryAfter: retryAfter)
             }
-            let bound = session ? directSessions.authenticated(cookieValue, access: access, peer: peerIP) : nil
+            let bound = directSessions.authenticated(cookieValue, access: access, peer: peerIP)
             if let bound {
                 access = bound
                 authenticated = true
-            } else if !session && DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token) {
-                authenticated = true
-            } else if session {
+            } else if session || cookieValue.utf8.count == 64 {
                 // Stale opaque sessions are expected after revocation or app restart.
                 // Only actual passcode attempts count toward the gateway limit.
                 clearStaleCookie = true
@@ -140,7 +141,19 @@ extension HostHTTPServer {
         if request.path.hasPrefix("/api/"), !authenticated {
             var extra: [String: String] = [:]
             if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure, session: session) }
-            return .error("Authentication required.", status: 401, authRequired: true, extraHeaders: extra)
+            return .error("Authentication required.", status: 401, code: clearStaleCookie ? "direct-locked" : nil, authRequired: true, extraHeaders: extra)
+        }
+        if let id = access.authID {
+            if request.path == "/api/session-lease", request.method == "GET",
+               let lease = directSessions.lease(id) {
+                return (try? .json(["seconds": lease.seconds, "warn": lease.warn])) ?? .error("No lease", status: 500)
+            }
+            if request.path == "/api/session-lock", request.method == "POST" {
+                guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }
+                directSessions.revoke(id)
+                return HostResponse(status: 204, headers: ["cache-control": "no-store",
+                    "set-cookie": makeClearDirectCookie(secure: secure, session: session)])
+            }
         }
         if request.path == "/api/peers" {
             return .error("Tailnet access required.", status: 403)
@@ -239,10 +252,10 @@ extension HostHTTPServer {
         } catch {
             return .error("Enter the passcode to connect.", status: 400, authRequired: true)
         }
-        return completeDirectAuth(body: body, peerIP: peerIP, secure: secure, scope: scope)
+        return await completeDirectAuth(body: body, peerIP: peerIP, secure: secure, scope: scope)
     }
 
-    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool, scope: LoginScope) -> HostResponse {
+    private func completeDirectAuth(body: Data, peerIP: String, secure: Bool, scope: LoginScope) async -> HostResponse {
         guard directConfig.enabled else {
             return .error("Direct access has expired.", status: 401, authRequired: true)
         }
@@ -253,7 +266,34 @@ extension HostHTTPServer {
             return rateLimitedResponse(retryAfter: retryAfter)
         }
         let candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard DirectNetworkConfig.tokenMatches(candidate, expected: directConfig.token) else {
+        let current = directConfig.token
+        let valid: Bool
+        if directConfig.protectedCode {
+            guard secure, scope.access.transport == .gateway else { return .error("HTTPS required.", status: 403) }
+            // One in-flight check and a host-wide budget in addition to the per-peer limit.
+            if checkingPasscode { return rateLimitedResponse(retryAfter: 1) }
+            if retryPasscodeAt > Date() {
+                return rateLimitedResponse(retryAfter: max(1, Int(ceil(retryPasscodeAt.timeIntervalSinceNow))))
+            }
+            let generation = directGeneration
+            checkingPasscode = true
+            valid = (try? await AccessCode.shared.process(candidate, against: current)) == "ok"
+            checkingPasscode = false
+            guard generation == directGeneration, current == directConfig.token, directConfig.enabled,
+                  scope.access.allowed(by: gatewayPlan) else {
+                return .error("Direct access changed.", status: 401, authRequired: true)
+            }
+            if valid { passcodeFailures = 0 }
+            else {
+                passcodeFailures = min(10, passcodeFailures + 1)
+                if passcodeFailures >= 5 {
+                    retryPasscodeAt = Date().addingTimeInterval(Double(min(900, 60 << (passcodeFailures - 5))))
+                }
+            }
+        } else {
+            valid = DirectNetworkConfig.tokenMatches(candidate, expected: current)
+        }
+        guard valid else {
             recordAuthFailure(peerIP)
             return .error("Incorrect passcode.", status: 401, authRequired: true)
         }
@@ -287,15 +327,12 @@ extension HostHTTPServer {
     private func makeDirectCookie(token: String, secure: Bool, scope: LoginScope) -> String {
         let managed = scope.access.identity != nil
         let name = Self.cookieName(secure, session: managed)
-        var value = token
-        if managed {
-            guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: scope.access.transport == .http ? httpPolicy : gatewayPlan),
-                  let key = directSessions.create(access: scope.access, peer: scope.peer) else {
-                return makeClearDirectCookie(secure: secure, session: true)
-            }
-            value = key
+        let plan = scope.access.transport == .http ? httpPolicy : gatewayPlan
+        guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: plan),
+              let value = directSessions.create(access: scope.access, peer: scope.peer) else {
+            return makeClearDirectCookie(secure: secure, session: managed)
         }
-        return "\(name)=\(value);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=\(managed ? 86400 : 31536000)"
+        return "\(name)=\(value);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=86400"
     }
 
     private func makeClearDirectCookie(secure: Bool, session: Bool) -> String {

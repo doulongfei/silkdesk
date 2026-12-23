@@ -177,6 +177,7 @@ final class DirectSameDeviceTests: XCTestCase {
             createUpload: { _, _, _, _, _, _ in throw PlatformError("unused", status: 500) },
             downloadLookup: { _ in nil }
         )
+        await host.monitorDirect(srv.directSessions)
         server = srv
         runTask = Task { try await srv.run() }
         try await srv.waitUntilListening()
@@ -194,7 +195,7 @@ final class DirectSameDeviceTests: XCTestCase {
             let html = String(decoding: page.body, as: UTF8.self)
             XCTAssertTrue(html.contains("\"sameDevice\":false"), "initial status HTML on direct port should set sameDevice:false")
 
-            let authHeaders = ["Cookie": "tr_direct=\(token)"]
+            let authHeaders = ["Cookie": try XCTUnwrap(page.headers["set-cookie"]?.components(separatedBy: ";").first)]
             let statusResp = try request("/api/status", hostHeader: forwardedHost, headers: authHeaders, on: directPort)
             XCTAssertEqual(statusResp.status, 200)
             let statusJSON = try parseJSON(statusResp.body)

@@ -33,6 +33,8 @@ struct MediaTransportSessionSnapshot {
 
 @MainActor
 final class MediaEngine {
+    weak var sessionManager: DirectSessionManager?
+    var directCount: Int { sessions.values.filter(\.direct).count }
     private let backend: TailRTCBackend
     private var sessions: [String: ActiveSession] = [:]
     private var activity: NSObjectProtocol?
@@ -193,13 +195,19 @@ final class MediaEngine {
             guard let access = session.directAccess else { return plan == nil ? nil : id }
             return access.canContinue(plan: plan, validIDs: validIDs) ? nil : id
         }
-        for id in revoked { close(sessionID: id) }
+        for id in revoked {
+            sessions[id]?.sendMessage("direct-locked")
+            close(sessionID: id)
+        }
     }
 
     func endDirectViewers() {
         var ids: [String] = []
         for (id, session) in sessions where session.direct { ids.append(id) }
-        for id in ids { close(sessionID: id) }
+        for id in ids {
+            sessions[id]?.sendMessage("direct-locked")
+            close(sessionID: id)
+        }
     }
 
     func endViewers(address: String?) {
@@ -251,6 +259,7 @@ final class MediaEngine {
         session.didCaptureStop = { [weak self] in self?.scheduleCaptureRestart() }
         session.didStart = { [weak self] in self?.lastSessionError = nil }
         session.didFail = { [weak self] error in self?.lastSessionError = error.localizedDescription }
+        session.manager = sessionManager
         session.wireCallbacks()
 
         sessions[id] = session
@@ -396,6 +405,10 @@ final class MediaEngine {
     private func closeOtherClients(keeping clientID: String, excluding currentID: String) {
         let displaced = sessions.compactMap { (sessionID, session) -> (String, ActiveSession)? in
             guard sessionID != currentID, session.clientID != clientID else { return nil }
+            if let current = sessions[currentID], current.direct || session.direct {
+                guard current.direct, session.direct, let id = current.directAccess?.authID,
+                      session.directAccess?.authID == id else { return nil }
+            }
             return (sessionID, session)
         }
         for (sessionID, session) in displaced {
@@ -425,6 +438,7 @@ private final class ActiveSession {
     let viewer: TSAccess.Node?
     let direct: Bool
     let ownerClientIP: String?
+    weak var manager: DirectSessionManager?
     let directAccess: DirectAccess?
     let clientID: String?
     private let controls: PlatformInputSession
@@ -614,6 +628,9 @@ private final class ActiveSession {
         transport.onDataChannelMessage = { [weak self] data in
             guard let self, !self.closed else { return }
             if let first = data.first, first >= 0x01 && first <= 0x08 {
+                if let id = self.directAccess?.authID {
+                    guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
+                }
                 self.controls.handle(data)
             } else if data == Self.pictureReady {
                 self.capture.viewerHasPicture()

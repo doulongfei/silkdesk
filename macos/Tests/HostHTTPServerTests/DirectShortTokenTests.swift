@@ -111,10 +111,12 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(bad.contains(" 403 "))
         let ok = try fetch("/api/auth", json + ["-H", "Origin: \(config.url)"])
         XCTAssertTrue(ok.contains(" 200 "))
-        XCTAssertTrue(ok.contains("__Host-tr_direct=ABC123; Secure; HttpOnly"))
+        let opaque = try XCTUnwrap(ok.components(separatedBy: "__Host-tr_direct=").dropFirst().first?.components(separatedBy: ";").first)
+        XCTAssertEqual(opaque.count, 64)
+        XCTAssertTrue(ok.contains("Secure; HttpOnly"))
         let stale = try fetch("/api/status", ["-b", "tr_direct=ABC123"])
         XCTAssertTrue(stale.contains(" 401 "))
-        let status = try fetch("/api/status", ["-b", "__Host-tr_direct=ABC123"])
+        let status = try fetch("/api/status", ["-b", "__Host-tr_direct=" + opaque])
         XCTAssertTrue(status.contains(" 200 "))
         XCTAssertTrue(try fetch("/", ["-H", "Host: invalid.test"]).contains(" 403 "))
         try await server.configureDirect(DirectNetworkConfig())
@@ -198,6 +200,44 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertFalse(secure.canContinue(plan: plan, validIDs: manager.validIDs()))
     }
 
+    func testIdleDeadlineIsPerLogin() throws {
+        final class Clock: @unchecked Sendable { var now = ContinuousClock.now }
+        let clock = Clock()
+        let manager = DirectSessionManager(clock: { clock.now })
+        manager.configure(IdlePolicy(minutes: 5, warn: true))
+        let access = DirectAccess(transport: .http, address: "127.0.0.1", network: "", identity: nil, authID: nil)
+        func login() throws -> UUID {
+            let key = try XCTUnwrap(manager.create(access: access, peer: "client"))
+            return try XCTUnwrap(manager.authenticated(key, access: access, peer: "client")?.authID)
+        }
+        let first = try login(), second = try login()
+        clock.now = clock.now.advanced(by: .seconds(270))
+        XCTAssertEqual(manager.lease(first)?.seconds, 30)
+        XCTAssertTrue(manager.activity(second))
+        clock.now = clock.now.advanced(by: .seconds(30))
+        XCTAssertFalse(manager.activity(first))
+        XCTAssertNil(manager.lease(first))
+        XCTAssertEqual(manager.validIDs(), Set([second]))
+        manager.configure(IdlePolicy(minutes: 0, warn: false))
+        clock.now = clock.now.advanced(by: .seconds(600))
+        XCTAssertNotNil(manager.lease(second))
+        manager.revoke(second)
+        XCTAssertNil(manager.lease(second))
+    }
+
+    func testCustomPINAndLimits() async throws {
+        XCTAssertFalse(DirectNetworkConfig.validNewCode("123"))
+        XCTAssertFalse(DirectNetworkConfig.validNewCode(String(repeating: "a", count: 129)))
+        XCTAssertTrue(DirectNetworkConfig.validNewCode("0123"))
+        guard ProcessInfo.processInfo.environment["TR_GATEWAY_TEST_BINARY"] != nil else { throw XCTSkip("Native helper required") }
+        let record = try await AccessCode.shared.process("0123")
+        XCTAssertTrue(record.hasPrefix("tr-argon2id-v1:"))
+        let ok = try await AccessCode.shared.process("0123", against: record)
+        let bad = try await AccessCode.shared.process("0124", against: record)
+        XCTAssertEqual(ok, "ok")
+        XCTAssertEqual(bad, "")
+    }
+
     func testCaddyThroughSwift() async throws {
         guard let path = ProcessInfo.processInfo.environment["TR_GATEWAY_TEST_BINARY"] else {
             throw XCTSkip("Build the native Go helper first")
@@ -272,6 +312,22 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(try fetch("/t/ABC123").contains(" 302 "))
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: direct.port, token: "ABC124"), httpEnabled: false)
         XCTAssertTrue(try fetch("/api/status", cookie).contains(" 401 "))
+        let record = try await AccessCode.shared.process("0123")
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: direct.port, token: record), httpEnabled: false)
+        XCTAssertFalse(try fetch("/t/0123").contains(" 302 "))
+        let args = ["-H", "Origin: \(config.url)"]
+        let pinLogin = try fetch("/api/auth", ["-d", #"{"token":"0123"}"#] + args)
+        XCTAssertTrue(pinLogin.contains(" 200 "))
+        let sessionKey = try XCTUnwrap(pinLogin.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
+        XCTAssertNotEqual(sessionKey, record)
+        let logged = ["-b", "__Host-tr_gateway=" + sessionKey]
+        XCTAssertTrue(try fetch("/api/session-lease", logged).contains(" 200 "))
+        XCTAssertTrue(try fetch("/api/session-lock", logged + args + ["-X","POST"]).contains(" 204 "))
+        XCTAssertTrue(try fetch("/api/status", logged).contains(" 401 "))
+        for _ in 0..<5 {
+            XCTAssertTrue(try fetch("/api/auth", ["-d", #"{"token":"1111"}"#] + args).contains(" 401 "))
+        }
+        XCTAssertTrue(try fetch("/api/auth", ["-d", #"{"token":"0123"}"#] + args).contains(" 429 "))
         try await server.configureDirect(DirectNetworkConfig())
         let ready = await server.gatewayIsReady(plan)
         XCTAssertFalse(ready)
@@ -351,15 +407,16 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertEqual(upper.headers["location"], "/")
         XCTAssertEqual(upper.headers["referrer-policy"], "no-referrer")
         let upperCookie = upper.headers["set-cookie"] ?? ""
-        XCTAssertTrue(upperCookie.contains("tr_direct=\(token)"))
-        XCTAssertTrue(upperCookie.contains("Max-Age=31536000"))
+        XCTAssertTrue(upperCookie.hasPrefix("tr_direct="))
+        XCTAssertFalse(upperCookie.hasPrefix("tr_direct=" + token + ";"))
+        XCTAssertTrue(upperCookie.contains("Max-Age=86400"))
         XCTAssertTrue(upperCookie.contains("HttpOnly"))
 
         // GET /t/<normalized> (lowercase + hyphen + o->0, l->1) sets canonical cookie and 302 redirects to /
         let lower = try request("/t/ao-klm7", on: directPort)
         XCTAssertEqual(lower.status, 302)
         XCTAssertEqual(lower.headers["location"], "/")
-        XCTAssertTrue((lower.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+        XCTAssertTrue((lower.headers["set-cookie"] ?? "").hasPrefix("tr_direct="))
 
         // POST /api/auth accepts normalized Crockford input (spaces, hyphen, o->0, i/l->1)
         for variant in ["a0k-1m7", " aok im7 ", "AOKLM7", "a0k1m7"] {
@@ -371,11 +428,11 @@ final class DirectShortTokenTests: XCTestCase {
                 on: directPort
             )
             XCTAssertEqual(auth.status, 200, "variant \(variant) should authenticate")
-            XCTAssertTrue((auth.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+            XCTAssertTrue((auth.headers["set-cookie"] ?? "").hasPrefix("tr_direct="))
         }
 
         // Resulting cookie authenticates /api/state
-        let state = try request("/api/state", headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let state = try request("/api/state", headers: ["Cookie": upperCookie.components(separatedBy: ";")[0]], on: directPort)
         XCTAssertEqual(state.status, 200)
         XCTAssertEqual(state.json["direct"] as? Bool, true)
     }
@@ -388,7 +445,7 @@ final class DirectShortTokenTests: XCTestCase {
 
         let bootstrap = try request("/?token=\(legacy)", on: directPort)
         XCTAssertEqual(bootstrap.status, 200)
-        XCTAssertTrue((bootstrap.headers["set-cookie"] ?? "").contains("tr_direct=\(legacy)"))
+        XCTAssertTrue((bootstrap.headers["set-cookie"] ?? "").hasPrefix("tr_direct="))
 
         // Legacy tokens must NOT be Crockford-normalized (uppercase/hyphenated should fail).
         let wrong = try request(
@@ -465,7 +522,7 @@ final class DirectShortTokenTests: XCTestCase {
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: rotated))
         let afterRotate = try request("/T/\(rotated)", on: directPort)
         XCTAssertEqual(afterRotate.status, 302)
-        XCTAssertTrue((afterRotate.headers["set-cookie"] ?? "").contains("tr_direct=\(rotated)"))
+        XCTAssertTrue((afterRotate.headers["set-cookie"] ?? "").hasPrefix("tr_direct="))
     }
 
     func testPerIPRateLimitIsolationAcrossDistinctClientIPs() async throws {
@@ -476,6 +533,7 @@ final class DirectShortTokenTests: XCTestCase {
         let token = "C5N7P3"
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
 
+        let alt = try XCTUnwrap(request("/T/\(token)", host: altIP, on: directPort).headers["set-cookie"]?.components(separatedBy: ";").first)
         // 5 failures from 127.0.0.1 rate-limit 127.0.0.1 only.
         for _ in 0..<5 {
             let r = try request("/T/WRONG1", host: "127.0.0.1", on: directPort)
@@ -493,11 +551,11 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertEqual(limitedSelfCookie.status, 429)
 
         // Distinct client IP with a valid cookie or fresh login is unaffected.
-        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": "tr_direct=\(token)"], on: directPort)
+        let okAltCookie = try request("/api/state", host: altIP, headers: ["Cookie": alt], on: directPort)
         XCTAssertEqual(okAltCookie.status, 200)
         let okAlt = try request("/T/\(token)", host: altIP, on: directPort)
         XCTAssertEqual(okAlt.status, 302)
-        XCTAssertTrue((okAlt.headers["set-cookie"] ?? "").contains("tr_direct=\(token)"))
+        XCTAssertTrue((okAlt.headers["set-cookie"] ?? "").hasPrefix("tr_direct="))
     }
 
     func testCookieGuessesTriggerRateLimitAndBlockEvenValidCookieDuringCooldown() async throws {

@@ -175,6 +175,10 @@ final class GatewayCoordinator {
                 completion(LANHTTPS.Failure("HTTP and HTTPS need separate ports · HTTP 与 HTTPS 端口必须不同"))
                 return
             }
+            if config.protectedCode && candidate?.only != true {
+                completion(LANHTTPS.Failure("Switch to a legacy random code first · 请先将授权码切换为兼容模式随机码"))
+                return
+            }
             let previous = GatewayOptions.saved
             let fallback = GatewayNetworkPolicy.rollback(from: previous, to: candidate)
             self.blocked = false

@@ -90,6 +90,12 @@ func serve(in io.Reader, out io.Writer) string {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--credential" {
+		if !credential(os.Stdin, os.Stdout) {
+			os.Exit(2)
+		}
+		return
+	}
 	syscall.Umask(0077)
 	if reason := serve(os.Stdin, os.Stdout); reason != "" {
 		_ = control.Send(os.Stdout, control.Status{Error: reason})

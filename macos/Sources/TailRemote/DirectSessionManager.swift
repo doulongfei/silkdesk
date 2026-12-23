@@ -31,10 +31,66 @@ final class DirectSessionManager: @unchecked Sendable {
         let access: DirectAccess
         let peer: String
         let expiry: Date
+        var activity: ContinuousClock.Instant
     }
     private struct Invite { let value: String; let expiry: Date; let access: DirectAccess; let origin: String }
     @MainActor var onRedeem: (() -> Void)?
     private let lock = NSLock()
+    private var policy = IdlePolicy()
+    private let clock: @Sendable () -> ContinuousClock.Instant
+    init(clock: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        self.clock = clock
+    }
+
+    func configure(_ settings: IdlePolicy) {
+        lock.withLock {
+            expire()
+            policy = settings
+            expire()
+        }
+    }
+
+    private func remaining(_ entry: Session) -> Int {
+        let age = entry.activity.duration(to: clock()).components.seconds
+        let absolute = Int(ceil(entry.expiry.timeIntervalSinceNow))
+        return policy.minutes == 0 ? absolute : min(absolute, policy.minutes * 60 - Int(age))
+    }
+
+    private func expire() {
+        sessions = sessions.filter { remaining($0.value) > 0 }
+    }
+
+    func lease(_ id: UUID) -> (seconds: Int, warn: Bool)? {
+        lock.withLock {
+            guard let entry = sessions.values.first(where: { $0.id == id }), remaining(entry) > 0 else { return nil }
+            return (remaining(entry), policy.warn)
+        }
+    }
+
+    // No polling or stream heartbeat may extend the deadline. Check before
+    // touching the clock to prevent late input from reviving expired access.
+    func activity(_ id: UUID) -> Bool {
+        lock.withLock {
+            guard let key = sessions.first(where: { $0.value.id == id })?.key,
+                  var entry = sessions[key], remaining(entry) > 0 else { return false }
+            entry.activity = clock()
+            sessions[key] = entry
+            return true
+        }
+    }
+
+    func revoke(_ id: UUID) {
+        lock.withLock { sessions = sessions.filter { $0.value.id != id } }
+    }
+
+    func invitationExpiry(_ token: String) -> Date? {
+        lock.withLock { invites.values.first { $0.value == token }?.expiry }
+    }
+
+    func renewQR(_ origin: String) {
+        lock.withLock { _ = invites.removeValue(forKey: origin) }
+    }
+
     private var sessions: [String: Session] = [:]
     private var invites: [String: Invite] = [:]
     private var copies: [Invite] = []
@@ -63,14 +119,14 @@ final class DirectSessionManager: @unchecked Sendable {
             if sessions.count >= 256, let oldest = sessions.min(by: { $0.value.expiry < $1.value.expiry }) {
                 sessions.removeValue(forKey: oldest.key)
             }
-            sessions[key] = Session(id: UUID(), access: access, peer: peer, expiry: Date().addingTimeInterval(86400))
+            sessions[key] = Session(id: UUID(), access: access, peer: peer, expiry: Date().addingTimeInterval(86400), activity: clock())
             return key
         }
     }
 
     func authenticated(_ cookie: String, access: DirectAccess, peer: String) -> DirectAccess? {
         lock.withLock {
-            guard let entry = sessions[cookie], entry.expiry > Date(), entry.peer == peer,
+            guard let entry = sessions[cookie], remaining(entry) > 0, entry.peer == peer,
                   entry.access == access else { return nil }
             return DirectAccess(transport: access.transport, address: access.address, network: access.network,
                                 identity: access.identity, authID: entry.id)
@@ -78,7 +134,7 @@ final class DirectSessionManager: @unchecked Sendable {
     }
 
     func validIDs() -> Set<UUID> {
-        lock.withLock { Set(sessions.values.filter { $0.expiry > Date() }.map(\.id)) }
+        lock.withLock { expire(); return Set(sessions.values.map(\.id)) }
     }
 
     func invitation(for origin: String, access: DirectAccess, copy: Bool = false, now: Date = Date()) -> String? {

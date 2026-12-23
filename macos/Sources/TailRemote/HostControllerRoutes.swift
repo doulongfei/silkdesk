@@ -259,6 +259,9 @@ extension HostController {
             throw PlatformError("Unknown endpoint.", status: 404)
         }
         try authorizeSessionAccess(req, sessionID: sessionID)
+        if action == "display", let id = req.directAccess?.authID, sessionManager?.activity(id) != true {
+            throw PlatformError("Session expired.", status: 401)
+        }
         let body = try JSONObject.decode(req.body)
         if action == "audio" {
             guard let sdp = body["sdp"] as? String else {

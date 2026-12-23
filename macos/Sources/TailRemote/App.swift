@@ -138,6 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
         )
+        host.monitorDirect(server.directSessions)
+        host.lanMenu = lanHTTPS
         lanHTTPS.coordinator.host = host
         lanHTTPS.coordinator.onChange = { [weak self] in self?.hubModel?.refreshLocal() }
         host.onDirectConfigChanged = { [server, lanHTTPS] config, done in

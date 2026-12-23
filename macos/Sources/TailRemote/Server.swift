@@ -118,6 +118,9 @@ actor HostHTTPServer {
     var directConfig = DirectNetworkConfig()
     private var directBoundPort: UInt16 = 0
     private var directGeneration: UInt64 = 0
+    var checkingPasscode = false
+    var passcodeFailures = 0
+    var retryPasscodeAt = Date.distantPast
     var authFailures: [String: [Date]] = [:]
 
     private let webRoot: URL
@@ -258,7 +261,14 @@ actor HostHTTPServer {
             return
         }
 
-        if config.token != directConfig.token { directSessions.reset() }
+        func install() {
+            if config.token != directConfig.token {
+                directSessions.reset()
+                passcodeFailures = 0
+                retryPasscodeAt = .distantPast
+            }
+            directConfig = config
+        }
         if useGateway { gatewaySelected = true }
         if !httpEnabled {
             gatewaySelected = true
@@ -266,7 +276,7 @@ actor HostHTTPServer {
             let oldTask = directTask
             directListener = nil
             directTask = nil
-            directConfig = config
+            install()
             directBoundPort = 0
             syncAdvertiser()
             await old?.stop()
@@ -285,7 +295,7 @@ actor HostHTTPServer {
         let needsRestart = !listenerAlive || directConfig.port != config.port
         guard needsRestart else {
             gatewaySelected = useGateway
-            directConfig = config
+            install()
             clearAllAuthFailures()
             directBoundPort = await directListener?.listeningPort ?? config.port
             guard gen == directGeneration else { return }
@@ -322,7 +332,7 @@ actor HostHTTPServer {
         gatewaySelected = useGateway
         directListener = newServer
         directTask = newTask
-        directConfig = config
+        install()
         directBoundPort = boundPort
         clearAllAuthFailures()
         syncAdvertiser()
@@ -530,7 +540,7 @@ actor HostHTTPServer {
 
     // MARK: - Shared File & API Handlers
 
-    private nonisolated func handleFileUpload(_ request: HTTPRequest) async -> HostResponse {
+    private nonisolated func handleFileUpload(_ request: HTTPRequest, authorized: @escaping @Sendable () -> Bool) async -> HostResponse {
         let filename = request.headers["x-filename"] ?? "file"
         let relativePath = request.headers["x-relative-path"]
         let transferId = request.headers["x-transfer-id"]
@@ -542,7 +552,7 @@ actor HostHTTPServer {
             defer { releaseLease?() }
             var bytesWritten: Int64 = 0
             if isDirectory || handle == nil {
-                while (try await request.nextBodyChunk()) != nil {}
+                while (try await request.nextBodyChunk()) != nil { guard authorized() else { throw CancellationError() } }
                 return try .json([
                     "name": targetURL.lastPathComponent,
                     "path": storedPath,
@@ -556,6 +566,7 @@ actor HostHTTPServer {
             do {
                 while let chunk = try await request.nextBodyChunk() {
                     try await pacer.pace(bytes: chunk.count)
+                    guard authorized() else { throw CancellationError() }
                     let batch: Data
                     if pending.isEmpty && chunk.count >= writeThreshold {
                         batch = chunk
@@ -568,6 +579,7 @@ actor HostHTTPServer {
                     try await HTTPFileIO.run { try fileHandle.write(contentsOf: batch) }
                     bytesWritten += Int64(batch.count)
                 }
+                guard authorized() else { throw CancellationError() }
                 let tail = pending
                 try await HTTPFileIO.run {
                     if !tail.isEmpty { try fileHandle.write(contentsOf: tail) }
@@ -661,14 +673,20 @@ actor HostHTTPServer {
     }
 
     func response(to request: HTTPRequest, local: Bool, direct: Bool, origin: String, clientIP: String?, hostHeader: String?, directAccess: DirectAccess? = nil, inlineStatus: Bool = true) async -> HostResponse {
+        let authorized: @Sendable () -> Bool = { [directSessions] in
+            guard let id = directAccess?.authID else { return !direct }
+            return directSessions.lease(id) != nil
+        }
         if request.path == "/api/files/upload" && request.method == "POST" {
             guard originMatches(request.headers["origin"], expected: origin) else {
                 return .error("Open this action from TailRemote.", status: 403)
             }
-            return await handleFileUpload(request)
+            return await handleFileUpload(request, authorized: authorized)
         }
         if request.path == "/api/files/download" && request.method == "GET" {
-            return await handleFileDownload(request)
+            var response = await handleFileDownload(request)
+            response.file?.authorized = authorized
+            return response
         }
         if request.path.hasPrefix("/api/") {
             if request.method != "GET" && !originMatches(request.headers["origin"], expected: origin) {

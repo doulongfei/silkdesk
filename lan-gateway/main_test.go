@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -114,6 +115,8 @@ func TestGateway(t *testing.T) {
 		return result.Root
 	}
 	original := run(false)
+	pin := sha256.Sum256(original)
+	c.Pin = pin[:]
 	c.CIDRs = c.CIDRs[:1]
 	if !bytes.Equal(original, run(false)) {
 		t.Fatal("trust changed on restart")
@@ -131,6 +134,22 @@ func TestGateway(t *testing.T) {
 		return nil
 	})
 	c.Key[0]++
+	run(true)
+	c.Key[0]--
+	c.Pin[0]++
+	run(true)
+	c.Pin[0]--
+	crt := filepath.Join(c.Directory, "pki", "authorities", "local", "root.crt")
+	if e := os.Remove(crt); e != nil {
+		t.Fatal(e)
+	}
+	run(true)
+	if _, e := os.Stat(crt); !os.IsNotExist(e) {
+		t.Fatal("regenerated missing root")
+	}
+	if e := os.RemoveAll(c.Directory); e != nil {
+		t.Fatal(e)
+	}
 	run(true)
 }
 func testAlias() bool {

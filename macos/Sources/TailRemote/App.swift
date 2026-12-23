@@ -2,6 +2,7 @@ import AppKit
 import Carbon
 import Network
 import ServiceManagement
+import SystemConfiguration
 
 @main
 @MainActor
@@ -137,11 +138,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
         )
+        lanHTTPS.host = host
+        lanHTTPS.onChange = { [weak self] in self?.hubModel?.refreshLocal() }
         host.onDirectConfigChanged = { [server, lanHTTPS] config, done in
             guard let server else { done(nil); return }
             Task {
                 do {
-                    try await server.configureDirect(config)
+                    try await server.configureDirect(config, httpEnabled: GatewayOptions.httpEnabled, useGateway: GatewaySharing.usingGateway)
                     await lanHTTPS.sync(server, enabled: config.enabled)
                     await MainActor.run { done(nil) }
                 } catch {
@@ -210,12 +213,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return await self.executeTailnetSync(logErrors: self.logTailnetErrors)
         }
     )
+    private var lanStore: SCDynamicStore?
     private var wakeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
     private let pathMonitorQueue = DispatchQueue(label: "com.reddawn.tailremote.path-monitor", qos: .utility)
     private var lastNetworkPathStatus: NWPath.Status?
 
     private func startTailnetObservers() {
+        // NWPathMonitor may not report a secondary interface's DHCP renewal.
+        if lanStore == nil,
+           let store = SCDynamicStoreCreate(nil, "TailRemote LAN" as CFString, { _, _, _ in
+               DispatchQueue.main.async {
+                   (NSApp.delegate as? AppDelegate)?.lanHTTPS.networkChanged()
+               }
+           }, nil) {
+            let patterns = ["State:/Network/Interface/.*/IPv4", "State:/Network/Service/.*/IPv4", "Setup:/System"]
+            if SCDynamicStoreSetNotificationKeys(store, nil, patterns as CFArray),
+               SCDynamicStoreSetDispatchQueue(store, pathMonitorQueue) { lanStore = store }
+        }
         if wakeObserver == nil {
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification,
@@ -223,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.lanHTTPS.networkChanged(wake: true)
                     self?.tailnetRecovery.handleWake()
                 }
             }
@@ -233,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let status = path.status
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.lanHTTPS.networkChanged()
                     let hadInitialSnapshot = self.lastNetworkPathStatus != nil
                     self.lastNetworkPathStatus = status
                     if hadInitialSnapshot && status == .satisfied {
@@ -256,6 +273,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         tailnetRecovery.stop()
         menuDiscoveryGen &+= 1
+        if let lanStore { SCDynamicStoreSetDispatchQueue(lanStore, nil) }
+        lanStore = nil
         pathMonitor?.cancel()
         pathMonitor = nil
         if let wakeObserver {

@@ -537,7 +537,9 @@ final class DirectShareCard: NSObject {
     func update(state: HubState, lang: AppLanguage) {
         titleLabel.stringValue = lang.t("direct.title")
         currentPort = state.directPort
-        portLabel.stringValue = ":\(state.directPort)"
+        let https = state.directInterfaces.first?.httpsPort
+        portPill.isHidden = !GatewayOptions.httpEnabled
+        portLabel.stringValue = (https == nil ? "" : "HTTP ") + ":\(state.directPort)"
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
         iconBadge.configure(symbol: "network", tone: state.directEnabled ? .accent : .muted)
@@ -550,7 +552,7 @@ final class DirectShareCard: NSObject {
         } else {
             aiRow.isHidden = true
             if state.directEnabled {
-                subtitleLabel.stringValue = lang.t("direct.active")
+                subtitleLabel.stringValue = https.map { "HTTPS · :\($0)" } ?? lang.t("direct.active")
                 subtitleLabel.textColor = .secondaryLabelColor
             } else {
                 subtitleLabel.stringValue = lang.t("direct.inactive")

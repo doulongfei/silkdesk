@@ -92,6 +92,7 @@ actor HostHTTPServer {
     private var gatewayListener: TailHTTPServer?
     private var gatewayProcess: GatewayProcess?
     private var gatewayID: UUID?
+    private var gatewaySelected = false
     private var gatewayPlan: GatewayPlan?
     private var gatewayRoot: Data?
     var gatewaySessions: [String: Date] = [:]
@@ -193,8 +194,8 @@ actor HostHTTPServer {
 
     private func syncAdvertiser() {
         directAdvertiser.sync(
-            remoteURL: remoteAvailable ? remoteOrigin : gatewayPlan?.urls.first,
-            directPort: directConfig.enabled ? directBoundPort : nil
+            remoteURL: remoteAvailable ? remoteOrigin : gatewayPlan?.advertisedURL,
+            directPort: directConfig.enabled && !gatewaySelected ? directBoundPort : nil
         )
     }
     func waitUntilListening() async throws { try await listener.waitUntilListening() }
@@ -232,7 +233,7 @@ actor HostHTTPServer {
         try await listener.run { request in await self.httpResponse(to: request) }
     }
 
-    func configureDirect(_ config: DirectNetworkConfig, httpEnabled: Bool = true) async throws {
+    func configureDirect(_ config: DirectNetworkConfig, httpEnabled: Bool = true, useGateway: Bool = false) async throws {
         directGeneration &+= 1
         let gen = directGeneration
 
@@ -245,6 +246,7 @@ actor HostHTTPServer {
 
         if config.token != directConfig.token { gatewaySessions.removeAll() }
         if !httpEnabled {
+            gatewaySelected = true
             let old = directListener
             let oldTask = directTask
             directListener = nil
@@ -267,6 +269,7 @@ actor HostHTTPServer {
 
         let needsRestart = !listenerAlive || directConfig.port != config.port
         guard needsRestart else {
+            gatewaySelected = useGateway
             directConfig = config
             clearAllAuthFailures()
             directBoundPort = await directListener?.listeningPort ?? config.port
@@ -301,6 +304,7 @@ actor HostHTTPServer {
 
         let oldServer = directListener
         let oldTask = directTask
+        gatewaySelected = useGateway
         directListener = newServer
         directTask = newTask
         directConfig = config
@@ -379,7 +383,7 @@ actor HostHTTPServer {
         let old = gatewayListener
         gatewayListener = nil
         syncAdvertiser()
-        child?.stop()
+        await child?.stop()
         await old?.stop()
     }
 
@@ -410,7 +414,7 @@ actor HostHTTPServer {
             try await upstream.waitUntilListening()
             guard let port = await upstream.listeningPort, gatewayID == id else { throw CancellationError() }
             let config = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), hostname: plan.hostname, port: plan.options.port,
-                                       backend: port, directory: vault.directory.path, key: vault.key, secret: secret)
+                                       backend: port, directory: vault.directory.path, key: vault.key, secret: secret, pin: vault.pin)
             let child = try GatewayProcess(binary: binary, launch: config)
             gatewayProcess = child
             let root = try await child.ready()

@@ -93,6 +93,9 @@ final class HostController {
             guard DirectNetworkConfig.isValidPort(port) else {
                 throw PlatformError("Direct port must be between 1024 and 65535 (excluding 7443 and 17581).", status: 400)
             }
+            guard port != GatewayOptions.saved?.port else {
+                throw PlatformError("Choose a different port for HTTP and HTTPS.", status: 400)
+            }
             next.port = port
         }
         if rotateToken || (next.enabled && next.token.isEmpty) {
@@ -188,30 +191,32 @@ final class HostController {
     }
 
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
-        let ifaces = DirectNetwork.interfaces()
+        let ifaces = GatewaySharing.interfaces
         let addresses = ifaces.map { iface -> [String: Any] in
             var row: [String: Any] = [
                 "interface": iface.name,
                 "address": iface.address,
                 "label": iface.label,
-                "url": DirectNetwork.baseURL(ip: iface.address, port: directConfig.port)
+                "url": iface.base(port: directConfig.port)
             ]
             if includeToken && !directConfig.token.isEmpty {
-                row["shareUrl"] = DirectNetwork.shareURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
-                row["qrUrl"] = DirectNetwork.qrURL(ip: iface.address, port: directConfig.port, token: directConfig.token)
+                row["shareUrl"] = iface.share(port: directConfig.port, token: directConfig.token)
+                row["qrUrl"] = iface.share(port: directConfig.port, token: directConfig.token, qr: true)
             }
             return row
         }
         var payload: [String: Any] = [
             "enabled": directConfig.enabled,
-            "listening": directListening,
+            "listening": directListening && (GatewayOptions.httpEnabled || GatewaySharing.ready != nil),
+            "httpEnabled": GatewayOptions.httpEnabled,
+            "httpsPort": Int(GatewaySharing.ready?.options.port ?? 0),
             "port": Int(directConfig.port),
             "addresses": addresses
         ]
-        if let directError { payload["error"] = directError }
+        if let failure = directError ?? GatewaySharing.error { payload["error"] = failure }
         if includeToken && !directConfig.token.isEmpty {
             payload["token"] = directConfig.token
-            payload["urls"] = ifaces.map { DirectNetwork.shareURL(ip: $0.address, port: directConfig.port, token: directConfig.token) }
+            payload["urls"] = ifaces.map { $0.share(port: directConfig.port, token: directConfig.token) }
         }
         return payload
     }

@@ -98,6 +98,10 @@ extension HostHTTPServer {
                                 : DirectNetworkConfig.constantTimeEqual(cookieValue, directConfig.token)
             if valid {
                 authenticated = true
+            } else if session {
+                // Stale opaque sessions are expected after a helper restart.
+                // Only actual passcode attempts count toward the gateway limit.
+                clearStaleCookie = true
             } else {
                 recordAuthFailure(peerIP)
                 if let retryAfter = rateLimitRetryAfter(peerIP) {
@@ -249,7 +253,8 @@ extension HostHTTPServer {
     }
 
     private static func cookieName(_ secure: Bool, session: Bool) -> String {
-        secure ? "__Host-tr_direct" : directCookieName
+        if session { return "__Host-tr_gateway" }
+        return secure ? "__Host-tr_direct" : directCookieName
     }
 
     private func makeDirectCookie(token: String, secure: Bool, session: Bool) -> String {

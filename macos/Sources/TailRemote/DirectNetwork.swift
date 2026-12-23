@@ -98,6 +98,7 @@ struct DirectNetworkInterface: Equatable, Sendable {
     let name: String
     let address: String
     let label: String
+    var httpsPort: UInt16? = nil
 }
 
 enum DirectNetwork {

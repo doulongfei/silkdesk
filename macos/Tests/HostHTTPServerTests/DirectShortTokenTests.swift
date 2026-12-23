@@ -20,7 +20,8 @@ final class DirectShortTokenTests: XCTestCase {
             webRoot: webRoot,
             port: 0,
             handler: { req in
-                try .json(["ok": true, "direct": req.direct, "token": req.directToken ?? ""])
+                try .json(["ok": true, "direct": req.direct, "token": req.directToken ?? "",
+                           "local": req.local, "client": req.clientIP ?? "", "media": req.hostHeader ?? ""])
             },
             createUpload: { _, _, _, _, _, _ in
                 throw PlatformError("unused", status: 500)
@@ -128,6 +129,9 @@ final class DirectShortTokenTests: XCTestCase {
             XCTAssertNil(GatewayAddress.candidate(name: "en0", ip: ip, mask: 0xffffff00, router: "-"))
         }
         let a = try XCTUnwrap(GatewayAddress.candidate(name: "en1", ip: "192.168.10.4", mask: 0xfffffc00, router: "-"))
+        let alias = try XCTUnwrap(GatewayAddress.candidate(name: "en1", ip: "192.168.10.5", mask: .max, router: "-"))
+        XCTAssertTrue(GatewayAddress.resolveAliases([alias]).isEmpty)
+        XCTAssertEqual(GatewayAddress.resolveAliases([a, alias]).last?.cidr, "192.168.10.5/22")
         XCTAssertTrue(a.contains("192.168.8.3"))
         XCTAssertFalse(a.contains("192.168.12.3"))
         let options = GatewayOptions(port: 7445, only: true, networks: [a.network], identity: UUID())
@@ -145,6 +149,7 @@ final class DirectShortTokenTests: XCTestCase {
         let binary = URL(fileURLWithPath: path)
         let direct = DirectNetworkConfig(enabled: true, port: try unusedPort(), token: "ABC123")
         try await server.configureDirect(direct, httpEnabled: false)
+        XCTAssertThrowsError(try request("/", on: direct.port))
         let address = GatewayAddress(name: "test", ip: "127.0.0.1", prefix: 8, network: "test")
         let options = GatewayOptions(port: try unusedPort(), only: true, networks: ["test"], identity: UUID())
         let plan = GatewayPlan(options: options, addresses: [address], hostname: "mini.local")
@@ -179,8 +184,15 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(ok.contains("Secure; HttpOnly"))
         XCTAssertFalse(ok.contains("ABC123"))
         let cookie = ["-b", "__Host-tr_gateway=" + value]
-        XCTAssertTrue(try fetch("/api/status", cookie + ["-H", "X-TailRemote-Local: forged"]).contains(" 200 "))
-        XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=ABC123"]).contains(" 401 "))
+        let state = try fetch("/api/status", cookie + ["-H", "X-TailRemote-Local: forged", "-H", "X-Forwarded-For: 10.0.0.8"])
+        XCTAssertTrue(state.contains(" 200 "))
+        XCTAssertTrue(state.contains(#""local":false"#))
+        XCTAssertTrue(state.contains(#""direct":true"#))
+        XCTAssertTrue(state.contains(#""client":"127.0.0.1""#))
+        XCTAssertTrue(state.contains(#""media":"127.0.0.1""#))
+        for _ in 0..<6 {
+            XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=ABC123"]).contains(" 401 "))
+        }
         XCTAssertTrue(try fetch("/api/peers", cookie).contains(" 403 "))
         XCTAssertTrue(try fetch("/t/ABC123").contains(" 302 "))
         try await server.configureDirect(DirectNetworkConfig(enabled: true, port: direct.port, token: "ABC124"), httpEnabled: false)
@@ -188,6 +200,8 @@ final class DirectShortTokenTests: XCTestCase {
         try await server.configureDirect(DirectNetworkConfig())
         let ready = await server.gatewayIsReady(plan)
         XCTAssertFalse(ready)
+        try await server.configureDirect(direct)
+        XCTAssertEqual(try request("/t/ABC123", on: direct.port).status, 302)
     }
 
     private func request(

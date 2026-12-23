@@ -52,14 +52,18 @@ struct HubState: Equatable {
         Self.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.shareURL(ip: $0, port: directPort, token: directToken) }
+        ).flatMap { ip in
+            directInterfaces.first { $0.address == ip }?.share(port: directPort, token: directToken)
+        }
     }
 
     var directQRURL: String? {
         Self.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        ).flatMap { ip in
+            directInterfaces.first { $0.address == ip }?.share(port: directPort, token: directToken, qr: true)
+        }
     }
 }
 
@@ -204,14 +208,18 @@ final class HubViewModel {
         HubState.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.shareURL(ip: $0, port: directPort, token: directToken) }
+        ).flatMap { ip in
+            directInterfaces.first { $0.address == ip }?.share(port: directPort, token: directToken)
+        }
     }
 
     var directQRURL: String? {
         HubState.activeDirectIP(
             enabled: directEnabled, token: directToken,
             interfaces: directInterfaces, selectedAddress: selectedDirectAddress
-        ).map { DirectNetwork.qrURL(ip: $0, port: directPort, token: directToken) }
+        ).flatMap { ip in
+            directInterfaces.first { $0.address == ip }?.share(port: directPort, token: directToken, qr: true)
+        }
     }
 
     init(
@@ -316,8 +324,8 @@ final class HubViewModel {
             }
             directPort = host.directConfig.port
             directToken = host.directConfig.token
-            directError = host.directError
-            let ifaces = DirectNetwork.interfaces()
+            directError = host.directError ?? GatewaySharing.error
+            let ifaces = GatewaySharing.interfaces
             directInterfaces = ifaces
             if !ifaces.contains(where: { $0.address == selectedDirectAddress }) {
                 selectedDirectAddress = ifaces.first?.address ?? ""

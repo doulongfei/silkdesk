@@ -101,7 +101,19 @@ struct GatewayAddress: Equatable, Sendable {
             if let entry = candidate(name: name, ip: dotted(value(raw)), mask: value(mask), router: routers[name] ?? "-"),
                !addresses.contains(where: { $0.ip == entry.ip }) { addresses.append(entry) }
         }
-        return addresses.sorted { $0.ip < $1.ip }
+        return resolveAliases(addresses).sorted { $0.ip < $1.ip }
+    }
+
+    static func resolveAliases(_ addresses: [Self]) -> [Self] {
+        addresses.compactMap { row in
+            guard row.prefix == 32 else { return row }
+            // A /32 alone has no reachable peer. Only inherit a covering
+            // subnet on this exact interface, never a guessed /24.
+            guard let parent = addresses.filter({
+                $0.name == row.name && $0.prefix < 32 && $0.contains(row.ip)
+            }).max(by: { $0.prefix < $1.prefix }) else { return nil }
+            return Self(name: row.name, ip: row.ip, prefix: parent.prefix, network: parent.network)
+        }
     }
 }
 
@@ -115,6 +127,11 @@ struct GatewayPlan: Equatable, Sendable {
         let label = (SCDynamicStoreCopyLocalHostName(nil) as String?)?.lowercased() ?? ""
         let name = label + ".local"
         return Self(options: options, addresses: rows, hostname: !label.contains(".") && LANHTTPS.validHost(name) ? name : "")
+    }
+
+    var advertisedURL: String? {
+        if !hostname.isEmpty { return "https://\(hostname):\(options.port)" }
+        return addresses.count == 1 ? urls.first : nil
     }
 
     var urls: [String] {

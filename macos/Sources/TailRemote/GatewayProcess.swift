@@ -5,11 +5,15 @@ import CryptoKit
 struct GatewayVault: Sendable {
     let directory: URL
     let key: Data
+    var pin: Data? = nil
+
+    static func pinKey(_ id: UUID) -> String { "gatewayRoot." + id.uuidString }
 
     static func load(_ id: UUID) throws -> Self {
         let url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                               appropriateFor: nil, create: true)
             .appendingPathComponent("TailRemote/Gateway/" + id.uuidString, isDirectory: true)
+        let pin = UserDefaults.standard.data(forKey: pinKey(id))
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.reddawn.tailremote.gateway",
@@ -20,9 +24,9 @@ struct GatewayVault: Sendable {
         lookup[kSecReturnData as String] = true
         let result = SecItemCopyMatching(lookup as CFDictionary, &item)
         if result == errSecSuccess, let data = item as? Data, data.count == 32 {
-            return Self(directory: url, key: data)
+            return Self(directory: url, key: data, pin: pin)
         }
-        guard result == errSecItemNotFound, !FileManager.default.fileExists(atPath: url.path) else {
+        guard result == errSecItemNotFound, pin == nil, !FileManager.default.fileExists(atPath: url.path) else {
             throw LANHTTPS.Failure("Unlock the login keychain or restore the gateway key (\(result)).")
         }
         let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
@@ -43,6 +47,7 @@ struct GatewayLaunch: Encodable, Sendable {
     let directory: String
     let key: Data
     let secret: String
+    let pin: Data?
 }
 
 final class GatewayProcess: @unchecked Sendable {
@@ -61,17 +66,30 @@ final class GatewayProcess: @unchecked Sendable {
         data.append(10)
         try process.run()
         do { try input.fileHandleForWriting.write(contentsOf: data) }
-        catch { stop(); throw error }
+        catch { process.terminate(); throw error }
     }
 
     var running: Bool { process.isRunning }
-    func stop() {
+    func stop() async {
         try? input.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        await Task.detached { [self] in
+            for _ in 0..<100 {
+                if !process.isRunning { return }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            if process.isRunning { process.terminate() }
+            for _ in 0..<50 {
+                if !process.isRunning { return }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }.value
     }
 
     func ready() async throws -> Data {
-        let timeout = DispatchWorkItem { [weak self] in self?.stop() }
+        let timeout = DispatchWorkItem { [weak self] in
+            if let self, self.process.isRunning { self.process.terminate() }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + 30, execute: timeout)
         defer { timeout.cancel() }
         return try await Task.detached { [self] in

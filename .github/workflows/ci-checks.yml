@@ -18,6 +18,7 @@ on:
       - 'tailrtc/**'
       - 'linux/**'
       - 'macos/**'
+      - 'lan-gateway/**'
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
       - '.github/workflows/release.yml'
@@ -113,7 +114,7 @@ jobs:
               linux/*|tests/linux/test_tailhttp_contract.py)
                 linux=true
                 ;;
-              macos/*|tests/macos/*|.github/workflows/release.yml)
+              lan-gateway/*|macos/*|tests/macos/*|.github/workflows/release.yml)
                 macos=true
                 ;;
             esac
@@ -254,6 +255,22 @@ jobs:
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
+  gateway:
+    name: LAN Gateway TLS and proxy
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: go1.26.12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - working-directory: lan-gateway
+        run: |
+          go mod verify
+          go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 -timeout=90s ./...
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 python3 licenses.py > /dev/null
+
   macos-tests:
     name: macOS HostHTTPServerTests
     needs: changes
@@ -274,6 +291,14 @@ jobs:
       - name: Build minimal Mbed TLS 3.6.x
         run: ./tailrtc/scripts/build_mbedtls_min.sh
 
+      - name: Build native Caddy helper for integration tests
+        working-directory: lan-gateway
+        env:
+          GOTOOLCHAIN: go1.26.12
+          CGO_ENABLED: '0'
+        run: |
+          go build -mod=readonly -o "$RUNNER_TEMP/TailRemoteGateway" .
+          echo "TR_GATEWAY_TEST_BINARY=$RUNNER_TEMP/TailRemoteGateway" >> "$GITHUB_ENV"
       - name: Run macOS HostHTTPServerTests
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'

@@ -8,6 +8,8 @@ TailRemote links against the following third-party open-source library:
 |---|---|---|---|
 | **Mbed TLS** | macOS, Windows | Apache-2.0 OR GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
 
+The macOS app also bundles TailRemoteGateway, built from [Caddy](https://github.com/caddyserver/caddy) and [CertMagic](https://github.com/caddyserver/certmagic) (Apache-2.0) with Go. Pinned versions and checksums are in lan-gateway/go.mod and go.sum. See Contents/Resources/Gateway-Licenses.txt for the Go and dependency notices in each build.
+
 ### Optional Runtime Downloads (Not Bundled)
 
 - **Virtual Display Driver** (Windows, MIT, https://github.com/VirtualDrivers/Virtual-Display-Driver): optionally downloaded and installed on demand when the user enables virtual displays.

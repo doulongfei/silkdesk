@@ -79,6 +79,20 @@ rm -f "$app/Contents/Resources/Assets.car"
 cp Packaging/TailRemote.icns "$app/Contents/Resources/"
 cp Packaging/com.reddawn.tailremote.daemon.plist "$app/Contents/Library/LaunchDaemons/"
 cp "$products/TailRemote" "$app/Contents/MacOS/"
+mkdir -p "$app/Contents/Helpers"
+helper="$app/Contents/Helpers/TailRemoteGateway"
+(
+    cd ../lan-gateway
+    case "$arch" in
+        x86_64) export GOARCH=amd64 ;;
+        arm64) export GOARCH=arm64 ;;
+        *) echo "Unsupported gateway architecture: $arch" >&2; exit 1 ;;
+    esac
+    export CGO_ENABLED=0 GOOS=darwin GOTOOLCHAIN=go1.26.12
+    go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$helper" .
+    python3 licenses.py > "$app/Contents/Resources/Gateway-Licenses.txt"
+)
+test "$(xcrun lipo -archs "$helper")" = "$arch"
 rsync -a --delete ../web/ "$app/Contents/Resources/Web/"
 
 if [[ "$configuration" == "release" ]]; then
@@ -118,6 +132,7 @@ elif [[ "$identity" == "Developer ID Application:"* ]]; then
 else
     sign_flags+=(--timestamp=none)
 fi
+codesign "${sign_flags[@]}" "$helper"
 codesign "${sign_flags[@]}" "$app"
 codesign --verify --deep --strict "$app"
 # Finder tracks the bundle's modification time when refreshing its icon.

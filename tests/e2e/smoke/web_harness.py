@@ -993,7 +993,15 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               window.lockSent = true;
               return Promise.resolve(new Response(null,{status:204}));
             }
-            if (path === '/api/auth') return Promise.resolve(Response.json({error:'Invalid'},{status:401}));
+            if (path === '/api/session-state') return Promise.resolve(Response.json({kind:'temporary',locked:true,id:'one'}));
+            if (path === '/api/session-logout') {
+              window.logoutSent = options.method === 'POST';
+              return Promise.resolve(Response.json({error:'Offline'},{status:503}));
+            }
+            if (path === '/api/auth') {
+              window.unlockOnly = JSON.parse(options.body).unlock === true;
+              return Promise.resolve(Response.json({error:'Invalid'},{status:401}));
+            }
             return origFetch(path,options);
           };
           window.macFrames = [];
@@ -1068,7 +1076,12 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("document.getElementById('lockedScreen').open && "
                    "!document.getElementById('lockCode').value && !!document.getElementById('lockError').textContent", sid),
                    "Failed passcode did not keep session locked")
-        print("Direct login warning, manual lock, video shutdown and incorrect passcode passed")
+        if not cdp.evaluate("window.unlockOnly && document.getElementById('lockHint').textContent.includes('8')", sid):
+            raise RuntimeError("Temporary session did not use scoped unlock")
+        cdp.evaluate("document.getElementById('lockLeave').click()", sid)
+        wait_until(lambda: cdp.evaluate("!!window.logoutSent && document.getElementById('lockedScreen').open", sid),
+                   "Sign out failure opened the session or missed the server")
+        print("Direct login warning, manual lock, video shutdown, scoped unlock and logout passed")
         print(f"Mac viewer emulation passed: standalone fullscreen ({state}), shortcuts and display switch")
     finally:
         close_cdp_target(cdp, target, sid)

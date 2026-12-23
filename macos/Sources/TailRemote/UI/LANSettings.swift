@@ -138,6 +138,8 @@ final class LANSettings: NSObject {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private var host: HostController { model.host }
     private var saving = false
+    private var nextMode: TemporaryMode = .single
+    private var nextMinutes = 10
 
     init(model: HubViewModel) {
         self.model = model
@@ -190,9 +192,9 @@ final class LANSettings: NSObject {
         guard !saving else { return }
         let alert = NSAlert()
         let secure = GatewayOptions.saved?.only == true
-        alert.messageText = lanText("设置授权码", "Set passcode")
-        let warning = lanText("保存后将断开 \(host.media.directCount) 个直连会话，旧授权码和邀请失效。",
-                              "Saving ends \(host.media.directCount) direct sessions and revokes previous codes and invitations.")
+        alert.messageText = lanText("固定授权码", "Fixed passcode")
+        let warning = lanText("保存将结束固定码登录，撤销未使用的邀请。已连接的临时会话不受影响。",
+                              "Saving ends fixed logins and unused invitations. Active guest sessions continue.")
         let legacy = !host.directConfig.protectedCode && !host.directConfig.token.isEmpty
         var views = [NSView]()
         if legacy {
@@ -208,10 +210,17 @@ final class LANSettings: NSObject {
             randomize()
             toggleMethod()
             views += [method, first, confirm, generated, generate, detail, error]
-            alert.informativeText = lanText("固定地址登录和空闲解锁共用此授权码。", "Sign in and unlock with this passcode.") + "\n" + warning
+            alert.informativeText = lanText("手动或随机设置的固定码长期有效，可登录和解锁。", "Both custom and generated fixed codes remain valid until changed.") + "\n" + warning
             alert.accessoryView = accessory(views, height: legacy ? 239 : 208)
             alert.window.initialFirstResponder = first
-            alert.addButton(withTitle: lanText("切换到兼容随机码", "Use legacy random code"))
+            if !host.directConfig.fixedDisabled {
+                alert.addButton(withTitle: lanText("停用固定码", "Disable fixed login"))
+            } else if !host.directConfig.fixedVerifier.isEmpty {
+                alert.addButton(withTitle: lanText("恢复原固定码", "Re-enable previous code"))
+            } else {
+                alert.addButton(withTitle: lanText("保持停用", "Keep disabled"))
+            }
+            alert.addButton(withTitle: lanText("高级 · 切换到兼容随机码…", "Advanced · Use legacy code…"))
         } else {
             alert.informativeText = lanText("手动授权码需在管理网络中开启「仅 HTTPS」。当前模式保留原有随机码。", "Choose HTTPS only in Networks to set a custom passcode. This mode uses legacy random codes.") + "\n" + warning
             if legacy { alert.accessoryView = accessory(views, height: 34) }
@@ -222,13 +231,23 @@ final class LANSettings: NSObject {
         while true {
             let choice = alert.runModal()
             if choice == .alertThirdButtonReturn {
-                if secure { model.rotateDirectToken() } else { host.lanMenu?.configureGateway() }
+                if secure { toggleFixed() } else { host.lanMenu?.configureGateway() }
+                return
+            }
+            if secure && choice.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3 {
+                if confirmAction(lanText("替换为兼容随机码？", "Replace with a legacy code?"), warning) {
+                    model.rotateDirectToken()
+                }
                 return
             }
             guard choice == .alertFirstButtonReturn else { return }
             guard secure else { model.rotateDirectToken(); return }
             let manual = method.selectedSegment == 1
             let value = manual ? first.stringValue : generated.stringValue
+            guard host.sessionManager?.conflicts(value) != true else {
+                error.stringValue = lanText("请勿复用临时授权码。", "Choose a different code from any temporary code.")
+                continue
+            }
             guard DirectNetworkConfig.validNewCode(value) else {
                 error.stringValue = lanText("请输入 4–128 个字符，首尾不含空白。", "Use 4–128 characters, without edge whitespace.")
                 continue
@@ -242,6 +261,7 @@ final class LANSettings: NSObject {
                 do {
                     let record = try await AccessCode.shared.process(value)
                     guard record.hasPrefix("tr-argon2id-v1:") else { throw LANHTTPS.Failure("Passcode storage failed") }
+                    guard host.sessionManager?.conflicts(value) != true else { throw LANHTTPS.Failure("Temporary code in use") }
                     host.updateDirect(credential: record) { [self] result in
                         saving = false
                         model.refreshLocal()
@@ -250,6 +270,34 @@ final class LANSettings: NSObject {
                 } catch { saving = false; NSAlert(error: error).runModal() }
             }
             return
+        }
+    }
+
+    private func confirmAction(_ title: String, _ detail: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.addButton(withTitle: lanText("取消", "Cancel"))
+        alert.addButton(withTitle: lanText("确认", "Confirm"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    private func toggleFixed() {
+        let config = host.directConfig
+        let next: String
+        if config.fixedDisabled {
+            guard !config.fixedVerifier.isEmpty else { return }
+            next = config.fixedVerifier
+        } else {
+            guard confirmAction(lanText("停用固定码登录？", "Disable fixed login?"),
+                lanText("结束固定码登录并撤销未使用邀请。临时码和新邀请仍可用。兼容码无法恢复。", "Ends fixed logins and unused invitations. New invites and temporary codes still work. Legacy codes cannot be restored.")) else { return }
+            next = DirectNetworkConfig.disabledPrefix + (config.protectedCode ? config.token : "")
+        }
+        saving = true
+        host.updateDirect(credential: next) { [self] result in
+            saving = false
+            model.refreshLocal()
+            if case .failure(let error) = result { NSAlert(error: error).runModal() }
         }
     }
 
@@ -269,13 +317,21 @@ final class LANSettings: NSObject {
         duration.selectedSegment = values.firstIndex(of: settings.minutes) ?? 1
         let warn = NSButton(checkboxWithTitle: lanText("锁定前 30 秒提醒", "Warn 30 seconds before locking"), target: nil, action: nil)
         warn.state = settings.warn ? .on : .off
-        alert.accessoryView = accessory([duration, NSTextField(labelWithString: lanText("解锁方式    当前 TailRemote 授权码", "Unlock with your TailRemote passcode")), warn], height: 96)
+        let grace = NSPopUpButton(frame: .zero, pullsDown: false)
+        for value in IdlePolicy.graceChoices {
+            grace.addItem(withTitle: lanText("访客重连宽限期", "Guest reconnect window") + " · " + String(value / 60) + lanText(" 分钟", " min"))
+        }
+        grace.selectItem(at: IdlePolicy.graceChoices.firstIndex(of: settings.grace) ?? 1)
+        alert.accessoryView = accessory([duration, warn, grace,
+            NSTextField(wrappingLabelWithString: lanText("固定码和临时码使用原码解锁。邀请登录需新邀请或重新登录。最长 24 小时。",
+                "Unlock with the original code. Invitations require a new login. Maximum 24 hours."))], height: 150)
         alert.addButton(withTitle: lanText("保存", "Save"))
         alert.addButton(withTitle: lanText("取消", "Cancel"))
         alert.addButton(withTitle: lanText("立即锁定全部直连", "Lock all direct sessions"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            let policy = IdlePolicy(minutes: values[duration.selectedSegment], warn: warn.state == .on)
+            let policy = IdlePolicy(minutes: values[duration.selectedSegment], warn: warn.state == .on,
+                                    grace: IdlePolicy.graceChoices[grace.indexOfSelectedItem])
             host.sessionManager?.configure(policy)
             policy.save()
         case .alertThirdButtonReturn:
@@ -284,5 +340,162 @@ final class LANSettings: NSObject {
         }
         model.refreshLocal()
         model.notifyChange()
+    }
+}
+
+extension LANSettings {
+    private func modeText(_ mode: TemporaryMode) -> String {
+        switch mode {
+        case .single: return lanText("单次会话", "Single session")
+        case .timed: return lanText("指定时间内重复登录", "Reusable until deadline")
+        case .rotating: return lanText("每次登录后自动换码", "Rotate after each login")
+        }
+    }
+
+    private func durationText(_ seconds: Int) -> String {
+        String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
+
+    func editTemporary() {
+        guard !saving else { return }
+        guard let server = host.lanMenu?.coordinator.server, GatewayViewModel.ready?.options.only == true else {
+            if confirmAction(lanText("临时码需要仅 HTTPS", "HTTPS-only required"),
+                             lanText("请先选择可信网络并启动仅 HTTPS。", "Select a trusted network and enable HTTPS only.")) {
+                host.lanMenu?.configureGateway()
+            }
+            return
+        }
+        let manager = server.directSessions
+        let alert = NSAlert()
+        alert.messageText = lanText("临时授权码", "Temporary passcode")
+        alert.informativeText = lanText("单次和自动换码模式只限制首次登录时间，锁定后原浏览器仍可用原码解锁。限时模式到期即断开，同时仅允许一个登录。生成新码会替换待用码，已连接会话继续有效。",
+            "Single and rotating codes have a first-login deadline. Unlock in the same browser with the original code. Timed access allows one login at a time and ends at expiry. Replacing a pending code keeps active sessions.")
+        let value = NSTextField(labelWithString: "")
+        value.font = .monospacedDigitSystemFont(ofSize: 26, weight: .semibold)
+        value.isSelectable = true
+        let info = NSTextField(labelWithString: "")
+        info.textColor = .secondaryLabelColor
+        let mode = NSPopUpButton(frame: .zero, pullsDown: false)
+        for item in TemporaryMode.allCases { mode.addItem(withTitle: modeText(item)) }
+        let duration = NSPopUpButton(frame: .zero, pullsDown: false)
+        let times = [10, 30, 60, 120, 480, 1440]
+        for t in times {
+            duration.addItem(withTitle: t < 60 ? String(t) + lanText(" 分钟", " min") : String(t / 60) + lanText(" 小时", " h"))
+        }
+        duration.addItem(withTitle: lanText("自定义分钟数", "Custom minutes"))
+        mode.selectItem(at: nextMode.rawValue)
+        duration.selectItem(at: times.firstIndex(of: nextMinutes) ?? times.count)
+        let custom = NSTextField(string: times.contains(nextMinutes) ? "45" : String(nextMinutes))
+        custom.placeholderString = "1–1440"
+        custom.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        let controls = NSStackView(views: [duration, custom, NSTextField(labelWithString: lanText("自定义分钟", "custom min"))])
+        controls.orientation = .horizontal
+        alert.accessoryView = accessory([value, info, mode, controls], height: 146)
+        alert.addButton(withTitle: lanText("关闭", "Close"))
+        alert.addButton(withTitle: lanText("生成新码", "Generate"))
+        let copy = alert.addButton(withTitle: lanText("复制临时码", "Copy code"))
+        let revoke = alert.addButton(withTitle: lanText("撤销此码及其会话", "Revoke code and its session"))
+        var displayed: TemporarySummary?
+        func refresh() {
+            displayed = manager.pendingCode()
+            value.stringValue = displayed?.code ?? "—"
+            copy.isEnabled = displayed != nil
+            revoke.isEnabled = displayed != nil
+            custom.isEnabled = duration.indexOfSelectedItem == times.count
+            if let item = displayed {
+                info.stringValue = modeText(item.mode) + " · " + durationText(item.remaining) +
+                    (item.busy ? lanText(" · 使用中", " · In use") : lanText(" · 待登录", " · Ready"))
+            } else {
+                info.stringValue = lanText("暂无待用码。已使用的单次码请在会话管理中撤销。", "No pending code. Revoke used codes in Sessions.")
+            }
+        }
+        refresh()
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { refresh() }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        let choice = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        timer.invalidate()
+        if choice == 1 {
+            let minutes = duration.indexOfSelectedItem == times.count ? custom.integerValue : times[duration.indexOfSelectedItem]
+            guard (1...1440).contains(minutes) else {
+                NSAlert(error: LANHTTPS.Failure(lanText("请输入 1–1440 分钟。", "Enter 1–1440 minutes."))).runModal()
+                return
+            }
+            let selected = TemporaryMode.allCases[mode.indexOfSelectedItem]
+            nextMode = selected
+            nextMinutes = minutes
+            let revision = manager.issueRevision
+            saving = true
+            Task { @MainActor [self] in
+                let ok = await server.issueTemporary(mode: selected, seconds: minutes * 60, revision: revision)
+                saving = false
+                if ok { editTemporary() }
+                else { NSAlert(error: LANHTTPS.Failure(lanText("状态已改变，请核对 HTTPS 后重试。", "State changed. Check HTTPS and try again."))).runModal() }
+            }
+        } else if let displayed, displayed.id == manager.pendingCode()?.id {
+            if choice == 2 {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(displayed.code, forType: .string)
+            } else if choice == 3 {
+                manager.revokeGrant(displayed.id)
+                host.pruneDirect()
+            }
+        }
+    }
+
+    func manageSessions() {
+        guard let manager = host.sessionManager else { return }
+        while true {
+            let rows = manager.summaries()
+            let alert = NSAlert()
+            alert.messageText = lanText("直连会话", "Direct sessions") + " · " + String(rows.count)
+            alert.informativeText = lanText("选择一个登录进行管理。设备名仅供参考。锁定后需原码解锁，结束后单次码失效。撤销限时码将同时结束其登录。",
+                "Select a login. Device labels are informational. Lock requires the original code. Ending consumes single-use access. Revoking a timed code ends its session.")
+            let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+            for row in rows {
+                let kind = row.mode.map { modeText($0) } ?? (row.kind == .invitation ? lanText("邀请", "Invite") : lanText("固定", "Fixed"))
+                let state = row.locked ? lanText("已锁定", "Locked") : row.reconnecting ? lanText("等待重连", "Reconnecting") : lanText("在线", "Online")
+                picker.addItem(withTitle: String(row.id.uuidString.prefix(6)) + " · " + row.device + " · " + row.peer + " · " + kind + " · " + state)
+            }
+            if rows.isEmpty { picker.addItem(withTitle: lanText("暂无会话", "No sessions")) }
+            picker.isEnabled = !rows.isEmpty
+            picker.widthAnchor.constraint(equalToConstant: 395).isActive = true
+            let operation = NSPopUpButton(frame: .zero, pullsDown: false)
+            operation.addItems(withTitles: [lanText("锁定所选", "Lock selected"), lanText("结束所选", "End selected"),
+                lanText("撤销所选临时码", "Revoke selected temporary code"), lanText("撤销未使用的邀请", "Revoke unused invites"),
+                lanText("锁定全部并撤销待用码", "Lock all and cancel pending codes"),
+                lanText("结束全部并撤销待用码", "End all and cancel pending codes")])
+            operation.autoenablesItems = false
+            for index in 0..<3 { operation.item(at: index)?.isEnabled = !rows.isEmpty }
+            if rows.isEmpty { operation.selectItem(at: 3) }
+            alert.accessoryView = accessory([picker, operation], height: 66)
+            alert.addButton(withTitle: lanText("关闭", "Close"))
+            alert.addButton(withTitle: lanText("执行", "Apply"))
+            alert.addButton(withTitle: lanText("刷新", "Refresh"))
+            let result = alert.runModal()
+            if result == .alertThirdButtonReturn { continue }
+            guard result == .alertSecondButtonReturn else { return }
+            let index = picker.indexOfSelectedItem
+            let selected = rows.indices.contains(index) ? rows[index] : nil
+            switch operation.indexOfSelectedItem {
+            case 0: if let selected { manager.manage(selected.id, end: false) }
+            case 1: if let selected { manager.manage(selected.id, end: true) }
+            case 2:
+                if let grant = selected?.grantID { manager.revokeGrant(grant) }
+                else { NSAlert(error: LANHTTPS.Failure(lanText("请选择临时授权会话。", "Select a temporary session."))).runModal() }
+            case 3: manager.revokeInvites()
+            case 4: host.lockDirect()
+            case 5:
+                if confirmAction(lanText("结束全部直连会话？", "End all direct sessions?"),
+                                 lanText("固定码保留，所有临时码和未使用的邀请失效。", "Keeps the fixed code and revokes temporary codes and invitations.")) {
+                    host.endAllDirect()
+                }
+            default: break
+            }
+            host.pruneDirect()
+            model.refreshLocal()
+            model.notifyChange()
+        }
     }
 }

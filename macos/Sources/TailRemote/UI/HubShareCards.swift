@@ -408,6 +408,8 @@ final class DirectShareCard: NSObject {
     var onSelectAddress: ((String) -> Void)?
     var onCopyLink: (() -> Void)?
     var onCode: (() -> Void)?
+    var onTemporary: (() -> Void)?
+    var onSessions: (() -> Void)?
     var onIdle: (() -> Void)?
     var onRenew: (() -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
@@ -439,6 +441,8 @@ final class DirectShareCard: NSObject {
     private let address = HubTheme.makeLabel("", size: 13.5, weight: .medium, monospaced: true)
     private let copyAddress = ModernButton(variant: .primary, compact: false)
     private let codeButton = ModernButton(variant: .secondary, compact: true)
+    private let temporaryButton = ModernButton(variant: .secondary, compact: true)
+    private let sessionsButton = ModernButton(variant: .secondary, compact: true)
     private let idleButton = ModernButton(variant: .secondary, compact: true)
     private let timerButton = ModernButton(variant: .secondary, compact: true)
     private var expiry: Date?
@@ -551,6 +555,8 @@ final class DirectShareCard: NSObject {
         copyAddress.onClick = { [weak self] in self?.copyFixed() }
         copyAddress.configure(title: lanText("复制地址", "Copy address"), leadingSymbol: "doc.on.doc")
         codeButton.onClick = { [weak self] in self?.onCode?() }
+        temporaryButton.onClick = { [weak self] in self?.onTemporary?() }
+        sessionsButton.onClick = { [weak self] in self?.onSessions?() }
         idleButton.onClick = { [weak self] in self?.onIdle?() }
         timerButton.onClick = { [weak self] in self?.onRenew?() }
         timerButton.toolTip = lanText("刷新一次性二维码", "Refresh single-use QR code")
@@ -564,6 +570,8 @@ final class DirectShareCard: NSObject {
         expandedStack.addArrangedSubview(body)
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
         expandedStack.addArrangedSubview(actions)
+        expandedStack.addArrangedSubview(HubTheme.makeStack([temporaryButton, HubTheme.makeSpacer(), sessionsButton],
+                                                           orientation: .horizontal, alignment: .centerY, spacing: 8))
 
         aiRow.addArrangedSubview(aiCopyButton)
         aiRow.addArrangedSubview(HubTheme.makeSpacer(priority: .init(1)))
@@ -638,8 +646,11 @@ final class DirectShareCard: NSObject {
                             (https == nil ? lang.t("share.copyLink") : lanText("复制邀请链接", "Copy invite")),
                             leadingSymbol: state.directCopied ? "checkmark" : "link")
         copyButton.isEnabled = state.directShareURL != nil && (https == nil || iface?.invitation != nil)
-        let method = state.directToken.hasPrefix("tr-argon2id-") ? lanText("已设置", "Set") : lanText("兼容码", "Legacy")
-        codeButton.configure(title: lanText("授权码", "Passcode") + " · " + method, leadingSymbol: "key", trailingSymbol: "chevron.right")
+        temporaryButton.configure(title: lanText("临时授权码", "Temporary code"), leadingSymbol: "number", trailingSymbol: "chevron.right")
+        sessionsButton.configure(title: lanText("会话管理", "Sessions"), leadingSymbol: "desktopcomputer", trailingSymbol: "chevron.right")
+        let method = state.directToken.hasPrefix(DirectNetworkConfig.disabledPrefix) ? lanText("停用", "Off") :
+            state.directToken.hasPrefix("tr-argon2id-") ? lanText("已设置", "Set") : lanText("兼容码", "Legacy")
+        codeButton.configure(title: lanText("固定码", "Fixed") + " · " + method, leadingSymbol: "key", trailingSymbol: "chevron.right")
         let idle = state.idle.minutes == 0 ? lanText("关闭", "Off") : String(state.idle.minutes) + lanText(" 分钟", " min")
         idleButton.configure(title: lanText("空闲锁定", "Idle lock") + " · " + idle, leadingSymbol: "timer", trailingSymbol: "chevron.right")
         expiry = iface?.invitation.flatMap { GatewayViewModel.sessions?.invitationExpiry($0) }

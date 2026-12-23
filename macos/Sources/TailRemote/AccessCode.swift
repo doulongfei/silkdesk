@@ -2,6 +2,9 @@ import Foundation
 import Darwin
 
 extension DirectNetworkConfig {
+    static let disabledPrefix = "tr-argon2id-disabled:"
+    var fixedDisabled: Bool { token.hasPrefix(Self.disabledPrefix) }
+    var fixedVerifier: String { fixedDisabled ? String(token.dropFirst(Self.disabledPrefix.count)) : token }
     var protectedCode: Bool { token.hasPrefix("tr-argon2id-") }
 
     static func validNewCode(_ value: String) -> Bool {
@@ -49,13 +52,18 @@ struct IdlePolicy: Equatable, Sendable {
     static let choices = [5, 10, 15, 30, 60, 0]
     var minutes = 10
     var warn = true
+    var grace = 120
+    static let graceChoices = [60, 120, 300, 600]
     static var saved: Self {
         let settings = UserDefaults.standard
         let value = settings.object(forKey: "directIdle.minutes") as? Int ?? 10
+        let seconds = settings.integer(forKey: "directIdle.grace")
         return Self(minutes: choices.contains(value) ? value : 10,
-                    warn: settings.object(forKey: "directIdle.warn") as? Bool ?? true)
+                    warn: settings.object(forKey: "directIdle.warn") as? Bool ?? true,
+                    grace: graceChoices.contains(seconds) ? seconds : 120)
     }
     func save() {
+        UserDefaults.standard.set(grace, forKey: "directIdle.grace")
         UserDefaults.standard.set(minutes, forKey: "directIdle.minutes")
         UserDefaults.standard.set(warn, forKey: "directIdle.warn")
     }

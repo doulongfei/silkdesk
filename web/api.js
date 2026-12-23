@@ -40,7 +40,7 @@ export function getClientId(storage) {
   return id;
 }
 
-export async function api(path, method = 'GET', body, { signal } = {}) {
+export async function api(path, method = 'GET', body, { signal, loginID } = {}) {
   if (method === 'GET' && path === '/api/status' && body === undefined && window.__trInitialStatus) {
     const initial = window.__trInitialStatus;
     window.__trInitialStatus = null;
@@ -57,7 +57,8 @@ export async function api(path, method = 'GET', body, { signal } = {}) {
       response = await fetch(path, {
         method,
         cache: 'no-store',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+                   ...(loginID ? { 'X-Login-ID': loginID } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
       });

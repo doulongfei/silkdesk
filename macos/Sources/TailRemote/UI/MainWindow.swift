@@ -255,6 +255,8 @@ final class HubViewController: NSViewController {
         directCard.onSelectAddress = { [weak self] in self?.model.selectedDirectAddress = $0 }
         directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL() }
         directCard.onCode = { [weak self] in self?.lanSettings.editCode() }
+        directCard.onTemporary = { [weak self] in self?.lanSettings.editTemporary() }
+        directCard.onSessions = { [weak self] in self?.lanSettings.manageSessions() }
         directCard.onIdle = { [weak self] in self?.lanSettings.editIdle() }
         directCard.onRenew = { [weak self] in self?.model.refreshInvitation() }
         directCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.direct) }

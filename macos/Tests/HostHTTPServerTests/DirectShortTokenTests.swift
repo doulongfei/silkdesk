@@ -356,7 +356,52 @@ final class DirectShortTokenTests: XCTestCase {
         let logged = ["-b", "__Host-tr_gateway=" + sessionKey]
         XCTAssertTrue(try fetch("/api/session-lease", logged).contains(" 200 "))
         XCTAssertTrue(try fetch("/api/session-lock", logged + args + ["-X","POST"]).contains(" 204 "))
+        XCTAssertTrue(try fetch("/api/status", logged).contains("direct-locked"))
+        let unlocked = try fetch("/api/auth", logged + args + ["-d", #"{"token":"0123","unlock":true}"#])
+        XCTAssertTrue(unlocked.contains(" 200 "))
+        let renewed = try XCTUnwrap(unlocked.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
+        XCTAssertNotEqual(renewed, sessionKey)
         XCTAssertTrue(try fetch("/api/status", logged).contains(" 401 "))
+        XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=" + renewed]).contains(" 200 "))
+        var exclusive = dual
+        exclusive.only = true
+        _ = try await server.startGateway(GatewayPlan(options: exclusive, addresses: [address], hostname: "renamed.local"), vault: pinned, binary: binary)
+        let manager = server.directSessions
+        let generated = await server.issueTemporary(mode: .single, seconds: 600, revision: manager.issueRevision)
+        XCTAssertTrue(generated)
+        let temporary = try XCTUnwrap(manager.pendingCode()?.code)
+        let guestArgs = args + ["-d", "{\"token\":\"\(temporary)\"}"]
+        let guest = try fetch("/api/auth", guestArgs)
+        let guestKey = try XCTUnwrap(guest.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
+        let guestLogin = ["-b", "__Host-tr_gateway=" + guestKey]
+        XCTAssertNil(manager.pendingCode())
+        XCTAssertTrue(try fetch("/api/auth", guestArgs).contains(" 401 "))
+        XCTAssertTrue(try fetch("/api/session-lock", guestLogin + args + ["-X", "POST"]).contains(" 204 "))
+        XCTAssertTrue(try fetch("/api/session-state", guestLogin + args + ["-X", "POST"]).contains("temporary"))
+        let unlockArgs = args + ["-d", "{\"token\":\"\(temporary)\",\"unlock\":true}"]
+        XCTAssertTrue(try fetch("/api/auth", unlockArgs).contains(" 401 "))
+        let guestUnlock = try fetch("/api/auth", guestLogin + unlockArgs)
+        let finalKey = try XCTUnwrap(guestUnlock.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
+        XCTAssertNotEqual(guestKey, finalKey)
+        let finalLogin = ["-b", "__Host-tr_gateway=" + finalKey]
+        XCTAssertTrue(try fetch("/api/session-logout", finalLogin + ["-X", "POST"]).contains(" 403 "))
+        XCTAssertTrue(try fetch("/api/session-logout", finalLogin + args + ["-X", "POST"]).contains(" 204 "))
+        XCTAssertTrue(try fetch("/api/status", finalLogin).contains(" 401 "))
+        let rotateOK = await server.issueTemporary(mode: .rotating, seconds: 600, revision: manager.issueRevision)
+        XCTAssertTrue(rotateOK)
+        let original = try XCTUnwrap(manager.pendingCode()?.code)
+        let rotation = try fetch("/api/auth", args + ["-d", "{\"token\":\"\(original)\"}"])
+        XCTAssertTrue(rotation.contains(" 200 "))
+        for _ in 0..<100 {
+            if manager.pendingCode() != nil { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let replacement = try XCTUnwrap(manager.pendingCode())
+        XCTAssertNotEqual(replacement.code, original)
+        XCTAssertEqual(replacement.mode, .rotating)
+        let oldTab = ["-b", "__Host-tr_gateway=" + renewed, "-H", "X-Login-ID: stale", "-X", "POST"]
+        XCTAssertTrue(try fetch("/api/session-logout", oldTab + args).contains(" 401 "))
+        XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=" + renewed]).contains(" 200 "))
         for _ in 0..<5 {
             XCTAssertTrue(try fetch("/api/auth", ["-d", #"{"token":"1111"}"#] + args).contains(" 401 "))
         }

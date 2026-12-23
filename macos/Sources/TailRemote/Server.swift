@@ -270,7 +270,7 @@ actor HostHTTPServer {
 
         func install() {
             if config.token != directConfig.token {
-                directSessions.reset()
+                directSessions.fixedChanged()
                 passcodeFailures = 0
                 retryPasscodeAt = .distantPast
             }

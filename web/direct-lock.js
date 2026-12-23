@@ -47,9 +47,55 @@ export function installLock({ api, t, shutdown }) {
   const screen = el('lockedScreen'), prompt = el('leaseWarning'), button = el('lockDirect');
   const guard = el('leaseGuard');
   guard.oncancel = event => event.preventDefault();
-  let locked = false, timer;
+  const logout = el('logoutDirect'), leave = el('lockLeave'), form = el('lockForm');
+  let loginID, invitation = false, locked = false, timer, ended = false, leaving = false, inspecting = false;
+  // A locked cookie can query its own state but cannot access media or files.
+  // This heartbeat is distinct from input and never extends the idle deadline.
+  function finish(message) {
+    clearInterval(timer);
+    ended = true;
+    form.hidden = true;
+    el('lockHint').textContent = t(message);
+    leave.textContent = t('lock.signIn');
+    leave.focus();
+  }
+  async function inspect() {
+    if (!locked || ended || leaving || inspecting) return;
+    inspecting = true;
+    try {
+      const state = await api('/api/session-state', 'POST', {}, { loginID, signal: AbortSignal.timeout(4500) });
+      if (ended || leaving) return;
+      loginID ??= state.id;
+      if (!state.locked || state.id !== loginID) { finish('lock.ended'); return; }
+      if (state.kind === 'invitation') { invitation = true; finish('lock.invite'); return; }
+      el('lockHint').textContent = t(state.kind === 'temporary' ? 'lock.temp' : 'lock.hint');
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) finish('lock.ended');
+    } finally { inspecting = false; }
+  }
+  async function signOut() {
+    if (ended && !invitation) { location.replace(location.pathname); return; }
+    if (leaving || (!locked && !window.confirm(t('lock.endConfirm')))) return;
+    leaving = true;
+    try {
+      await api('/api/session-logout', 'POST', {}, { loginID, signal: AbortSignal.timeout(8000) });
+      clearInterval(timer);
+      if (!locked) shutdown();
+      location.replace(location.pathname);
+    } catch (e) {
+      leaving = false;
+      if (e.code === 'direct-ended') { location.replace(location.pathname); return; }
+      if (locked) el('lockError').textContent = t('lock.logoutFailed');
+      else window.alert(t('lock.logoutFailed'));
+    }
+  }
+  logout.onclick = signOut;
   const watch = watchLease({
-    read: () => api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(4500) }),
+    read: async () => {
+      const lease = await api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(4500), loginID });
+      loginID ??= lease.id;
+      return lease;
+    },
     warn(seconds) {
       prompt.hidden = !seconds;
       if (seconds) prompt.textContent = t('lock.warn', { seconds });
@@ -60,7 +106,7 @@ export function installLock({ api, t, shutdown }) {
     },
     lock: () => show(),
   });
-  function stop() { clearInterval(timer); watch.stop(); button.hidden = true; }
+  function stop() { clearInterval(timer); watch.stop(); button.hidden = logout.hidden = true; }
   function show() {
     if (locked) return;
     locked = true;
@@ -69,11 +115,13 @@ export function installLock({ api, t, shutdown }) {
     screen.showModal();
     shutdown();
     el('lockCode').focus();
+    timer = setInterval(inspect, 10000);
+    void inspect();
   }
   button.onclick = async () => {
     button.disabled = true;
     try {
-      await api('/api/session-lock', 'POST', {});
+      await api('/api/session-lock', 'POST', {}, { loginID });
       show();
     } catch (e) {
       if (e.status === 401) show();
@@ -81,24 +129,25 @@ export function installLock({ api, t, shutdown }) {
     }
   };
   screen.oncancel = event => event.preventDefault();
-  el('lockLeave').onclick = () => location.replace('about:blank');
+  leave.onclick = signOut;
   el('lockForm').onsubmit = async event => {
     event.preventDefault();
     const input = el('lockCode'), submit = el('lockSubmit');
-    if (!input.value || submit.disabled) return;
+    if (ended || leaving || !input.value || submit.disabled) return;
     submit.disabled = true;
     try {
-      await api('/api/auth', 'POST', { token: input.value });
+      await api('/api/auth', 'POST', { token: input.value, unlock: true }, { loginID });
       input.value = '';
       location.reload();
     } catch (error) {
       input.value = '';
+      if (error.code === 'direct-ended') { finish('lock.ended'); return; }
       el('lockError').textContent = error.status === 429 ? t('lock.rate') : error.message;
       input.focus();
       submit.disabled = false;
     }
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) void watch.tick(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (locked) void inspect(); else void watch.tick(true); } });
   window.addEventListener('tailremote:locked', show);
   return {
     get locked() { return locked; },
@@ -107,7 +156,7 @@ export function installLock({ api, t, shutdown }) {
       if (locked) return;
       stop();
       if (!enabled) return;
-      button.hidden = false;
+      button.hidden = logout.hidden = false;
       void watch.start();
       timer = setInterval(() => void watch.tick(), 1000);
     },

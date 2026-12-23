@@ -1,7 +1,36 @@
 import Foundation
 
 extension HostHTTPServer {
-    private struct LoginScope { let access: DirectAccess; let peer: String }
+    private struct LoginScope {
+        let access: DirectAccess
+        let peer: String
+        let device: String
+        let cookie: String?
+    }
+
+    private static func deviceName(_ agent: String) -> String {
+        let os = agent.contains("Windows") ? "Windows" : agent.contains("Android") ? "Android" :
+            (agent.contains("iPhone") || agent.contains("iPad")) ? "iOS" : agent.contains("Macintosh") ? "Mac" : "Client"
+        let browser = agent.contains("Edg/") ? "Edge" : agent.contains("Firefox/") ? "Firefox" :
+            agent.contains("Chrome/") ? "Chrome" : agent.contains("Safari/") ? "Safari" : "Browser"
+        return os + " · " + browser
+    }
+
+    // Mac UI and automatic rotation share the same policy. Never deliver
+    // plaintext temporary codes through the HTTP control plane.
+    func issueTemporary(mode: TemporaryMode, seconds: Int, revision: UUID) async -> Bool {
+        guard directConfig.enabled, let plan = gatewayPlan, plan.options.only else { return false }
+        let generation = directGeneration
+        let value = TemporaryCodeManager.generate()
+        if directConfig.protectedCode {
+            let verifier = directConfig.fixedVerifier
+            if !verifier.isEmpty {
+                guard let result = try? await AccessCode.shared.process(value, against: verifier), result != "ok" else { return false }
+            }
+        } else if DirectNetworkConfig.tokenMatches(value, expected: directConfig.token) { return false }
+        guard directGeneration == generation, gatewayPlan == plan, directConfig.enabled else { return false }
+        return directSessions.issue(value, mode: mode, seconds: seconds, identity: plan.options.identity, revision: revision)
+    }
     private static let directCookieName = "tr_direct"
     private static let authWindowSeconds: TimeInterval = 60
     private static let authMaxFailures = 5
@@ -45,15 +74,39 @@ extension HostHTTPServer {
         }
         let mediaHost = access.identity != nil ? localIP : host
         let session = access.identity != nil
-        let scope = LoginScope(access: access, peer: peerIP)
+        let scope = LoginScope(access: access, peer: peerIP, device: Self.deviceName(headers["user-agent"] ?? ""),
+                               cookie: extractDirectCookie(request, secure: secure, session: session))
+        if let expected = headers["x-login-id"],
+           request.path.hasPrefix("/api/session-") || request.path == "/api/auth" {
+            let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
+            guard active?.id.uuidString == expected else {
+                return .error("Session changed.", status: 401, code: "direct-ended", authRequired: true)
+            }
+        }
+        if request.method == "POST", ["/api/session-logout", "/api/session-state"].contains(request.path) {
+            guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }
+            let state = scope.cookie.flatMap {
+                directSessions.state($0, access: access, peer: peerIP, heartbeat: true)
+            }
+            if request.path == "/api/session-logout" {
+                if let state { directSessions.revoke(state.id) }
+                return HostResponse(status: 204, headers: ["cache-control": "no-store",
+                    "set-cookie": makeClearDirectCookie(secure: secure, session: session)])
+            }
+            guard let state else { return .error("Session ended.", status: 401, code: "direct-ended") }
+            return (try? .json(["locked": state.locked, "kind": state.kind.rawValue, "id": state.id.uuidString])) ??
+                .error("No state", status: 500)
+        }
         if request.method == "GET", request.path.hasPrefix("/invite/") {
             let ticket = String(request.path.dropFirst("/invite/".count))
-            guard transport == .gateway, directSessions.redeem(ticket, origin: origin, access: access) else {
+            guard transport == .gateway,
+                  let key = directSessions.loginWithInvite(ticket, origin: origin, access: access, peer: peerIP,
+                                                          device: scope.device, replacing: scope.cookie) else {
                 return .error("Invitation expired or already used. Request a new link.", status: 403)
             }
             return HostResponse(status: 302, headers: [
                 "location": "/", "cache-control": "no-store", "referrer-policy": "no-referrer",
-                "set-cookie": makeDirectCookie(token: directConfig.token, secure: true, scope: scope)
+                "set-cookie": sessionCookie(key, secure: true, session: true)
             ])
         }
 
@@ -118,11 +171,18 @@ extension HostHTTPServer {
 
         var authenticated = false
         var clearStaleCookie = false
-        if let cookieValue = extractDirectCookie(request, secure: secure, session: session) {
-            if let retryAfter = rateLimitRetryAfter(peerIP) {
-                return rateLimitedResponse(retryAfter: retryAfter)
-            }
+        if let cookieValue = scope.cookie {
+            if !session, let retry = rateLimitRetryAfter(peerIP) { return rateLimitedResponse(retryAfter: retry) }
             let bound = directSessions.authenticated(cookieValue, access: access, peer: peerIP)
+            let state = directSessions.state(cookieValue, access: access, peer: peerIP,
+                                             heartbeat: request.path == "/api/session-lease")
+            if state?.locked == true {
+                if request.path.hasPrefix("/api/") {
+                    return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
+                }
+                return await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP,
+                                      hostHeader: mediaHost, directAccess: nil, inlineStatus: false)
+            }
             if let bound {
                 access = bound
                 authenticated = true
@@ -140,8 +200,15 @@ extension HostHTTPServer {
         }
         if request.path.hasPrefix("/api/"), !authenticated {
             var extra: [String: String] = [:]
-            if clearStaleCookie { extra["Set-Cookie"] = makeClearDirectCookie(secure: secure, session: session) }
-            return .error("Authentication required.", status: 401, code: clearStaleCookie ? "direct-locked" : nil, authRequired: true, extraHeaders: extra)
+            if clearStaleCookie {
+                extra["cache-control"] = "no-store"
+                // Never let a late 401 for the previous opaque cookie clear a
+                // freshly rotated session in another tab.
+                if !session && scope.cookie?.utf8.count != 64 {
+                    extra["Set-Cookie"] = makeClearDirectCookie(secure: secure, session: false)
+                }
+            }
+            return .error("Authentication required.", status: 401, code: clearStaleCookie ? "direct-ended" : nil, authRequired: true, extraHeaders: extra)
         }
         if let id = access.authID {
             if request.path == "/api/session-lease", request.method == "GET",
@@ -150,22 +217,16 @@ extension HostHTTPServer {
             }
             if request.path == "/api/session-lock", request.method == "POST" {
                 guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }
-                directSessions.revoke(id)
-                return HostResponse(status: 204, headers: ["cache-control": "no-store",
-                    "set-cookie": makeClearDirectCookie(secure: secure, session: session)])
+                directSessions.lockLogin(id)
+                return HostResponse(status: 204, headers: ["cache-control": "no-store"])
             }
         }
         if request.path == "/api/peers" {
             return .error("Tailnet access required.", status: 403)
         }
 
-        let resp = await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP, hostHeader: mediaHost, directAccess: access, inlineStatus: authenticated)
-        if clearStaleCookie {
-            var respHeaders = resp.headers
-            respHeaders["set-cookie"] = makeClearDirectCookie(secure: secure, session: session)
-            return HostResponse(status: resp.status, headers: respHeaders, body: resp.body, file: resp.file)
-        }
-        return resp
+        return await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP,
+                              hostHeader: mediaHost, directAccess: access, inlineStatus: authenticated)
     }
 
     private func makeBootstrapResponse(base: HostResponse, path: String, token: String, secure: Bool, scope: LoginScope) -> HostResponse {
@@ -267,44 +328,72 @@ extension HostHTTPServer {
         }
         let candidate = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = directConfig.token
-        let valid: Bool
-        if directConfig.protectedCode {
-            guard secure, scope.access.transport == .gateway else { return .error("HTTPS required.", status: 403) }
-            // One in-flight check and a host-wide budget in addition to the per-peer limit.
-            if checkingPasscode { return rateLimitedResponse(retryAfter: 1) }
-            if retryPasscodeAt > Date() {
-                return rateLimitedResponse(retryAfter: max(1, Int(ceil(retryPasscodeAt.timeIntervalSinceNow))))
+        let gateway = secure && scope.access.transport == .gateway
+        let plan = scope.access.transport == .http ? httpPolicy : gatewayPlan
+        guard scope.access.allowed(by: plan) else { return .error("Direct access changed.", status: 401) }
+        let unlock = JSONObject.bool(dict, "unlock") == true
+        let prior = scope.cookie.flatMap { directSessions.state($0, access: scope.access, peer: peerIP) }
+        if unlock && prior?.locked != true {
+            return .error("Session ended.", status: 401, code: "direct-ended", authRequired: true)
+        }
+        if checkingPasscode { return rateLimitedResponse(retryAfter: 1) }
+        if retryPasscodeAt > Date() {
+            return rateLimitedResponse(retryAfter: max(1, Int(ceil(retryPasscodeAt.timeIntervalSinceNow))))
+        }
+        var value: String?
+        if gateway, plan?.options.only == true {
+            if unlock, prior?.kind == .temporary, let cookie = scope.cookie {
+                value = directSessions.unlock(cookie, access: scope.access, peer: peerIP,
+                                              candidate: candidate, fixedVerified: false)
+            } else if !unlock, let login = directSessions.admitTemporary(candidate, access: scope.access,
+                                                                         peer: peerIP, device: scope.device) {
+                value = login.cookie
+                if let seconds = login.rotate {
+                    let revision = login.revision
+                    Task { _ = await self.issueTemporary(mode: .rotating, seconds: seconds, revision: revision) }
+                }
             }
-            let generation = directGeneration
-            checkingPasscode = true
-            valid = (try? await AccessCode.shared.process(candidate, against: current)) == "ok"
-            checkingPasscode = false
-            guard generation == directGeneration, current == directConfig.token, directConfig.enabled,
-                  scope.access.allowed(by: gatewayPlan) else {
-                return .error("Direct access changed.", status: 401, authRequired: true)
+        }
+        if value == nil, !directConfig.fixedDisabled, !unlock || prior?.kind == .fixed {
+            let valid: Bool
+            if directConfig.protectedCode {
+                guard gateway else { return .error("HTTPS required.", status: 403) }
+                let generation = directGeneration
+                checkingPasscode = true
+                valid = (try? await AccessCode.shared.process(candidate, against: current)) == "ok"
+                checkingPasscode = false
+                guard generation == directGeneration, current == directConfig.token, directConfig.enabled,
+                      scope.access.allowed(by: gatewayPlan) else {
+                    return .error("Direct access changed.", status: 401, authRequired: true)
+                }
+            } else {
+                valid = DirectNetworkConfig.tokenMatches(candidate, expected: current)
             }
-            if valid { passcodeFailures = 0 }
-            else {
+            if valid {
+                if unlock, let cookie = scope.cookie {
+                    value = directSessions.unlock(cookie, access: scope.access, peer: peerIP,
+                                                  candidate: candidate, fixedVerified: true)
+                } else if !unlock {
+                    value = directSessions.create(access: scope.access, peer: peerIP, device: scope.device)
+                }
+            }
+        }
+        guard let value else {
+            if gateway {
                 passcodeFailures = min(10, passcodeFailures + 1)
                 if passcodeFailures >= 5 {
                     retryPasscodeAt = Date().addingTimeInterval(Double(min(900, 60 << (passcodeFailures - 5))))
                 }
             }
-        } else {
-            valid = DirectNetworkConfig.tokenMatches(candidate, expected: current)
-        }
-        guard valid else {
             recordAuthFailure(peerIP)
             return .error("Incorrect passcode.", status: 401, authRequired: true)
         }
+        if !unlock, let prior { directSessions.revoke(prior.id) }
+        if gateway { passcodeFailures = 0 }
         clearAuthFailures(peerIP)
-        do {
-            return try .json(["ok": true], status: 200, extraHeaders: [
-                "Set-Cookie": makeDirectCookie(token: directConfig.token, secure: secure, scope: scope)
-            ])
-        } catch {
-            return .error(error.localizedDescription, status: 500)
-        }
+        return (try? .json(["ok": true], status: 200, extraHeaders: [
+            "Set-Cookie": sessionCookie(value, secure: secure, session: scope.access.identity != nil)
+        ])) ?? .error("Session creation failed.", status: 500)
     }
 
     private func extractDirectCookie(_ request: HTTPRequest, secure: Bool, session: Bool) -> String? {
@@ -326,12 +415,19 @@ extension HostHTTPServer {
 
     private func makeDirectCookie(token: String, secure: Bool, scope: LoginScope) -> String {
         let managed = scope.access.identity != nil
-        let name = Self.cookieName(secure, session: managed)
         let plan = scope.access.transport == .http ? httpPolicy : gatewayPlan
         guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: plan),
-              let value = directSessions.create(access: scope.access, peer: scope.peer) else {
+              let value = directSessions.create(access: scope.access, peer: scope.peer, device: scope.device) else {
             return makeClearDirectCookie(secure: secure, session: managed)
         }
+        if let cookie = scope.cookie, let prior = directSessions.state(cookie, access: scope.access, peer: scope.peer) {
+            directSessions.revoke(prior.id)
+        }
+        return sessionCookie(value, secure: secure, session: managed)
+    }
+
+    private func sessionCookie(_ value: String, secure: Bool, session: Bool) -> String {
+        let name = Self.cookieName(secure, session: session)
         return "\(name)=\(value);\(secure ? " Secure;" : "") HttpOnly; SameSite=Lax; Path=/; Max-Age=86400"
     }
 

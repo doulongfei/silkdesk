@@ -142,13 +142,13 @@
           <rect x="15" y="23" width="22" height="16" rx="3" stroke="#76bfff" stroke-width="2.5"/>
         </svg>
         <h2 id="lockedTitle" data-i18n="lock.title">Remote session locked</h2>
-        <p data-i18n="lock.hint">Enter your TailRemote passcode, not your macOS password.</p>
+        <p id="lockHint" data-i18n="lock.hint">Enter your TailRemote passcode, not your macOS password.</p>
         <form id="lockForm">
           <input id="lockCode" type="password" autocomplete="off" data-i18n-placeholder="lock.code" data-i18n-aria="lock.code" required />
           <button id="lockSubmit" type="submit" data-i18n="lock.submit">Unlock and reconnect</button>
-          <div id="lockError" role="alert"></div>
         </form>
-        <button id="lockLeave" type="button" data-i18n="lock.leave">Disconnect</button>
+        <div id="lockError" role="alert"></div>
+        <button id="lockLeave" type="button" data-i18n="lock.logout">Sign out</button>
       </dialog>
       <div id="connection" role="status">
         <div class="connectionCard">
@@ -259,6 +259,7 @@
           </svg>
         </button>
         <span class="divider" aria-hidden="true"></span>
+        <button id="logoutDirect" type="button" hidden data-i18n="lock.logout">Sign out</button>
         <button id="lockDirect" type="button" hidden data-i18n="lock.now">Lock</button>
         <button id="full" aria-label="Toggle full screen" data-i18n-aria="toolbar.fullscreenAria">
           <svg class="icon icon-enter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -40,7 +40,7 @@ struct DirectNetworkConfig: Equatable, Sendable {
         self.port = UInt16(port)
         if dict["passcodeVerifier"] != nil {
             let record = dict["passcodeVerifier"] as? String ?? ""
-            self.enabled = record.hasPrefix("tr-argon2id-v1:") && JSONObject.bool(dict, "passcodeEnabled") == true
+            self.enabled = (record.hasPrefix("tr-argon2id-v1:") || record.hasPrefix(Self.disabledPrefix)) && JSONObject.bool(dict, "passcodeEnabled") == true
             self.token = record.hasPrefix("tr-argon2id-") ? record : "tr-argon2id-invalid"
         } else {
             self.enabled = enabled

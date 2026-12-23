@@ -52,8 +52,17 @@ final class HostController {
     }
 
     func lockDirect() {
+        sessionManager?.lockAll()
+        media.endDirectViewers()
+    }
+
+    func endAllDirect() {
         sessionManager?.reset()
         media.endDirectViewers()
+    }
+
+    func pruneDirect() {
+        media.enforceDirectAccess(plan: allowedPlan, validIDs: sessionManager?.validIDs() ?? [])
     }
 
     func enforceDirectAccess(_ plan: GatewayPlan?, manager: DirectSessionManager) {
@@ -193,7 +202,7 @@ final class HostController {
         do {
             var prepared = try buildNextDirectConfig(enabled: enabled, port: port, rotateToken: rotateToken)
             if let credential {
-                guard GatewayOptions.saved?.only == true, credential.hasPrefix("tr-argon2id-v1:") else {
+                guard GatewayOptions.saved?.only == true, (credential.hasPrefix("tr-argon2id-v1:") || credential.hasPrefix(DirectNetworkConfig.disabledPrefix)) else {
                     throw LANHTTPS.Failure("Enable HTTPS only · 请先启用仅 HTTPS 模式")
                 }
                 prepared.token = credential
@@ -218,8 +227,10 @@ final class HostController {
             }
             do {
                 try SettingsStore.saveDirectNetwork(next)
-                if !next.enabled || next.token != self.directConfig.token {
+                if !next.enabled {
                     self.media.endDirectViewers()
+                } else if next.token != self.directConfig.token {
+                    self.pruneDirect()
                 }
                 self.directListening = next.enabled
                 self.directConfig = next

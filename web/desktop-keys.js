@@ -54,6 +54,7 @@ export function shortcut(event, prefix, displays, currentId) {
       event.keyCode === 229 || event.getModifierState?.('AltGraph')) return null;
   if (event.altKey !== (prefix === 'Ctrl+Alt') || event.shiftKey !== (prefix === 'Ctrl+Shift')) return null;
   if (event.code === 'KeyE') return { remoteKey: 'Escape' };
+  if (event.code === 'KeyA') return { previousApp: true };
   if (event.code === 'KeyK') return { capture: true };
   if (event.code === 'KeyZ') return { release: true };
   if (event.code === 'KeyM') return { keyboardPanel: true };
@@ -103,7 +104,7 @@ export function keyboardLockController(onState) {
 // Only handle an Alt+Tab chord actually delivered to the viewer. Right Alt
 // and IME events remain available for alternate keyboard layouts.
 export function macSwitcher(event, held, settings) {
-  return settings.altTab !== false && event.code === 'Tab' && event.altKey &&
+  return settings.altTab !== false && !settings.map?.AltLeft && event.code === 'Tab' && event.altKey &&
     held.has('AltLeft') && !held.has('AltRight') && !event.ctrlKey && !event.metaKey &&
     !event.isComposing && event.keyCode !== 229 && !event.getModifierState?.('AltGraph');
 }

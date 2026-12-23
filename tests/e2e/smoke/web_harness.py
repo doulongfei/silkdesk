@@ -576,6 +576,50 @@ def run_swap_ctrl_cmd_check(
             expected += [[5, "MetaRight", 8], [5, "KeyS", 8], [6, "MetaRight", 0], [6, "KeyS", 0]]
             if routed != ["MetaRight → ControlRight", expected]:
                 raise RuntimeError(f"Symmetric shortcut routing mismatch: {routed!r}")
+            # Use a genuine Chromium Fullscreen API session on loopback. DevTools
+            # input verifies browser routing, not physical Windows shell shortcuts.
+            cdp.call("Page.bringToFront", session_id=session_id)
+            cdp.evaluate(
+                """(() => {
+                  delete document.fullscreenElement;
+                  const stage = document.getElementById('stage');
+                  stage.focus();
+                  window.__swapKeyFrames.length = 0;
+                  for (const type of ['keydown','keyup']) stage.dispatchEvent(new KeyboardEvent(
+                    type, {code:'KeyF', key:'f', ctrlKey:true, altKey:true, bubbles:true, cancelable:true}));
+                })()""", session_id, user_gesture=True,
+            )
+            wait_until(
+                lambda: cdp.evaluate("""document.fullscreenElement === document.getElementById('viewer') &&
+                    ['locked','requested','rejected','unavailable'].includes(document.getElementById('keyboardButton').dataset.lock)""", session_id),
+                "Chrome fullscreen or keyboard capture did not settle",
+            )
+            state = cdp.evaluate("document.getElementById('keyboardButton').dataset.lock", session_id)
+            print(f"Chromium fullscreen keyboard capture on loopback = {state}")
+            if state == "locked":
+                for kind in ("rawKeyDown", "keyUp"):
+                    cdp.call("Input.dispatchKeyEvent", {
+                        "type": kind, "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27,
+                    }, session_id=session_id)
+            else:
+                cdp.evaluate("document.getElementById('remoteEsc').click()", session_id)
+            real = cdp.evaluate(
+                """(() => {
+                  const fs = document.fullscreenElement?.id;
+                  const stage = document.getElementById('stage');
+                  for (const code of ['KeyA','KeyZ']) for (const type of ['keydown','keyup']) {
+                    stage.dispatchEvent(new KeyboardEvent(type,
+                      {code, ctrlKey:true, altKey:true, bubbles:true, cancelable:true}));
+                  }
+                  return [fs, window.__swapKeyFrames.splice(0).map(f => [f.op,f.code,f.mods])];
+                })()""", session_id,
+            )
+            if real != ["viewer", escape + [[5,"MetaLeft",8], [5,"Tab",8], [6,"Tab",8], [6,"MetaLeft",0]]]:
+                raise RuntimeError(f"Chrome fullscreen remote input failed ({state}): {real!r}")
+            wait_until(
+                lambda: cdp.evaluate("!document.fullscreenElement && document.getElementById('keyboardButton').dataset.lock === 'off'", session_id),
+                "Keyboard release did not exit fullscreen",
+            )
             # Exercise the actual viewer and capture its outgoing data-channel frames.
             result = cdp.evaluate(
                 """(() => {

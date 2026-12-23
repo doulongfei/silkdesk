@@ -32,7 +32,7 @@ test('only unmodified remote Command shortcuts synchronize the Mac clipboard', (
 });
 
 test('viewer controls and optional app switcher preserve AltGr and composition', () => {
-  for (const [code, name] of [['KeyM','keyboardPanel'],['KeyK','capture'],['KeyZ','release']]) {
+  for (const [code, name] of [['KeyA','previousApp'],['KeyM','keyboardPanel'],['KeyK','capture'],['KeyZ','release']]) {
     const event = { code, ctrlKey:true, altKey:true, shiftKey:false };
     assert.deepEqual(shortcut(event, 'Ctrl+Alt', [], null), { [name]:true });
     assert.equal(shortcut(event, 'off', [], null), null);
@@ -41,6 +41,7 @@ test('viewer controls and optional app switcher preserve AltGr and composition',
   const left = new Set(['AltLeft']);
   assert.ok(macSwitcher({...tab, shiftKey:true}, left, {}));
   assert.ok(!macSwitcher(tab, left, {altTab:false}));
+  assert.ok(!macSwitcher(tab, left, {map:{AltLeft:'Control'}}));
   assert.ok(!macSwitcher(tab, new Set(['AltRight']), {}));
   for (const fields of [{ctrlKey:true},{isComposing:true},{getModifierState:() => true}])
     assert.ok(!macSwitcher({...tab,...fields}, left, {}));

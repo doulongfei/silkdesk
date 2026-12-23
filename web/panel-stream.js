@@ -91,8 +91,8 @@ export function renderDesktopKeys(details, input, closePanel, preview) {
     keys.prefix = value;
     input.saveDesktopKeys();
   });
-  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc，M 键盘面板，K 切换捕获，Z 释放并退出全屏。先识别快捷键，再映射按键。'
-    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, E for Esc, M for keyboard, K for capture, Z to release and exit. Shortcuts use physical keys before remapping.';
+  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc，A 切回上一应用，M 键盘面板，K 切换捕获，Z 释放并退出全屏。先识别快捷键，再映射按键。'
+    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, E for Esc, A for the previous app, M for keyboard, K for capture, Z to release and exit. Shortcuts use physical keys before remapping.';
   group.append(el('p', hint, 'sub'));
   const options = [['', zh ? '跟随默认设置' : 'Use default'], ['Meta', '⌘ Command'], ['Alt', '⌥ Option'], ['Control', '⌃ Control']];
   for (const code of sources) {

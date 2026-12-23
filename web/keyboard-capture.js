@@ -32,7 +32,13 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     suspended = false;
     if (enabled() && window.isSecureContext && !navigator.keyboard?.lock) {
       // Unsupported dictionary members are ignored by older browsers.
-      await viewer.requestFullscreen({ get keyboardLock() { standard = true; return 'browser'; } });
+      try {
+        await viewer.requestFullscreen({ get keyboardLock() { standard = true; return 'browser'; } });
+      } catch (error) {
+        standard = false;
+        if (!['TypeError', 'NotSupportedError'].includes(error.name)) throw error;
+        await viewer.requestFullscreen();
+      }
     } else await viewer.requestFullscreen();
   }
   async function release(exit = false) {

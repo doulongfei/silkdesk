@@ -556,7 +556,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       switchingApp = true;
     }
     const possiblePrefix = down && !event.repeat && useDesktopKeys() && !isAppleClient &&
-      (raw === 'AltLeft' || (desktopKeys.prefix !== 'off' &&
+      ((raw === 'AltLeft' && (desktopKeys.prefix === 'Ctrl+Alt' || desktopKeys.altTab !== false)) || (desktopKeys.prefix !== 'off' &&
         (raw.startsWith('Control') || (desktopKeys.prefix === 'Ctrl+Shift' && raw.startsWith('Shift')))));
     if (!possiblePrefix && prefixDown.size) drainPrefix();
     let code;
@@ -586,7 +586,6 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       }
       if (!code) return;
     }
-    const rawMods = rawEventModifiers(event);
     const mods = eventModifiers(event);
     if (down && getHost?.()?.platform === 'windows' &&
         (mods & 2) && (mods & 4) && !(mods & 8) &&

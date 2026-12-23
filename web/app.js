@@ -606,8 +606,9 @@ function startViewer() {
     getHost,
     getSwapCtrlCmd,
     getDisplay,
-    runShortcut: ({ display: target, fullscreen, capture: toggle, release, keyboardPanel }) => {
+    runShortcut: ({ display: target, fullscreen, capture: toggle, release, keyboardPanel, previousApp }) => {
       if (fullscreen) $('full').click();
+      else if (previousApp) input.keyCombo('MetaLeft', 'Tab');
       else if (release) void capture.release(true).catch(err => transfer.showToast(err.message));
       else if (toggle) {
         if (input.desktopKeys.capture === false) {

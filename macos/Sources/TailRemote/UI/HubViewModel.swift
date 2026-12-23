@@ -622,7 +622,7 @@ final class HubViewModel {
         var aiContext: String {
             self == .launchAtLogin ? "Launch at Login (SMAppService.mainApp)" : "Remote Unlock (SMAppService.daemon)"
         }
-        var extraStatus: String {
+        @MainActor var extraStatus: String {
             self == .launchAtLogin ? "" : ", plist=\(PrivilegedDaemonService.plistName)"
         }
     }

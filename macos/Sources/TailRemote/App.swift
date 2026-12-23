@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         super.init()
     }
     private var server: HostHTTPServer!
+    private let lanHTTPS = LANHTTPSMenu()
     private var startupError: String?
     private var peers: [DesktopPeer] = []
     private var discoveryMessage: String = AppLanguage.t("menu.looking")
@@ -136,11 +137,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
         )
-        host.onDirectConfigChanged = { [server] config, done in
+        host.onDirectConfigChanged = { [server, lanHTTPS] config, done in
             guard let server else { done(nil); return }
             Task {
                 do {
                     try await server.configureDirect(config)
+                    await lanHTTPS.sync(server, enabled: config.enabled)
                     await MainActor.run { done(nil) }
                 } catch {
                     await MainActor.run { done(error) }
@@ -366,6 +368,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.open"), action: #selector(openMainWindow), keyEquivalent: ",").target = self
+        lanHTTPS.append(to: menu)
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }

@@ -158,6 +158,7 @@ actor TailHTTPServer {
     typealias Handler = @Sendable (HTTPRequest) async -> HostResponse
     private let host: String
     private let port: UInt16
+    private let identity: LANIdentity?
     private let reuse: Bool
     private let timeout: TimeInterval
     private let pacer: HTTPTransferPacer
@@ -171,7 +172,8 @@ actor TailHTTPServer {
     private var transfers: [UUID: Task<Void, Never>] = [:]
     private(set) var listeningPort: UInt16?
 
-    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared) {
+    init(host: String, port: UInt16, reuse: Bool = false, timeout: TimeInterval = 300, pacer: HTTPTransferPacer = .shared, identity: LANIdentity? = nil) {
+        self.identity = identity
         self.host = host; self.port = port; self.reuse = reuse; self.timeout = timeout; self.pacer = pacer
     }
     func waitUntilListening() async throws {
@@ -180,7 +182,7 @@ actor TailHTTPServer {
     }
     func run(handler: @escaping Handler) async throws {
         do {
-            let parameters = NWParameters.tcp
+            let parameters = identity?.parameters() ?? NWParameters.tcp
             parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!)
             parameters.allowLocalEndpointReuse = reuse
             let listener = try NWListener(using: parameters)

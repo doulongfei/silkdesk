@@ -69,6 +69,57 @@ final class DirectShortTokenTests: XCTestCase {
         return port
     }
 
+    func testLANHTTPSInputValidation() {
+        XCTAssertTrue(LANHTTPS.validHost("192.168.0.42"))
+        XCTAssertTrue(LANHTTPS.validHost("mac-mini.home.arpa"))
+        for invalid in ["", "../", "mac\nDNS.2=example.com", "a.b:42", "https://a.b", "*.test", "bad..com", "1.2.3.999"] {
+            XCTAssertFalse(LANHTTPS.validHost(invalid))
+        }
+    }
+
+    // Identity import changes the login keychain. Run on ephemeral CI hosts only.
+    func testDirectHTTPSLoopback() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true")
+        let httpPort = try unusedPort()
+        try await server.configureDirect(DirectNetworkConfig(enabled: true, port: httpPort, token: "ABC123"))
+        let port = try unusedPort()
+        let (config, identity) = try LANHTTPS.generate(host: "127.0.0.1", port: port)
+        XCTAssertEqual(config.fingerprint.count, 64)
+        _ = try config.restore()
+        try await server.configureHTTPS(config, identity: identity)
+        let pem = root.appendingPathComponent("public.pem")
+        let b64 = config.certificates[0].base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+        try Data("-----BEGIN CERTIFICATE-----\n\(b64)\n-----END CERTIFICATE-----\n".utf8).write(to: pem)
+
+        func fetch(_ path: String, _ args: [String] = []) throws -> String {
+            let curl = Process()
+            curl.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            curl.arguments = ["-q", "-sS", "--http1.1", "--max-time", "8", "--noproxy", "*",
+                              "--cacert", pem.path, "-i", config.url + path] + args
+            let stdout = Pipe()
+            curl.standardOutput = stdout
+            try curl.run()
+            let out = stdout.fileHandleForReading.readDataToEndOfFile()
+            curl.waitUntilExit()
+            guard curl.terminationStatus == 0 else { throw LANHTTPS.Failure("curl failed (\(curl.terminationStatus))") }
+            return String(decoding: out, as: UTF8.self)
+        }
+
+        let json = ["-d", #"{"token":"ABC123"}"#]
+        let bad = try fetch("/api/auth", json + ["-H", "Origin: http://\(config.authority)"])
+        XCTAssertTrue(bad.contains(" 403 "))
+        let ok = try fetch("/api/auth", json + ["-H", "Origin: \(config.url)"])
+        XCTAssertTrue(ok.contains(" 200 "))
+        XCTAssertTrue(ok.contains("__Host-tr_direct=ABC123; Secure; HttpOnly"))
+        let stale = try fetch("/api/status", ["-b", "tr_direct=ABC123"])
+        XCTAssertTrue(stale.contains(" 401 "))
+        let status = try fetch("/api/status", ["-b", "__Host-tr_direct=ABC123"])
+        XCTAssertTrue(status.contains(" 200 "))
+        XCTAssertTrue(try fetch("/", ["-H", "Host: invalid.test"]).contains(" 403 "))
+        try await server.configureDirect(DirectNetworkConfig())
+        XCTAssertThrowsError(try fetch("/"))
+    }
+
     private func request(
         _ path: String,
         method: String = "GET",

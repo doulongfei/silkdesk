@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - lan-performance
+      - chrome-keyboard
     paths:
       - 'web/**'
       - 'scripts/minify-web.py'

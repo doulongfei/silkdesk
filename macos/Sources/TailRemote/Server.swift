@@ -89,6 +89,9 @@ actor HostHTTPServer {
     private let listener: TailHTTPServer
     private let pacer: HTTPTransferPacer
     private var directListener: TailHTTPServer?
+    private var httpsListener: TailHTTPServer?
+    private var httpsConfig: LANHTTPS?
+    private var httpsGeneration: UInt64 = 0
     private var directTask: Task<Void, Never>?
     private let directAdvertiser = DirectNetworkAdvertiser()
     var directConfig = DirectNetworkConfig()
@@ -291,8 +294,47 @@ actor HostHTTPServer {
         oldTask?.cancel()
     }
 
+    func configureHTTPS(_ config: LANHTTPS?, identity: LANIdentity? = nil) async throws {
+        if let config {
+            guard directConfig.enabled, config.port != directBoundPort,
+                  DirectNetworkConfig.isValidPort(config.port), LANHTTPS.validHost(config.host) else {
+                throw LANHTTPS.Failure("Enable LAN first and select a separate HTTPS port.")
+            }
+            if config == httpsConfig, await httpsListener?.listeningPort != nil { return }
+        }
+        let localIdentity = try identity ?? config?.restore()
+        httpsGeneration &+= 1
+        let generation = httpsGeneration
+        let old = httpsListener
+        httpsListener = nil
+        httpsConfig = nil
+        await old?.stop()
+        guard generation == httpsGeneration, let config, let localIdentity, directConfig.enabled else { return }
+        let listener = TailHTTPServer(host: "0.0.0.0", port: config.port, pacer: pacer, identity: localIdentity)
+        httpsListener = listener
+        Task {
+            do {
+                try await listener.run { request in
+                    await self.httpResponseDirect(to: request, tlsAuthority: config.authority)
+                }
+            } catch is CancellationError {} catch {
+                NSLog("TailRemote HTTPS: %@", error.localizedDescription)
+            }
+        }
+        do {
+            try await listener.waitUntilListening()
+            guard generation == httpsGeneration else { throw CancellationError() }
+            httpsConfig = config
+        } catch {
+            if generation == httpsGeneration { httpsListener = nil }
+            await listener.stop()
+            throw error
+        }
+    }
+
     private func stopDirect() async {
         directBoundPort = 0
+        try? await configureHTTPS(nil)
         syncAdvertiser()
         let server = directListener
         let task = directTask

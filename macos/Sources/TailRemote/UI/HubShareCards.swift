@@ -407,7 +407,9 @@ final class DirectShareCard: NSObject {
     var onToggleEnabled: ((Bool) -> Void)?
     var onSelectAddress: ((String) -> Void)?
     var onCopyLink: (() -> Void)?
-    var onRotateToken: (() -> Void)?
+    var onCode: (() -> Void)?
+    var onIdle: (() -> Void)?
+    var onRenew: (() -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
     var onCopyErrorForAI: (() -> Void)? {
         get { aiCopyButton.onClick }
@@ -434,7 +436,40 @@ final class DirectShareCard: NSObject {
     private let interfaceLabel = HubTheme.makeLabel("", size: 12.5, weight: .medium, monospaced: true)
     private let interfaceChevron = HubTheme.makeSymbolView("chevron.up.down", size: 10, weight: .semibold, tint: .secondaryLabelColor)
     private let copyButton = ModernButton(variant: .primary, compact: false)
-    private let rotateButton = ModernButton(variant: .icon, compact: false, leadingSymbol: "arrow.clockwise")
+    private let address = HubTheme.makeLabel("", size: 13.5, weight: .medium, monospaced: true)
+    private let copyAddress = ModernButton(variant: .primary, compact: false)
+    private let codeButton = ModernButton(variant: .secondary, compact: true)
+    private let idleButton = ModernButton(variant: .secondary, compact: true)
+    private let timerButton = ModernButton(variant: .secondary, compact: true)
+    private var expiry: Date?
+    private var countdown: Timer?
+    private var fixedURL: String?
+    private var resetCopy: DispatchWorkItem?
+    deinit { countdown?.invalidate() }
+
+    private func tick() {
+        guard let expiry else { return }
+        let left = max(0, Int(ceil(expiry.timeIntervalSinceNow)))
+        timerButton.configure(title: String(format: "%02d:%02d", left / 60, left % 60), leadingSymbol: "arrow.clockwise")
+        if left == 0 {
+            countdown?.invalidate()
+            countdown = nil
+            if view.window?.isVisible == true { onRenew?() }
+        }
+    }
+
+    private func copyFixed() {
+        guard let fixedURL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(fixedURL, forType: .string)
+        resetCopy?.cancel()
+        copyAddress.configure(title: AppLanguage.shared.t("share.copied"), leadingSymbol: "checkmark")
+        let reset = DispatchWorkItem { [weak self] in
+            self?.copyAddress.configure(title: lanText("复制地址", "Copy address"), leadingSymbol: "doc.on.doc")
+        }
+        resetCopy = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: reset)
+    }
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
     private let aiRow = HubTheme.makeStack(orientation: .horizontal, alignment: .centerY, spacing: 8)
     private var qrBadge = QRCodeBadge()
@@ -513,17 +548,22 @@ final class DirectShareCard: NSObject {
 
         copyButton.onClick = { [weak self] in self?.onCopyLink?() }
         copyButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        rotateButton.customAccessibilityLabel = AppLanguage.shared.t("direct.rotateHelp")
-        rotateButton.setContentHuggingPriority(.required, for: .horizontal)
-        rotateButton.onClick = { [weak self] in self?.onRotateToken?() }
-
-        let buttonRow = HubTheme.makeStack([copyButton, rotateButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let leftControls = HubTheme.makeStack([noInterfaceLabel, interfacePicker, buttonRow], orientation: .vertical, alignment: .width, spacing: 12)
-        leftControls.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        let bodyRow = HubTheme.makeStack([leftControls, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), qrBadge.view], orientation: .horizontal, alignment: .centerY, spacing: 14)
-
-        expandedStack.addArrangedSubview(HubTheme.makeDivider(alpha: 0.45))
-        expandedStack.addArrangedSubview(bodyRow)
+        copyAddress.onClick = { [weak self] in self?.copyFixed() }
+        copyAddress.configure(title: lanText("复制地址", "Copy address"), leadingSymbol: "doc.on.doc")
+        codeButton.onClick = { [weak self] in self?.onCode?() }
+        idleButton.onClick = { [weak self] in self?.onIdle?() }
+        timerButton.onClick = { [weak self] in self?.onRenew?() }
+        timerButton.toolTip = lanText("刷新一次性二维码", "Refresh single-use QR code")
+        address.isSelectable = true
+        let buttons = HubTheme.makeStack([copyAddress, copyButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let left = HubTheme.makeStack([noInterfaceLabel, interfacePicker, address, buttons], orientation: .vertical, alignment: .leading, spacing: 10)
+        let right = HubTheme.makeStack([qrBadge.view, timerButton], orientation: .vertical, alignment: .centerX, spacing: 5)
+        let body = HubTheme.makeStack([left, HubTheme.makeSpacer(minWidth: 4), right], orientation: .horizontal, alignment: .centerY, spacing: 10)
+        let actions = HubTheme.makeStack([codeButton, HubTheme.makeSpacer(), idleButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        expandedStack.addArrangedSubview(HubTheme.makeDivider())
+        expandedStack.addArrangedSubview(body)
+        expandedStack.addArrangedSubview(HubTheme.makeDivider())
+        expandedStack.addArrangedSubview(actions)
 
         aiRow.addArrangedSubview(aiCopyButton)
         aiRow.addArrangedSubview(HubTheme.makeSpacer(priority: .init(1)))
@@ -563,6 +603,8 @@ final class DirectShareCard: NSObject {
         enableSwitch.state = state.directEnabled ? .on : .off
         expandedStack.isHidden = !state.directEnabled
 
+        countdown?.invalidate()
+        countdown = nil
         if !state.directEnabled {
             return
         }
@@ -579,17 +621,38 @@ final class DirectShareCard: NSObject {
             let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
                 ?? state.directInterfaces[0]
             selectedInterfaceAddress = selected.address
-            interfaceLabel.stringValue = selected.label
+            let label = LANNames.names()[selected.name]
+            interfaceLabel.stringValue = label.map { $0 + " · " + selected.name } ?? selected.label
             interfacePicker.customAccessibilityLabel = selected.label
             interfaceChevron.isHidden = state.directInterfaces.count <= 1
         }
 
-        let shareURL = state.directShareURL
-        configureShareCopyButton(copyButton, copied: state.directCopied, lang: lang)
-        copyButton.isEnabled = (shareURL != nil)
-        let rotateHelp = lang.t("direct.rotateHelp")
-        rotateButton.toolTip = rotateHelp
-        rotateButton.customAccessibilityLabel = rotateHelp
+        let iface = state.directInterfaces.first { $0.address == selectedInterfaceAddress }
+        fixedURL = iface?.base(port: state.directPort)
+        address.stringValue = fixedURL ?? ""
+        address.toolTip = fixedURL
+        address.isHidden = fixedURL == nil
+        copyAddress.isEnabled = fixedURL != nil
+        copyButton.variant = state.directCopied ? .success : .secondary
+        copyButton.configure(title: state.directCopied ? lang.t("share.copied") :
+                            (https == nil ? lang.t("share.copyLink") : lanText("复制邀请链接", "Copy invite")),
+                            leadingSymbol: state.directCopied ? "checkmark" : "link")
+        copyButton.isEnabled = state.directShareURL != nil && (https == nil || iface?.invitation != nil)
+        let method = state.directToken.hasPrefix("tr-argon2id-") ? lanText("已设置", "Set") : lanText("兼容码", "Legacy")
+        codeButton.configure(title: lanText("授权码", "Passcode") + " · " + method, leadingSymbol: "key", trailingSymbol: "chevron.right")
+        let idle = state.idle.minutes == 0 ? lanText("关闭", "Off") : String(state.idle.minutes) + lanText(" 分钟", " min")
+        idleButton.configure(title: lanText("空闲锁定", "Idle lock") + " · " + idle, leadingSymbol: "timer", trailingSymbol: "chevron.right")
+        expiry = iface?.invitation.flatMap { GatewayViewModel.sessions?.invitationExpiry($0) }
+        timerButton.isHidden = expiry == nil
+        if expiry != nil {
+            countdown = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+                MainActor.assumeIsolated {
+                    guard let self, self.view.window?.isVisible == true else { timer.invalidate(); return }
+                    self.tick()
+                }
+            }
+            tick()
+        }
         let hint: String? = https == nil ? nil : "一次性邀请，最长有效 120 秒 · Single use, valid up to 120 seconds"
         copyButton.toolTip = hint
         qrBadge.view.toolTip = hint

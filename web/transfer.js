@@ -643,6 +643,7 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     hideToast: hideTransferToast,
     resetSession: clipboard.resetSession,
+    cancelTransfers: enqueueDropJob.cancelAll,
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,
     noteRemoteClipboardAction: clipboard.noteRemoteClipboardAction,

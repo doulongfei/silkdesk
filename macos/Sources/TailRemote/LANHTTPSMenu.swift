@@ -19,8 +19,16 @@ final class LANHTTPSMenu: NSObject {
     private let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     private func tr(_ en: String, _ cn: String) -> String { zh ? cn : en }
 
-    @objc private func configureGateway() {
-        guard !busy, server != nil else { return }
+    func showCertificate() {
+        if coordinator.status != nil { exportRoot() } else { exportCertificate() }
+    }
+
+    @objc func configureGateway() {
+        guard !busy else { return }
+        guard server != nil else {
+            NSAlert(error: LANHTTPS.Failure(tr("Enable Direct Network first", "请先开启直连网络"))).runModal()
+            return
+        }
         let previous = GatewayOptions.saved
         let alert = NSAlert()
         alert.messageText = tr("Automatic LAN HTTPS · Caddy", "自动局域网 HTTPS · Caddy")

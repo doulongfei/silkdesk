@@ -2,6 +2,7 @@ import { keyboardClient } from './keyboard-client.js';
 import { remoteCombo } from './keyboard-shortcuts.js';
 import { defaultSwap } from './desktop-keys.js';
 import { installCapture } from './keyboard-capture.js';
+import { installLock } from './direct-lock.js';
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { planStream, restoreProfile } from './stream-policy.js';
@@ -315,7 +316,21 @@ function startViewer() {
   }
   refreshPin();
 
+  const directLock = installLock({ api, t, shutdown() {
+    beginSelection();
+    panels?.closePanel();
+    session.setSuppressAutoReconnect(true);
+    void capture.release(true).catch(() => {});
+    transfer?.cancelTransfers?.();
+    session.stopSession({ deleteRemote: false });
+    video.pause();
+    video.srcObject = null;
+    video.removeAttribute('src');
+    video.load();
+    display = prefs = null;
+  } });
   async function load() {
+    if (directLock.locked) return;
     const generation = beginSelection();
     panels?.closePanel();
     session.stopSession();
@@ -328,6 +343,7 @@ function startViewer() {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
       host = status;
+      directLock.sync(status.directLock === true);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();
       }
@@ -360,7 +376,8 @@ function startViewer() {
     } catch (error) {
       if (!isSelectionCurrent(generation)) return;
       if (error.status === 401 || error.authRequired) {
-        overlay.showAuth();
+        if (error.code === 'direct-locked') directLock.show();
+        else overlay.showAuth();
         return;
       }
       const isPrereq = error.message === t('conn.needScreenPerm') || error.message === t('conn.displayGone');

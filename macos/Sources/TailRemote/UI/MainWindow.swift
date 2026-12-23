@@ -32,6 +32,9 @@ final class HubViewController: NSViewController {
     let shareCard = HubTheme.makeCard(cornerRadius: 14, hasShadow: true)
     let tailscaleCard = TailscaleShareCard()
     let directCard = DirectShareCard()
+    private let networkCard = LANNetworkCard()
+    private lazy var lanSettings = LANSettings(model: model)
+    private var devicesSection: NSStackView!
 
     // Devices section
     private let devicesTitleLabel = HubTheme.makeLabel("", size: 12, weight: .semibold, color: .secondaryLabelColor)
@@ -184,7 +187,8 @@ final class HubViewController: NSViewController {
         peersCard.addSubview(peersStack)
         peersStack.pinEdges(to: peersCard)
 
-        let devicesSection = HubTheme.makeStack([devicesHeader, emptyCard, peersCard], orientation: .vertical, alignment: .width, spacing: 9)
+        bodyStack.addArrangedSubview(networkCard.view)
+        devicesSection = HubTheme.makeStack([devicesHeader, emptyCard, peersCard], orientation: .vertical, alignment: .width, spacing: 9)
         bodyStack.addArrangedSubview(devicesSection)
 
         // 3. Footer Divider & Footer Bar
@@ -241,7 +245,9 @@ final class HubViewController: NSViewController {
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
         directCard.onSelectAddress = { [weak self] in self?.model.selectedDirectAddress = $0 }
         directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL() }
-        directCard.onRotateToken = { [weak self] in self?.model.rotateDirectToken() }
+        directCard.onCode = { [weak self] in self?.lanSettings.editCode() }
+        directCard.onIdle = { [weak self] in self?.lanSettings.editIdle() }
+        directCard.onRenew = { [weak self] in self?.model.refreshInvitation() }
         directCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.direct) }
         directCard.onSetPort = { [weak self] port, done in
             guard let self else { done(nil); return }
@@ -288,7 +294,9 @@ final class HubViewController: NSViewController {
                 : (state.connections > 0
                     ? lang.t("status.connected", ["count": "\(state.connections)"])
                     : lang.t("status.ready")))
-        let statusColor: NSColor = ready ? .systemGreen : .systemOrange
+        let partial = state.shareTab == .direct && !state.gatewayIssues.isEmpty
+        if partial { statusLabel.stringValue = lanText("部分可用", "Partial") }
+        let statusColor: NSColor = ready && !partial ? .systemGreen : .systemOrange
         statusLabel.textColor = ready ? .labelColor : .systemOrange
         statusDot.style = .fill(statusColor)
         statusPill.style = .fill(statusColor, alpha: 0.11)
@@ -311,6 +319,11 @@ final class HubViewController: NSViewController {
                 directCard.update(state: state, lang: lang)
             }
         }
+
+        let directPage = state.shareTab == .direct && permissionsReady
+        networkCard.view.isHidden = !directPage
+        devicesSection.isHidden = directPage
+        if directPage { networkCard.update(state, host: model.host) }
 
         // Devices section
         devicesTitleLabel.stringValue = lang.t("devices.title")
@@ -356,7 +369,7 @@ final class HubViewController: NSViewController {
             .font: NSFont.systemFont(ofSize: 12.5),
             .foregroundColor: NSColor.secondaryLabelColor
         ]
-        remoteUnlockCheckbox.attributedTitle = NSAttributedString(string: lang.t("footer.remoteUnlock"), attributes: checkboxAttrs)
+        remoteUnlockCheckbox.attributedTitle = NSAttributedString(string: lanText("允许在 Mac 锁屏时输入", "Lock Screen input"), attributes: checkboxAttrs)
         remoteUnlockCheckbox.state = state.lockScreenAccess ? .on : .off
         remoteUnlockCheckbox.toolTip = lang.t("footer.remoteUnlockHelp")
 

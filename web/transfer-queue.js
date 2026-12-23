@@ -586,5 +586,8 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     pumpScheduler();
   }
 
+  enqueueDropJob.cancelAll = () => {
+    for (const job of [...jobs].reverse()) cancelJob(job);
+  };
   return enqueueDropJob;
 }

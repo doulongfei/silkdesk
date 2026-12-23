@@ -36,6 +36,8 @@ struct HubState: Equatable {
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
     let appVersion: String
+    var idle = IdlePolicy.saved
+    var gatewayIssues: [String: String] = [:]
 
     static func activeDirectIP(
         enabled: Bool,
@@ -69,7 +71,7 @@ struct HubState: Equatable {
 
 @MainActor
 final class HubViewModel {
-    private let host: HostController
+    let host: HostController
     let updater: AppUpdater
     private let onSyncTailnet: (@escaping @MainActor () -> Void) -> Void
     private let onOpenPeer: (DesktopPeer) -> Void
@@ -281,7 +283,9 @@ final class HubViewModel {
             shareTab: shareTab,
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
-            appVersion: updater.currentVersion
+            appVersion: updater.currentVersion,
+            idle: .saved,
+            gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }
 
@@ -325,7 +329,7 @@ final class HubViewModel {
             directPort = host.directConfig.port
             directToken = host.directConfig.token
             directError = host.directError ?? GatewayViewModel.error
-            let ifaces = GatewayViewModel.interfaces()
+            let ifaces = host.directConfig.protectedCode && !GatewayViewModel.usingGateway ? [] : GatewayViewModel.interfaces()
             directInterfaces = ifaces
             if !ifaces.contains(where: { $0.address == selectedDirectAddress }) {
                 selectedDirectAddress = ifaces.first?.address ?? ""
@@ -506,6 +510,13 @@ final class HubViewModel {
             case .failure(let error): completion(error.localizedDescription)
             }
         }
+    }
+
+    func refreshInvitation() {
+        guard let active = directInterfaces.first(where: { $0.address == selectedDirectAddress }),
+              active.httpsPort != nil else { return }
+        host.sessionManager?.renewQR(active.base(port: directPort))
+        refreshLocal()
     }
 
     func copyDirectURL() {

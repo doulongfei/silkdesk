@@ -367,6 +367,10 @@ export function initSession({
           await getTransfer().handleRemoteMessage(msg);
           return;
         }
+        if (data === 'direct-locked' && getHost()?.directLock) {
+          window.dispatchEvent(new Event('tailremote:locked'));
+          return;
+        }
         if (data === 'display-configuration-changed') {
           await onDisplayConfigChanged();
           return;
@@ -650,7 +654,8 @@ export function initSession({
       if (error.status === 401 || error.authRequired) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
-        ov()?.showAuth();
+        if (getHost()?.directLock) window.dispatchEvent(new Event('tailremote:locked'));
+        else ov()?.showAuth();
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);

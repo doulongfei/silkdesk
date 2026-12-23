@@ -117,7 +117,7 @@ actor HostHTTPServer {
     private let directAdvertiser = DirectNetworkAdvertiser()
     var directConfig = DirectNetworkConfig()
     private var directBoundPort: UInt16 = 0
-    private var directGeneration: UInt64 = 0
+    private(set) var directGeneration: UInt64 = 0
     var checkingPasscode = false
     var passcodeFailures = 0
     var retryPasscodeAt = Date.distantPast
@@ -733,7 +733,7 @@ actor HostHTTPServer {
                    direct: direct,
                    directToken: direct ? directConfig.token : nil,
                    clientIP: clientIP,
-                   hostHeader: hostHeader
+                   hostHeader: hostHeader, directAccess: directAccess
                )),
                statusResp.status == 200,
                let inlined = Self.inlineStatusHTML(body, statusJSON: statusResp.body) {

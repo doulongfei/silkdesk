@@ -28,6 +28,7 @@ extension DirectNetworkInterface {
             let base = "https://\(address):\(httpsPort)"
             return invitation.map { base + "/invite/" + $0 } ?? base
         }
+        if token.hasPrefix("tr-argon2id-") { return base(port: port) }
         return qr ? DirectNetwork.qrURL(ip: address, port: port, token: token)
                   : DirectNetwork.shareURL(ip: address, port: port, token: token)
     }

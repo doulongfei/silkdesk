@@ -431,6 +431,12 @@ def run_swap_ctrl_cmd_check(
               };
               const findSwapButtons = () => {
                 document.getElementById('qualityButton').click();
+                const link = document.querySelector('[data-open-keyboard]');
+                if (link) {
+                  if (document.querySelector('#panel [data-physical-key]')) throw Error('Duplicate mapping editor');
+                  link.click();
+                  return {off: document.getElementById('nativeKeys'), on: document.getElementById('symmetricKeys')};
+                }
                 const details = document.querySelector('#panel details');
                 if (details) details.open = true;
                 for (const field of document.querySelectorAll('#panel .field')) {
@@ -511,7 +517,7 @@ def run_swap_ctrl_cmd_check(
                   const fallback = take();
                   document.getElementById('remoteEsc').click();
                   const button = take();
-                  document.getElementById('qualityButton').click();
+                  document.getElementById('keyboardButton').click();
                   fire('keydown', 'Escape');
                   fire('keyup', 'Escape');
                   const menu = take();
@@ -536,6 +542,7 @@ def run_swap_ctrl_cmd_check(
                   document.getElementById('keyboardButton').click();
                   document.getElementById('symmetricKeys').click();
                   const probe = document.getElementById('keyProbe');
+                  probe.closest('details').open = true;
                   probe.click();
                   probe.dispatchEvent(new KeyboardEvent('keydown', {code:'MetaRight', bubbles:true}));
                   const label = probe.textContent;
@@ -560,9 +567,7 @@ def run_swap_ctrl_cmd_check(
                   fire('keyup', 'KeyS');
                   fire('keyup', 'ControlRight');
                   document.getElementById('keyboardButton').click();
-                  const row = [...document.querySelectorAll('#panel .field')].find(
-                    el => el.textContent.includes('Swap Ctrl / Cmd'));
-                  row.querySelector('button').click();
+                  document.getElementById('nativeKeys').click();
                   document.getElementById('panel').close();
                   return [label, frames.splice(0).map(f => [f.op, f.code, f.mods])];
                 })()""",
@@ -576,6 +581,55 @@ def run_swap_ctrl_cmd_check(
             expected += [[5, "MetaRight", 8], [5, "KeyS", 8], [6, "MetaRight", 0], [6, "KeyS", 0]]
             if routed != ["MetaRight → ControlRight", expected]:
                 raise RuntimeError(f"Symmetric shortcut routing mismatch: {routed!r}")
+            controls = cdp.evaluate(
+                """(() => {
+                  const frames = window.__swapKeyFrames;
+                  frames.length = 0;
+                  const stage = document.getElementById('stage');
+                  const key = (el, type, code, mods = {}) => el.dispatchEvent(new KeyboardEvent(
+                    type, {code, key:code, bubbles:true, cancelable:true, ...mods}));
+                  const panel = () => document.getElementById('keyboardButton').click();
+                  const find = name => document.querySelector('[data-enable-action=' + name + ']');
+                  panel();
+                  find('previousApp').closest('details').open = true;
+                  if (find('previousApp').checked || find('release').checked) throw Error('Nonminimal defaults');
+                  find('previousApp').click();
+                  find('release').click();
+                  const record = code => {
+                    const b = document.querySelector('[data-record=keyboardPanel]');
+                    b.click();
+                    key(b, 'keydown', code, {ctrlKey:true,altKey:true});
+                  };
+                  record('KeyF');
+                  const conflict = document.querySelector('.keyMessage').textContent;
+                  if (!conflict.includes('Fullscreen')) throw Error('Missing collision warning ' + conflict);
+                  record('KeyB');
+                  document.getElementById('panel').close();
+                  stage.focus();
+                  key(stage, 'keydown', 'KeyB', {ctrlKey:true,altKey:true});
+                  key(stage, 'keyup', 'KeyB');
+                  if (!document.getElementById('panel').open) throw Error('Custom binding did not open panel');
+                  document.getElementById('onceControl').click();
+                  key(stage, 'keydown', 'KeyC');
+                  key(stage, 'keyup', 'KeyC');
+                  key(stage, 'keydown', 'KeyS');
+                  key(stage, 'keyup', 'KeyS');
+                  key(stage, 'keydown', 'AltLeft', {altKey:true});
+                  key(stage, 'keydown', 'Tab', {altKey:true});
+                  key(stage, 'keyup', 'Tab', {altKey:true});
+                  key(stage, 'keydown', 'KeyQ', {altKey:true});
+                  key(stage, 'keyup', 'KeyQ', {altKey:true});
+                  key(stage, 'keyup', 'AltLeft');
+                  return frames.splice(0).map(f => [f.op, f.code, f.mods]);
+                })()""", session_id,
+            )
+            if controls != [
+                [5, "ControlLeft", 2], [5, "KeyC", 2], [6, "KeyC", 2], [6, "ControlLeft", 0],
+                [5, "KeyS", 0], [6, "KeyS", 0],
+                [5, "MetaLeft", 8], [5, "Tab", 8], [6, "Tab", 8], [6, "MetaLeft", 0],
+                [5, "AltLeft", 4], [5, "KeyQ", 4], [6, "KeyQ", 4], [6, "AltLeft", 0],
+            ]:
+                raise RuntimeError(f"Keyboard presets and recording failed: {controls!r}")
             # Use a genuine Chromium Fullscreen API session on loopback. DevTools
             # input verifies browser routing, not physical Windows shell shortcuts.
             cdp.call("Page.bringToFront", session_id=session_id)
@@ -624,7 +678,8 @@ def run_swap_ctrl_cmd_check(
             result = cdp.evaluate(
                 """(() => {
                   const stage = document.getElementById('stage');
-                  document.getElementById('qualityButton').click();
+                  document.getElementById('keyboardButton').click();
+                  document.getElementById('customKeys').click();
                   const menu = document.querySelector('[data-physical-key=AltLeft]');
                   if (!menu) return 'No modifier selector';
                   menu.value = 'Meta';

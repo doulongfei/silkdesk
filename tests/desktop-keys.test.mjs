@@ -4,7 +4,7 @@ import { browserFullscreenKey, keyboardLockController, mappedFlags, mappedKey, r
 
 const displays = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 function run(code, extra = {}, prefix = 'Ctrl+Alt', list = displays) {
-  return shortcut({ code, ctrlKey: true, altKey: true, shiftKey: false, ...extra }, prefix, list, 'a');
+  return shortcut({ code, ctrlKey: true, altKey: true, shiftKey: false, ...extra }, { prefix }, list, 'a');
 }
 test('display shortcuts follow the toolbar order and wrap', () => {
   assert.equal(run('Digit1').display, displays[0]);

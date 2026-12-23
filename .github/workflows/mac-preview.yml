@@ -1,4 +1,4 @@
-name: Mac Chrome preview
+name: Mac Immersive preview
 on:
   workflow_dispatch:
     inputs:
@@ -43,7 +43,7 @@ jobs:
           export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/.bin/esbuild"
           ./tailrtc/scripts/build_mbedtls_min.sh
           /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.4.0' macos/Packaging/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.2.$GITHUB_RUN_NUMBER" macos/Packaging/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.3.$GITHUB_RUN_NUMBER" macos/Packaging/Info.plist
           ./macos/build.sh --release
       - name: Verify LAN and keyboard assets, executable and launch
         run: |
@@ -59,6 +59,9 @@ jobs:
           grep -F -q 'keyboardButton' "$app/Contents/Resources/Web/index.html"
           grep -F -q 'symmetricKeys' "$app/Contents/Resources/Web/"*.js
           test -s "$app/Contents/Resources/Web/icon-512.png"
+          grep -F -q 'tailremote.desktopKeys.v2' "$app/Contents/Resources/Web/"*.js
+          grep -F -q 'temporaryCapture' "$app/Contents/Resources/Web/"*.js
+          grep -F -q 'onceControl' "$app/Contents/Resources/Web/"*.js
           file "$bin"
           if [[ "$(uname -m)" = arm64 ]]; then
             "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
@@ -72,13 +75,13 @@ jobs:
           mkdir -p dist
           ditto "$app" "dist/TailRemote.app"
           codesign --verify --deep --strict "dist/TailRemote.app"
-          ditto -c -k --keepParent "dist/TailRemote.app" TailRemote-Chrome-arm64.zip
+          ditto -c -k --keepParent "dist/TailRemote.app" TailRemote-Immersive-arm64.zip
       - name: Create and verify disk image
         id: disk
         run: |
           set -euo pipefail
           ln -s /Applications dist/Applications
-          dmg=TailRemote-Chrome-arm64.dmg
+          dmg=TailRemote-Immersive-arm64.dmg
           hdiutil create -volname 'TailRemote' -srcfolder dist -format UDZO "$dmg"
           hdiutil verify "$dmg"
           mount="$RUNNER_TEMP/verify-image"
@@ -94,11 +97,11 @@ jobs:
         if: failure() && steps.disk.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: TailRemote-Chrome-app
-          path: TailRemote-Chrome-arm64.zip
+          name: TailRemote-Immersive-app
+          path: TailRemote-Immersive-arm64.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: TailRemote-Chrome-arm64
-          path: TailRemote-Chrome-arm64.dmg*
+          name: TailRemote-Immersive-arm64
+          path: TailRemote-Immersive-arm64.dmg*
           if-no-files-found: error
           compression-level: 0

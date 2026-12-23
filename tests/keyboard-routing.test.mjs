@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { installInput } from '../web/input.js';
+import { readKeys, editBinding, saveKeys } from '../web/keyboard-settings.js';
+import { binding, matchAction, shortcut, validBinding } from '../web/keyboard-shortcuts.js';
+import { canSwapCtrlCmd } from '../web/input-soft-keyboard.js';
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const displays = [{id:'a'}, {id:'b'}];
+function setup(t, extra = {}) {
+  const saved = Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{platform:'Win32',userAgent:'Chrome'}});
+  const data = new Map();
+  globalThis.localStorage = {getItem: k => data.get(k) ?? null, setItem:(k,v) => data.set(k,v)};
+  globalThis.window = new EventTarget();
+  const panel = {open:false};
+  globalThis.document = Object.assign(new EventTarget(),{getElementById:id => id === 'panel' ? panel : null});
+  const sent = [], actions = [];
+  const stage = Object.assign(new EventTarget(), {focus(){}, contains:() => true});
+  const frame = {left:0,top:0,width:100,height:100};
+  const input = installInput({
+    stage, softKeyboard:new EventTarget(), zoom:{frame,viewport:frame}, touchViewer:false,
+    getHost:() => ({platform:'macos',displays}), getDisplay:() => displays[0], getSwapCtrlCmd:() => true,
+    send:event => {sent.push(event); return true;}, runShortcut:action => actions.push(action), ...extra,
+  });
+  function dispatch(target, type, code, mods=0, opts={}) {
+    const e = Object.assign(new Event(type, {cancelable:true}), {
+      code, key:code, ctrlKey:!!(mods&2), altKey:!!(mods&4), shiftKey:!!(mods&1), metaKey:!!(mods&8),
+      getModifierState:() => false, ...opts,
+    });
+    target.dispatchEvent(e);
+    return e.defaultPrevented;
+  }
+  const down = (...args) => dispatch(stage,'keydown',...args);
+  const up = (...args) => dispatch(stage,'keyup',...args);
+  const take = () => sent.splice(0).map(e => [e.action, e.code, e.modifiers]);
+  t.after(() => {
+    input.releaseAll(false);
+    for (const k of ['window','document','localStorage','navigator']) delete globalThis[k];
+    if (saved) Object.defineProperty(globalThis,'navigator',saved);
+  });
+  return {input, data, panel, stage, sent, actions, take, down, up, dispatch, keys: input.desktopKeys};
+}
+
+test('migrate v1 in place, retain overrides/disabled flags and validate stored chords', t => {
+  const {data} = setup(t);
+  const old = {map:{AltRight:'Meta', KeyA:'Meta'},capture:false,altTab:false,prefix:'Ctrl+Shift'};
+  data.set('tailremote.desktopKeys.v1', JSON.stringify(old));
+  const settings = readKeys();
+  assert.deepEqual(settings.map,{AltRight:'Meta'});
+  assert.equal(settings.capture,false);
+  assert.equal(settings.altTab,false);
+  assert.deepEqual(binding(settings,'release'),{chord:'Ctrl+Shift+KeyZ',enabled:true,auto:false});
+  assert.deepEqual(settings,readKeys());
+  assert.equal(JSON.parse(data.get('tailremote.desktopKeys.v1')).prefix,old.prefix);
+  assert.equal(editBinding(settings,'fullscreen',{chord:'Ctrl+Shift+KeyZ'}),'release');
+  assert.equal(editBinding(settings,'release',{enabled:false}),null);
+  assert.equal(editBinding(settings,'fullscreen',{chord:'Ctrl+Alt+Enter'}),null);
+  saveKeys(settings);
+  assert.equal(binding(readKeys(),'fullscreen').chord,'Ctrl+Alt+Enter');
+  assert.equal(binding(readKeys(),'release').enabled,false);
+  for (const bad of ['KeyX','Shift+KeyX','Ctrl+Ctrl+KeyC','Ctrl+Alt+Delete','Win+KeyL','Ctrl+<i>'])
+    assert.equal(validBinding(bad),false);
+});
+test('auto Esc fallback only in limited mode, optional controls stay remote', () => {
+  const chord = code => ({ctrlKey:true,altKey:true,code});
+  assert.equal(matchAction(chord('KeyE'),{},true),null);
+  assert.equal(matchAction(chord('KeyE'),{},false),'escape');
+  for (const code of ['KeyZ','KeyA','KeyK']) assert.equal(matchAction(chord(code),{}),null);
+  assert.equal(shortcut({...chord('Numpad2'),key:'End'}, {}, displays, 'a'),null);
+  assert.equal(shortcut({...chord('Numpad2'),key:'2'}, {}, displays, 'a').display.id,'b');
+});
+test('completed prefixes are kept local for quick and slow shortcuts, repeat and keyup', async t => {
+  const {down, up, actions, sent} = setup(t);
+  for (const ms of [0,80,180,500]) {
+    down('ControlRight',2); down('AltRight',6);
+    await wait(ms);
+    down('Digit2',6); down('Digit2',6,{repeat:true});
+    up('ControlRight',4); up('AltRight'); up('Digit2');
+    assert.equal(actions.shift()?.display?.id, 'b');
+    assert.deepEqual(actions,[]);
+    assert.deepEqual(sent,[]);
+  }
+});
+test('right Alt, AltGraph and IME do not fire local actions while protected', t => {
+  const {down, up, actions, keys, input, panel} = setup(t);
+  for (const mode of ['auto','protect','both']) {
+    keys.altGr = mode;
+    down('ControlLeft',2);
+    down('AltRight',6,mode === 'protect' ? {} : {key:'AltGraph'});
+    down('KeyF',6); up('KeyF',6); up('AltRight',2); up('ControlLeft');
+    input.releaseAll();
+  }
+  down('KeyF',6,{isComposing:true}); up('KeyF',6);
+  down('KeyF',6,{keyCode:229}); up('KeyF',6);
+  panel.open = true;
+  down('KeyF',6); up('KeyF',6);
+  assert.deepEqual(actions,[]);
+});
+test('switch app repeatedly, reverse, then restore Option before Q', t => {
+  const {down,up,take} = setup(t);
+  down('AltLeft',4); down('Tab',4); up('Tab',4);
+  down('ShiftLeft',5); down('Tab',5); up('Tab',5); up('ShiftLeft',4);
+  down('KeyQ',4); up('KeyQ',4); up('AltLeft');
+  assert.deepEqual(take(), [
+    ['down','MetaLeft',8],['down','Tab',8],['up','Tab',8],
+    ['down','ShiftLeft',9],['down','Tab',9],['up','Tab',9],['up','ShiftLeft',8],
+    ['up','MetaLeft',0],['down','AltLeft',4],['down','KeyQ',4],['up','KeyQ',4],['up','AltLeft',0],
+  ]);
+});
+test('switch modes, explicit overrides and window blur', t => {
+  const {down,up,take,keys} = setup(t);
+  for (const [mode,override,mask] of [['native',null,8],[false,null,4],['safe','Control',2]]) {
+    keys.altTab = mode;
+    keys.map.AltRight = override;
+    down('AltRight',4); down('Tab',4); up('Tab',4); down('KeyQ',4);
+    window.dispatchEvent(new Event('blur'));
+    up('AltRight'); up('KeyQ');
+    const events = take();
+    assert.equal(events.find(e => e[1] === 'KeyQ')[2], mask);
+    assert.equal(events.at(-1)[2],0);
+  }
+});
+test('simultaneous Ctrl sides and two physical keys sharing one wire code', t => {
+  const {down,up,take,keys} = setup(t);
+  down('ControlLeft',2); down('ControlRight',2); up('ControlLeft',2);
+  down('KeyS',2); up('KeyS',2); up('ControlRight');
+  assert.equal(take()[2][2],8);
+  keys.map.MetaLeft = 'Meta';
+  down('ControlLeft',2); down('MetaLeft',10); up('ControlLeft',8); up('MetaLeft');
+  assert.deepEqual(take(),[['down','MetaLeft',8],['up','MetaLeft',0]]);
+});
+test('one-shot Control and direct terminal chords do not copy the clipboard', t => {
+  let copies = 0;
+  const {down,up,input,take} = setup(t,{onRemoteClipboardAction:() => { copies++; }});
+  input.armControl();
+  down('KeyC'); up('KeyC'); down('KeyD'); up('KeyD');
+  assert.deepEqual(take(),[['down','ControlLeft',2],['down','KeyC',2],['up','KeyC',2],['up','ControlLeft',0],['down','KeyD',0],['up','KeyD',0]]);
+  input.keyCombo('ControlLeft','KeyC');
+  assert.equal(copies,0);
+  down('ControlLeft',2); down('KeyC',2); up('KeyC',2); up('ControlLeft');
+  assert.equal(copies,1);
+  input.keyCombo(['MetaLeft','AltLeft'],'Escape');
+  assert.deepEqual(take().slice(-4),[['down','Escape',12],['up','Escape',12],['up','AltLeft',8],['up','MetaLeft',0]]);
+});
+test('click, drag and wheel receive mapped modifiers before button release', t => {
+  const {down,up,stage,sent,dispatch} = setup(t);
+  const point = {clientX:20,clientY:30,button:0,buttons:1};
+  down('ControlRight',2); down('AltLeft',6);
+  dispatch(stage,'mousedown','',6,point);
+  dispatch(window,'mousemove','',6,{...point,clientX:30});
+  dispatch(stage,'wheel','',6,{...point,deltaMode:1,deltaY:1,deltaX:0});
+  dispatch(window,'mouseup','',6,{...point,buttons:0});
+  up('AltLeft',2); up('ControlRight');
+  assert.deepEqual(sent.map(e => [e.type,e.modifiers]),[['key',8],['key',12],['pointer',12],['pointer',12],['wheel',12],['pointer',12],['key',8],['key',0]]);
+});
+test('disconnect drops pending modifiers and new session starts clean', async t => {
+  const {input,down,up,take} = setup(t);
+  down('ControlLeft',2); input.releaseAll(false); await wait(170);
+  up('ControlLeft'); down('KeyS'); up('KeyS');
+  assert.deepEqual(take(),[['down','KeyS',0],['up','KeyS',0]]);
+});
+test('Windows and Linux targets and touch clients keep existing behavior', t => {
+  const {down,up,take,actions} = setup(t,{getHost:() => ({platform:'windows'})});
+  assert.equal(canSwapCtrlCmd('macos',true),false);
+  assert.equal(canSwapCtrlCmd('linux',false),false);
+  down('ControlLeft',2); down('AltLeft',6); down('KeyF',6); up('KeyF',6); up('AltLeft',2); up('ControlLeft');
+  assert.equal(take()[2][2],6);
+  assert.deepEqual(actions,[]);
+});

@@ -189,7 +189,7 @@ export function installPanels({
     closePanel();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panel.open) {
+    if (!e.defaultPrevented && !e.isComposing && e.keyCode !== 229 && e.key === 'Escape' && panel.open) {
       e.preventDefault();
       closePanel();
     }
@@ -496,7 +496,7 @@ export function installPanels({
 
   $('keyboardButton').onclick = () => {
     if (!openPanel(t('keys.title'), $('keyboardButton'), 'keyboard')) return;
-    renderKeyboardPanel({ content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen });
+    renderKeyboardPanel({ content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost });
     panel.scrollTop = 0;
   };
 

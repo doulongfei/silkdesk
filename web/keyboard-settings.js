@@ -1,0 +1,62 @@
+import { sources } from './keyboard-mapping.js';
+import { actions, defaultBinding, validBinding, binding, conflict } from './keyboard-shortcuts.js';
+
+const storageKey = 'tailremote.desktopKeys.v2';
+const oldKey = 'tailremote.desktopKeys.v1';
+export function defaultSwap(stored, platform) {
+  return stored == null ? /^Win/i.test(platform) : stored === '1';
+}
+
+function sanitize(saved, legacy) {
+  const out = { prefix: 'Ctrl+Alt', map: {} };
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  if (['Ctrl+Alt','Ctrl+Shift','off'].includes(saved.prefix)) out.prefix = saved.prefix;
+  if (saved.capture === false) out.capture = false;
+  if (saved.altTab === false || saved.altTab === 'native') out.altTab = saved.altTab;
+  if (['both','protect'].includes(saved.altGr)) out.altGr = saved.altGr;
+  if (saved.custom === true) out.custom = true;
+  for (const code of sources) {
+    if (['Meta','Control','Alt'].includes(saved.map?.[code])) out.map[code] = saved.map[code];
+  }
+  if (legacy || saved.bindings) {
+    out.bindings = {};
+    const used = new Set();
+    for (const id of actions) {
+      const item = saved.bindings?.[id];
+      const b = !legacy && validBinding(item?.chord) ?
+        { chord: item.chord, enabled: item.enabled === true, auto: id === 'escape' && item.auto === true } :
+        defaultBinding(id, out.prefix, legacy);
+      if (used.has(b.chord)) b.enabled = false;
+      if (b.enabled) used.add(b.chord);
+      out.bindings[id] = b;
+    }
+  }
+  return out;
+}
+
+export function readKeys() {
+  try {
+    const current = localStorage.getItem(storageKey);
+    if (current != null) return sanitize(JSON.parse(current), false);
+    const old = JSON.parse(localStorage.getItem(oldKey) || 'null');
+    const migrated = sanitize(old, true);
+    if (old) saveKeys(migrated);
+    return migrated;
+  } catch { return sanitize(null); }
+}
+
+export function saveKeys(settings) {
+  try { localStorage.setItem(storageKey, JSON.stringify(settings)); return true; }
+  catch { return false; }
+}
+
+// Stage changes before committing. A failed recording must not change the old chord.
+export function editBinding(keys, id, change) {
+  if (!actions.includes(id)) return 'invalid';
+  const next = { ...binding(keys, id), ...change };
+  if (!validBinding(next.chord)) return 'invalid';
+  const duplicate = next.enabled && conflict(keys, id, next.chord);
+  if (duplicate) return duplicate;
+  (keys.bindings ??= {})[id] = next;
+  return null;
+}

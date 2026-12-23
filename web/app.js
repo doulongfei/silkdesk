@@ -231,8 +231,8 @@ function startViewer() {
     button.dataset.lock = state;
     $('keyboardButton').dataset.lock = state;
     $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + state);
-    const notice = $('panel')?.querySelector('[data-lock-info]');
-    if (notice) notice.textContent = t('keys.' + state);
+    if (panel?.open) $('panelContent').querySelector('strong')?.dispatchEvent(new Event('capturechange'));
+    if (state === 'reenter') transfer?.showToast(t('keys.reenter'), 6000);
     if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http'].includes(state)) return;
     if (!transfer?.hasActionToast?.()) transfer?.showToast(t('keys.' + state), 6000);
   }
@@ -606,16 +606,14 @@ function startViewer() {
     getHost,
     getSwapCtrlCmd,
     getDisplay,
+    isKeyboardLocked: () => capture.status() === 'locked',
     runShortcut: ({ display: target, fullscreen, capture: toggle, release, keyboardPanel, previousApp }) => {
       if (fullscreen) $('full').click();
       else if (previousApp) input.keyCombo('MetaLeft', 'Tab');
       else if (release) void capture.release(true).catch(err => transfer.showToast(err.message));
       else if (toggle) {
-        if (input.desktopKeys.capture === false) {
-          input.desktopKeys.capture = true;
-          input.saveDesktopKeys();
-        }
-        void capture.toggle();
+        if (isOsFullscreen()) transfer.showToast(t('keys.native'), 4000);
+        else void capture.toggle();
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },

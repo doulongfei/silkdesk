@@ -1,5 +1,7 @@
-import { el, segmentedField, renderDesktopKeys } from './panel-stream.js';
-import { mappedKey, sources } from './desktop-keys.js';
+import { el, segmentedField, selectField } from './panel-stream.js';
+import { mappedKey, sources } from './keyboard-mapping.js';
+import { matchAction, composing, protectedAlt } from './keyboard-shortcuts.js';
+import { actionName, renderBindings } from './panel-shortcuts.js';
 import { canSwapCtrlCmd } from './input.js';
 import { t } from './i18n.js';
 
@@ -9,93 +11,188 @@ if (typeof window !== 'undefined') {
   window.addEventListener('appinstalled', () => { installer = null; });
 }
 
+function button(label, run) {
+  const b = el('button', label);
+  b.type = 'button';
+  b.onclick = run;
+  return b;
+}
+
 export function renderKeyboardPanel({
-  content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen,
+  content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost,
 }) {
   const keys = input.desktopKeys;
   const swap = canSwapCtrlCmd('macos');
-  const options = [['off', t('panel.off')], ['on', t('panel.on')]];
-  const button = (label, run) => {
-    const b = el('button', label);
-    b.type = 'button';
-    b.onclick = run;
-    return b;
+  const getSwap = () => swap && getSwapCtrlCmd();
+  const target = code => mappedKey(code, keys.map, getSwap());
+  const save = () => {
+    if (!input.saveDesktopKeys()) showToast(t('keys.unsaved'), 3500);
+  };
+  const focus = () => {
+    closePanel();
+    document.getElementById('stage').focus({preventScroll:true});
+  };
+  const section = title => {
+    const group = el('details');
+    group.append(el('summary', title));
+    content.append(group);
+    return group;
   };
   const secure = window.isSecureContext;
-  const native = isOsFullscreen();
-  const state = native ? 'native' : !secure ? 'http' : capture.status();
-  const note = el('p', t('keys.' + state), 'sub');
-  note.dataset.lockInfo = 'true';
   const standalone = window.matchMedia('(display-mode: standalone)').matches;
-  const heading = el('strong', location.host + ' · ' + (secure ? t('keys.secure') : 'HTTP') +
-    (standalone ? ' · App' : '') + (document.fullscreenElement ? ' · Fullscreen' : native ? ' · F11' : ''));
-  content.append(heading, note);
-  const actions = el('div', null, 'remoteShortcuts');
-  const active = ['pending', 'locked', 'requested'].includes(state);
-  const toggle = button(t(active ? 'keys.release' : 'keys.acquire'), () => {
-    closePanel();
-    document.getElementById('stage').focus({ preventScroll: true });
-    if (!active && keys.capture === false) {
-      keys.capture = true;
-      input.saveDesktopKeys();
-    }
-    void capture.toggle(!active);
+  const heading = el('strong');
+  const note = el('p', null, 'sub');
+  note.dataset.lockInfo = 'true';
+  note.setAttribute('role','status');
+  const tools = el('div', null, 'remoteShortcuts');
+  const toggle = button('', () => {
+    const enable = !capture.engaged();
+    focus();
+    void capture.toggle(enable);
   });
-  toggle.disabled = native || !secure || !document.fullscreenEnabled;
-  actions.append(toggle);
+  toggle.id = 'temporaryCapture';
+  function refreshCapture() {
+    const native = isOsFullscreen();
+    const state = native ? 'native' : !secure ? 'http' : capture.status();
+    heading.textContent = location.host + ' · ' + (secure ? t('keys.secure') : 'HTTP') +
+      (standalone ? ' · App' : '') + (document.fullscreenElement ? ' · ' + t('toolbar.fullscreen') : native ? ' · F11' : '');
+    note.textContent = t('keys.' + state);
+    toggle.textContent = t(capture.engaged() ? 'keys.release' : 'keys.acquire');
+    toggle.disabled = native || !secure || !document.fullscreenEnabled;
+  }
+  heading.addEventListener('capturechange', refreshCapture);
+  refreshCapture();
+  tools.append(toggle);
   if (secure && !standalone && installer) {
     const install = button(t('keys.install'), async () => {
       const prompt = installer;
       installer = null;
       install.remove();
-      try { await prompt?.prompt(); } catch { note.textContent = t('keys.appHint'); }
+      try { await prompt?.prompt(); } catch { showToast(t('keys.appHint'), 4500); }
     });
-    actions.append(install);
+    tools.append(install);
   }
-  content.append(actions);
-  if (secure && !standalone && !installer) content.append(el('p', t('keys.appHint'), 'sub'));
-  function setting(name) {
-    segmentedField(content, t('keys.' + name), options, keys[name] === false ? 'off' : 'on', value => {
-      keys[name] = value === 'on';
-      input.saveDesktopKeys();
-      if (name === 'capture' && document.fullscreenElement) {
-        closePanel();
+  content.append(heading,note,tools);
+  const options = [['off', t('panel.off')], ['on', t('panel.on')]];
+  const automatic = segmentedField(content, t('keys.capture'), options,
+    keys.capture === false ? 'off' : 'on', value => {
+      keys.capture = value === 'on';
+      save();
+      if (document.fullscreenElement) {
+        focus();
         void capture.toggle(keys.capture);
       }
     });
-  }
-  setting('capture');
-  if (swap) setting('altTab');
-  const target = code => mappedKey(code, keys.map, swap && getSwapCtrlCmd());
-  const preview = () => {
-    for (const row of content.querySelectorAll('[data-physical-key]')) {
-      const name = target(row.dataset.physicalKey).replace(/Left|Right$/, '');
-      row.options[0].text = row.value ? t('keys.default') :
-        t('keys.default') + ' · ' + ({ Meta: '⌘', Alt: '⌥', Control: '⌃' })[name];
-    }
-  };
-  if (swap) {
-    const row = segmentedField(content, t('panel.swapCtrlCmd'), options, getSwapCtrlCmd() ? 'on' : 'off',
-      value => { setSwapCtrlCmd(value === 'on'); preview(); });
-    const preset = button(t('keys.symmetric'), () => {
+  automatic.id = 'autoCapture';
+
+  let refreshBindings;
+  const custom = el('div', null, 'keyMapping');
+  const profile = () => keys.custom || Object.keys(keys.map).length ? 'custom' : getSwap() ? 'win' : 'mac';
+  const profiles = [['win', 'Windows'], ['mac', 'Mac'], ['custom', t('keys.custom')]];
+  const presets = swap ? segmentedField(content, t('keys.layout'), profiles, profile(), value => {
+    keys.custom = value === 'custom';
+    if (!keys.custom) {
       keys.map = {};
-      input.saveDesktopKeys();
-      for (const select of content.querySelectorAll('[data-physical-key]')) select.value = '';
-      row.querySelectorAll('button')[1].click();
-    });
-    preset.id = 'symmetricKeys';
-    content.append(preset);
+      setSwapCtrlCmd(value === 'win');
+    }
+    save();
+    refreshMapping();
+  }) : null;
+  if (presets) {
+    const items = presets.querySelectorAll('button');
+    items[0].id = 'symmetricKeys';
+    items[1].id = 'nativeKeys';
+    items[2].id = 'customKeys';
   }
-  const test = button(t('keys.probe'), () => test.focus());
-  test.id = 'keyProbe';
-  test.onkeydown = event => {
-    if (!sources.includes(event.code) && !['Escape', 'Tab', 'ShiftLeft', 'ShiftRight'].includes(event.code)) return;
-    event.stopPropagation();
-    if (event.code !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) event.preventDefault();
-    test.textContent = event.code + ' → ' + target(event.code).replace('Meta', 'Command').replace('Alt', 'Option');
+  const preview = el('p', '', 'sub keyPreview');
+  content.append(preview, custom);
+  function refreshMapping() {
+    custom.hidden = swap && profile() !== 'custom';
+    custom.replaceChildren();
+    const names = {Control:'Ctrl', Meta:'Win', Alt:'Alt'};
+    const symbols = {Control:'⌃', Meta:'⌘', Alt:'⌥'};
+    const summary = [];
+    for (const name of Object.keys(names)) {
+      const targets = ['Left','Right'].map(side => symbols[target(name + side).replace(/Left|Right/, '')]);
+      summary.push(names[name] + ' → ' + [...new Set(targets)].join('/'));
+    }
+    preview.textContent = summary.join('   ·   ');
+    if (!custom.hidden) for (const code of sources) {
+      const name = code.replace(/Left|Right/, '');
+      const side = t(code.endsWith('Left') ? 'keys.left' : 'keys.right');
+      const inherited = mappedKey(code, {}, getSwap()).replace(/Left|Right/, '');
+      const choices = [['',t('keys.default') + ' · ' + symbols[inherited]],['Meta','⌘ Command'],['Control','⌃ Control'],['Alt','⌥ Option']];
+      const row = selectField(custom, side + ' ' + names[name], choices, keys.map[code] || '', value => {
+        if (value) keys.map[code] = value;
+        else delete keys.map[code];
+        save();
+        refreshMapping();
+      });
+      row.querySelector('select').dataset.physicalKey = code;
+    }
+    refreshBindings?.();
+  }
+  refreshMapping();
+  if (swap) {
+    const mode = keys.altTab === false ? 'off' : keys.altTab === 'native' ? 'native' : 'safe';
+    selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
+      mode, value => { keys.altTab = value === 'off' ? false : value; save(); });
+    selectField(content, 'AltGr', [['auto',t('panel.auto')],['both',t('keys.both')],['protect',t('keys.protect')]],
+      keys.altGr || 'auto', value => { keys.altGr = value; save(); });
+  }
+
+  const shortcuts = section(t('keys.bindings'));
+  refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost });
+  const direct = section(t('keys.remote'));
+  const remote = el('div', null, 'remoteShortcuts');
+  const once = button(t('keys.once'), () => {
+    focus();
+    input.armControl();
+    showToast(t('keys.armed'), 3500);
+  });
+  once.id = 'onceControl';
+  remote.append(once);
+  for (const [name, mod, code] of [
+    ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['Delete', null, 'Delete'],
+    ['⌘ Tab', 'MetaLeft', 'Tab'], ['⌘ Space', 'MetaLeft', 'Space'], ['⌘ L', 'MetaLeft', 'KeyL'],
+    ['⌘ T', 'MetaLeft', 'KeyT'], ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', 'ControlLeft', 'ArrowUp'],
+    ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
+    ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
+    ['⌃ Space','ControlLeft','Space'], ['⌘ ⌥ Esc',['MetaLeft','AltLeft'],'Escape'],
+  ]) {
+    const b = button(name, () => {
+      focus();
+      input.releaseAll();
+      if (mod) input.keyCombo(mod, code);
+      else input.keyTap(code);
+    });
+    b.dataset.sendRemote = code;
+    remote.append(b);
+  }
+  direct.append(remote);
+  const diag = section(t('keys.diagnostics'));
+  const report = el('p', t('keys.localOnly'), 'sub');
+  report.setAttribute('role', 'status');
+  const probe = button(t('keys.probe'), () => probe.focus());
+  probe.id = 'keyProbe';
+  const held = new Set();
+  probe.onkeydown = e => {
+    e.stopPropagation();
+    if (composing(e)) return;
+    if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+    e.preventDefault();
+    if (sources.includes(e.code) || ['Escape','ShiftLeft','ShiftRight'].includes(e.code)) held.add(e.code);
+    const id = protectedAlt(e,held,keys) ? null : matchAction(e, keys, capture.status() === 'locked');
+    const special = held.has(e.code) || e.code === 'Tab';
+    probe.textContent = special ? e.code + ' → ' + target(e.code).replace('Meta','Command').replace('Alt','Option') : t('keys.probe');
+    const missing = id?.startsWith('screen') && (getHost()?.displays?.length || 0) < Math.max(2,Number(id.slice(6)));
+    report.textContent = (id && !missing ? actionName(id) : t('keys.noMatch')) + ' · ' + t('keys.localOnly');
   };
-  test.onblur = () => { test.textContent = t('keys.probe'); };
-  content.append(el('p', t('keys.limit'), 'sub'), test);
-  renderDesktopKeys(content, input, closePanel, preview);
-  preview();
+  probe.onkeyup = e => held.delete(e.code);
+  probe.onblur = () => { held.clear(); probe.textContent = t('keys.probe'); report.textContent = t('keys.localOnly'); };
+  const test = button(t('keys.testSend'), () => {
+    report.textContent = input.testEscape() ? t('keys.sent') : t('keys.notSent');
+  });
+  diag.append(el('p', t('keys.limit'), 'sub'), probe, report, test);
+  if (secure && !standalone && !installer) diag.append(el('p', t('keys.appHint'), 'sub'));
 }

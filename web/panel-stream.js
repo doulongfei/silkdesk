@@ -2,8 +2,7 @@ import { caps, rates, sizes } from './stream-policy.js';
 import { flow, number } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
-import { getLanguage, t } from './i18n.js';
-import { prefixes, sources } from './desktop-keys.js';
+import { t } from './i18n.js';
 import { canSwapCtrlCmd } from './input.js';
 
 export function formatNetworkPath(path) {
@@ -45,7 +44,7 @@ export function segmentedField(parent, label, choices, selected, onChange) {
   return row;
 }
 
-function selectField(parent, label, choices, selected, onChange) {
+export function selectField(parent, label, choices, selected, onChange) {
   const row = el('label', null, 'field');
   const select = el('select');
   for (const [value, title] of choices) select.add(new Option(title, value));
@@ -54,70 +53,6 @@ function selectField(parent, label, choices, selected, onChange) {
   row.append(el('span', label), select);
   parent.append(row);
   return row;
-}
-
-export function renderDesktopKeys(details, input, closePanel, preview) {
-  const keys = input.desktopKeys;
-  const zh = getLanguage().startsWith('zh');
-  const group = el('details');
-  group.append(el('summary', zh ? '切屏快捷键与按键映射' : 'Display shortcuts & key mapping'));
-  const info = el('p', t('keys.' + (document.getElementById('remoteEsc').dataset.lock || 'off')), 'sub');
-  info.dataset.lockInfo = 'true';
-  group.open = Boolean(preview);
-  if (!preview) group.append(info);
-  const actions = el('div', null, 'remoteShortcuts');
-  for (const [label, mod, code] of [
-    ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['⌘ Tab', 'MetaLeft', 'Tab'],
-    ['⌘ Space', 'MetaLeft', 'Space'], ['⌘ L', 'MetaLeft', 'KeyL'], ['⌘ T', 'MetaLeft', 'KeyT'],
-    ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', 'ControlLeft', 'ArrowUp'],
-    ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
-    ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
-  ]) {
-    const button = el('button', label);
-    button.type = 'button';
-    button.dataset.sendRemote = code;
-    button.onclick = () => {
-      closePanel();
-      input.releaseAll();
-      if (mod) input.keyCombo(mod, code);
-      else input.keyTap(code);
-      document.getElementById('stage').focus({ preventScroll: true });
-    };
-    actions.append(button);
-  }
-  group.append(el('p', t('keys.remote'), 'sub'), actions);
-  const choices = prefixes.map(p => [p, p === 'off' ? t('panel.off') : p]);
-  const prefix = selectField(group, zh ? '快捷键组合' : 'Shortcut keys', choices, keys.prefix, value => {
-    keys.prefix = value;
-    input.saveDesktopKeys();
-  });
-  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc，A 切回上一应用，M 键盘面板，K 切换捕获，Z 释放并退出全屏。先识别快捷键，再映射按键。'
-    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, E for Esc, A for the previous app, M for keyboard, K for capture, Z to release and exit. Shortcuts use physical keys before remapping.';
-  group.append(el('p', hint, 'sub'));
-  const options = [['', zh ? '跟随默认设置' : 'Use default'], ['Meta', '⌘ Command'], ['Alt', '⌥ Option'], ['Control', '⌃ Control']];
-  for (const code of sources) {
-    const side = code.endsWith('Left') ? (zh ? '左' : 'Left ') : (zh ? '右' : 'Right ');
-    const key = code.startsWith('Control') ? 'Ctrl' : code.startsWith('Meta') ? 'Win / ⌘' : 'Alt';
-    const row = selectField(group, side + key, options, keys.map[code] || '', value => {
-      if (value) keys.map[code] = value;
-      else delete keys.map[code];
-      preview?.();
-      input.saveDesktopKeys();
-    });
-    row.querySelector('select').dataset.physicalKey = code;
-  }
-  const reset = el('button', zh ? '重置快捷键与映射' : 'Reset shortcuts & mappings');
-  reset.type = 'button';
-  reset.onclick = () => {
-    keys.prefix = prefixes[0];
-    keys.map = {};
-    input.saveDesktopKeys();
-    prefix.querySelector('select').value = keys.prefix;
-    for (const select of group.querySelectorAll('[data-physical-key]')) select.value = '';
-    preview?.();
-  };
-  group.append(reset);
-  details.append(group);
 }
 
 export function renderStreamPanel({
@@ -212,11 +147,16 @@ export function renderStreamPanel({
     segmentedField(details, t('panel.hdr'), [['off', t('panel.off')], ['on', t('panel.on')]],
       prefs.hdr ? 'on' : 'off', (v) => preference('hdr', v === 'on'));
   }
-  if (canSwapCtrlCmd(getHost()?.platform, touchViewer)) {
+  if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) {
+    const link = el('button', t('keys.title') + ' ›');
+    link.type = 'button';
+    link.dataset.openKeyboard = 'true';
+    link.onclick = () => document.getElementById('keyboardButton').click();
+    details.append(link);
+  } else if (canSwapCtrlCmd(getHost()?.platform, touchViewer)) {
     segmentedField(details, t('panel.swapCtrlCmd'), [['off', t('panel.off')], ['on', t('panel.on')]],
       getSwapCtrlCmd?.() ? 'on' : 'off', (v) => setSwapCtrlCmd?.(v === 'on'));
   }
-  if (!touchViewer && getHost()?.platform === 'macos' && input.desktopKeys) renderDesktopKeys(details, input, closePanel);
   const readings = el('dl', null, 'readings');
   function reading(label) {
     const value = el('dd', '—');

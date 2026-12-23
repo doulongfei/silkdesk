@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSwap, mappedKey, mappedFlags, macSwitcher, shortcut, readKeys, saveKeys } from '../web/desktop-keys.js';
 import { isClipboardShortcut } from '../web/input-soft-keyboard.js';
+import { defaultBinding } from '../web/keyboard-shortcuts.js';
 import { installCapture } from '../web/keyboard-capture.js';
 
 test('Windows defaults, both sides and explicit preferences', () => {
@@ -34,8 +35,10 @@ test('only unmodified remote Command shortcuts synchronize the Mac clipboard', (
 test('viewer controls and optional app switcher preserve AltGr and composition', () => {
   for (const [code, name] of [['KeyA','previousApp'],['KeyM','keyboardPanel'],['KeyK','capture'],['KeyZ','release']]) {
     const event = { code, ctrlKey:true, altKey:true, shiftKey:false };
-    assert.deepEqual(shortcut(event, 'Ctrl+Alt', [], null), { [name]:true });
-    assert.equal(shortcut(event, 'off', [], null), null);
+    const configured = {bindings:{[name]:defaultBinding(name,'Ctrl+Alt',true)}};
+    assert.deepEqual(shortcut(event, configured, [], null), { [name]:true });
+    assert.deepEqual(shortcut(event, {}, [], null), code === 'KeyM' ? {keyboardPanel:true} : null);
+    assert.equal(shortcut(event, {prefix:'off'}, [], null), null);
   }
   const tab = {code:'Tab', altKey:true};
   const left = new Set(['AltLeft']);
@@ -50,13 +53,13 @@ test('viewer controls and optional app switcher preserve AltGr and composition',
 function session(t, {secure = true, keyboard, standard = false, settings = {}} = {}) {
   let released = 0;
   const viewer = {requestFullscreen: async options => {
-    if (standard) assert.equal(options.keyboardLock, 'browser');
+    if (standard && options) assert.equal(options.keyboardLock, 'browser');
     document.fullscreenElement = viewer;
   }};
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {configurable:true,value:{keyboard}});
   globalThis.document = {fullscreenElement:null, exitFullscreen:async () => { document.fullscreenElement = null; }};
-  globalThis.window = {isSecureContext:secure, addEventListener() {}};
+  globalThis.window = Object.assign(new EventTarget(), {isSecureContext:secure});
   t.after(() => {
     delete globalThis.window;
     delete globalThis.document;
@@ -119,4 +122,40 @@ test('persistently disabled capture keeps fullscreen functional', async t => {
   await c.sync();
   assert.equal(c.status(), 'paused');
   assert.ok(document.fullscreenElement);
+});
+
+test('manual capture/release and refocus never overwrite the automatic preference', async t => {
+  const settings = {capture:false};
+  let calls = 0;
+  const keyboard = {lock:async (...args) => {assert.equal(args.length,0);calls++;}};
+  const c = session(t,{settings,keyboard});
+  await c.enter(); await c.sync();
+  assert.equal(c.status(),'paused');
+  await c.toggle(true);
+  assert.equal(c.status(),'locked');
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
+  await Promise.resolve();
+  assert.equal(calls,2);
+  await c.toggle(false);
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
+  assert.equal(c.status(),'paused');
+  assert.equal(calls,2);
+  await c.release(true); await c.sync(); await c.enter(); await c.sync();
+  assert.equal(settings.capture,false);
+  assert.equal(c.status(),'paused');
+});
+
+test('option-only fullscreen gets a new gesture after a manual request', async t => {
+  const settings = {capture:false};
+  const c = session(t,{settings,standard:true});
+  await c.enter(); await c.sync();
+  assert.equal(c.status(),'paused');
+  await c.toggle(true);
+  assert.equal(c.status(),'reenter');
+  assert.equal(document.fullscreenElement,null);
+  await c.sync(); await c.toggle(true); await c.sync();
+  assert.equal(c.status(),'requested');
+  assert.equal(settings.capture,false);
 });

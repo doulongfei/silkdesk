@@ -4,6 +4,28 @@ import XCTest
 @testable import TailRemote
 
 final class GatewayRecoveryTests: XCTestCase {
+    func testOneTimeKeychainApprovalSurvivesFailedCandidate() async throws {
+        let old = UUID()
+        let bytes = Data(repeating: 9, count: 32)
+        let authorized = GatewayCertificateManager { id, _, interactive in
+            guard id == old, interactive else { throw LANHTTPS.Failure("keychain-locked") }
+            return GatewayVault(directory: FileManager.default.temporaryDirectory, key: bytes)
+        }
+        _ = try await authorized.unlock(old, interactive: true)
+        let candidate = GatewayCertificateManager { _, _, _ in throw LANHTTPS.Failure("keychain-denied") }
+        do {
+            _ = try await candidate.unlock(UUID(), createKey: true, interactive: true)
+            XCTFail("Denied candidate was accepted")
+        } catch { XCTAssertEqual(error.localizedDescription, "keychain-denied") }
+        let resumed = try await authorized.unlock(old)
+        XCTAssertEqual(resumed.key, bytes)
+        let report = await authorized.verify(old)
+        XCTAssertEqual(report.error, "invalid-pin", "verification should reuse the authorized key")
+        await authorized.lock()
+        let afterLock = await authorized.verify(old)
+        XCTAssertEqual(afterLock.error, "keychain-locked")
+    }
+
     func testFaultClassification() {
         for cause in GatewayFault.persistent {
             XCTAssertTrue(GatewayFault.blocksRetry("TailRemoteGateway · " + cause))

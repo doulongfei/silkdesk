@@ -59,9 +59,11 @@ enum MacHealth {
 
     private static let signing: String = {
         var code: SecCode?
+        var executable: SecStaticCode?
         var info: CFDictionary?
         guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              SecCodeCopyStaticCode(code, [], &executable) == errSecSuccess, let executable,
+              SecCodeCopySigningInformation(executable, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
               let details = info as? [String: Any] else { return "unknown" }
         if details[kSecCodeInfoTeamIdentifier as String] != nil { return "team" }
         if let flags = details[kSecCodeInfoFlags as String] as? NSNumber, flags.intValue & 2 != 0 { return "adhoc" }
@@ -69,11 +71,12 @@ enum MacHealth {
     }()
 
     static func permissions() -> [String: String] {
-        let flags = PlatformPermissions.status()
-        return ["screen": flags["screen"] == true ? "allowed" : "required",
-                "control": flags["control"] == true ? "allowed" : "required",
-                "launchAtLogin": HubViewModel.serviceStatusName(SMAppService.mainApp.status),
-                "remoteUnlock": HubViewModel.serviceStatusName(PrivilegedDaemonService.service.status)]
+        let flags = PlatformPermissions.snapshot(login: SMAppService.mainApp.status,
+                                                 daemon: PrivilegedDaemonService.service.status)
+        return ["screen": flags.screen ? "allowed" : "required",
+                "control": flags.control ? "allowed" : "required",
+                "launchAtLogin": HubViewModel.serviceStatusName(flags.login),
+                "remoteUnlock": HubViewModel.serviceStatusName(flags.daemon)]
     }
 
     static func build() -> [String: String] {
@@ -114,7 +117,7 @@ extension HostController {
         result["failedAddresses"] = String(state?.issues.count ?? 0)
         result["service"] = !directConfig.enabled ? "disabled" : (state == nil ? "offline" : "ready")
         let fault = GatewayFault.code(gateway?.lastError)
-        result["error"] = fault
+        result["serviceError"] = fault
         result["action"] = GatewayFault.advice(fault)
         result["backup"] = state?.backup ?? "unknown"
         result["expiresUTC"] = state?.expires ?? "unknown"
@@ -123,6 +126,11 @@ extension HostController {
             let report = await gateway.verify(options.identity)
             result["verify"] = report.error.isEmpty ? "ok" : GatewayFault.code(report.error)
             result["backup"] = report.backup
+            if !report.error.isEmpty {
+                result["action"] = GatewayFault.advice(GatewayFault.code(report.error))
+            } else if report.backup != "ready" && fault == "none" {
+                result["action"] = "review-backup"
+            }
         }
         return result
     }

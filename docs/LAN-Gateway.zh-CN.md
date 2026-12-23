@@ -76,4 +76,4 @@ PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\TailRemote-Root-xxxxxxxx.
 | tailremote https verify | 只读检查磁盘证书、私钥、指纹及备份，不启动监听 |
 | tailremote https restart | 重启并探测现有 HTTPS，不更换身份，不弹出钥匙串提示 |
 
-verify 只检查本机证书材料，无法证明另一台电脑已经信任证书。restart 会短暂中断服务。恢复以及更换根证书只允许从 Mac 界面确认。
+verify 返回 0 表示证书和备份均通过，1 表示核验失败或配置不可用，3 表示当前证书有效但备份不可用。verify 只检查本机证书材料，无法证明另一台电脑已经信任证书。restart 会短暂中断服务。恢复以及更换根证书只允许从 Mac 界面确认。

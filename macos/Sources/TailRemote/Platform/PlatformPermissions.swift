@@ -14,6 +14,17 @@ enum ServiceChange: Equatable {
 }
 
 enum PlatformPermissions {
+    struct Snapshot {
+        let screen, control: Bool
+        let login, daemon: SMAppService.Status
+    }
+
+    static func snapshot(login: SMAppService.Status, daemon: SMAppService.Status) -> Snapshot {
+        let access = status()
+        return Snapshot(screen: access["screen"] == true, control: access["control"] == true,
+                        login: login, daemon: daemon)
+    }
+
     static func status() -> [String: Bool] {
         ["screen": CGPreflightScreenCaptureAccess(), "control": AXIsProcessTrusted()]
     }

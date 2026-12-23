@@ -75,7 +75,10 @@ enum TailRemoteCLI {
             print("Local diagnostics unavailable (HTTP \(code))."); return 1
         }
         for (name, value) in fields.sorted(by: { $0.key < $1.key }) { print("\(name)=\(value)") }
-        if args == ["verify"] && fields["verify"] != "ok" { return 1 }
+        if args == ["verify"] {
+            if fields["verify"] != "ok" { return 1 }
+            if fields["backup"] != "ready" { return 3 }
+        }
         if args == ["restart"] && fields["restart"] != "ok" { return 1 }
         return 0
     }

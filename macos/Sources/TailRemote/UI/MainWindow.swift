@@ -294,7 +294,7 @@ final class HubViewController: NSViewController {
         directTabBtn.update(selected: state.shareTab == .direct, active: dnActive)
         titlebarTabsContainer.isHidden = false
 
-        let online = tsActive || dnActive
+        let online = state.shareTab == .direct ? dnActive : tsActive
         let ready = online && permissionsReady
         statusLabel.stringValue = !online
             ? lang.t("status.offline")
@@ -303,7 +303,7 @@ final class HubViewController: NSViewController {
                 : (state.connections > 0
                     ? lang.t("status.connected", ["count": "\(state.connections)"])
                     : lang.t("status.ready")))
-        let partial = state.shareTab == .direct && !state.gatewayIssues.isEmpty
+        let partial = permissionsReady && state.shareTab == .direct && !state.gatewayIssues.isEmpty
         if partial { statusLabel.stringValue = lanText("部分可用", "Partial") }
         let statusColor: NSColor = ready && !partial ? .systemGreen : .systemOrange
         statusLabel.textColor = ready ? .labelColor : .systemOrange

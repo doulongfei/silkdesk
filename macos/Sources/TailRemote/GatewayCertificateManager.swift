@@ -86,9 +86,14 @@ struct GatewayVault: Sendable {
         defer { timeout.cancel() }
         let writer = input.fileHandleForWriting
         _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
-        defer { try? writer.close() }
-        try writer.write(contentsOf: data)
-        try writer.close()
+        do {
+            try writer.write(contentsOf: data)
+            try writer.close()
+        } catch {
+            try? writer.close()
+            if task.isRunning { task.terminate() }
+            throw error
+        }
         let reply = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
         guard task.terminationStatus == 0 else { throw LANHTTPS.Failure("helper-error") }
@@ -106,10 +111,21 @@ struct VaultReport: Decodable, Sendable {
 
 actor GatewayCertificateManager {
     private var cached: (UUID, GatewayVault)?
+    typealias Loader = @Sendable (UUID, Bool, Bool) throws -> GatewayVault
+    private let load: Loader
+
+    init(load: @escaping Loader = { try GatewayVault.load($0, createKey: $1, interactive: $2) }) {
+        self.load = load
+    }
 
     func unlock(_ id: UUID, createKey: Bool = false, interactive: Bool = false) throws -> GatewayVault {
-        if let (key, vault) = cached, key == id { return vault }
-        let vault = try GatewayVault.load(id, createKey: createKey, interactive: interactive)
+        if let (key, vault) = cached, key == id {
+            guard vault.pin == UserDefaults.standard.data(forKey: GatewayVault.pinKey(id)) else {
+                throw LANHTTPS.Failure("invalid-pin")
+            }
+            return vault
+        }
+        let vault = try load(id, createKey, interactive)
         cached = (id, vault)
         return vault
     }
@@ -129,7 +145,13 @@ actor GatewayCertificateManager {
 
     func verify(_ id: UUID, restore: Bool = false, interactive: Bool = false) -> VaultReport {
         do {
-            let vault = try GatewayVault.load(id, createKey: false, interactive: interactive)
+            let vault: GatewayVault
+            if cached?.0 == id || restore {
+                vault = try unlock(id, interactive: interactive)
+            } else {
+                // A read-only diagnostic must not replace a staged identity.
+                vault = try load(id, false, interactive)
+            }
             return try vault.check(restore: restore)
         } catch { return .failed(error) }
     }

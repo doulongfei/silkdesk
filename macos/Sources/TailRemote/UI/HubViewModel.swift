@@ -330,11 +330,12 @@ final class HubViewModel {
             remoteURL = host.access?.url.absoluteString
             networkError = host.networkError
             displayError = host.displayError
-            let perms = PlatformPermissions.status()
-            screenRecording = perms["screen"] ?? false
-            accessibility = perms["control"] ?? false
-            loginState = serviceHooks.launchAtLoginStatus()
-            daemonState = serviceHooks.lockScreenStatus()
+            let perms = PlatformPermissions.snapshot(login: serviceHooks.launchAtLoginStatus(),
+                                                     daemon: serviceHooks.lockScreenStatus())
+            screenRecording = perms.screen
+            accessibility = perms.control
+            loginState = perms.login
+            daemonState = perms.daemon
             let prevConnections = connections
             connections = host.media.sessionCount
             if prevConnections == 0 && connections > 0 {

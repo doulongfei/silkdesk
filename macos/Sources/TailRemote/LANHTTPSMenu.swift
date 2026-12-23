@@ -63,12 +63,18 @@ final class LANHTTPSMenu: NSObject {
         alert.messageText = tr("LAN certificates", "局域网证书管理")
         let current = coordinator.status
         let pin = UserDefaults.standard.data(forKey: GatewayVault.pinKey(options.identity))
-        let fingerprint = pin?.count == 32 ? pin!.map { String(format: "%02X", $0) }.joined(separator: " ") : "—"
+        let fingerprint = pin.flatMap { bytes in
+            bytes.count == 32 ? bytes.map { String(format: "%02X", $0) }.joined(separator: " ") : nil
+        } ?? "—"
         var lines = [tr("Stored SHA-256", "已记录的 SHA-256") + "\n" + fingerprint,
                      tr("Expires (UTC)  ", "到期时间（UTC）  ") + (current?.expires ?? "—"),
                      tr("Encrypted backup  ", "加密备份  ") + report.backup]
         if report.error.isEmpty { lines.append(tr("CA, key and pin match", "证书、私钥和指纹一致")) }
         else { lines.append(Self.guidance(report.error)) }
+        if pin == nil && ["missing-root", "keychain-missing"].contains(report.error) {
+            lines.append(tr("Setup may be incomplete. Check the port and old backups before initializing a new CA.",
+                            "初始化可能未完成。请先检查端口和原备份，确认无法恢复后再重新初始化。"))
+        }
         if let lastError, GatewayFault.code(lastError) != report.error { lines.append(Self.guidance(GatewayFault.code(lastError))) }
         if server == nil { lines.append(tr("Enable Direct Network to repair HTTPS.", "开启直连网络后可修复 HTTPS。")) }
         alert.informativeText = lines.joined(separator: "\n\n")
@@ -86,7 +92,9 @@ final class LANHTTPSMenu: NSObject {
             if report.backup == "ready" && GatewayFault.advice(report.error) == "verify-backup" {
                 action(tr("Restore backup…", "恢复原证书…")) { self.confirmRestore(options.identity) }
             }
-            action(tr("Replace root CA…", "更换根证书…")) { self.rotateRoot() }
+            let missing = pin == nil && ["missing-root", "keychain-missing"].contains(report.error)
+            action(missing ? tr("Initialize a new CA…", "重新初始化根证书…") :
+                tr("Replace root CA…", "更换根证书…")) { self.rotateRoot() }
         }
         let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
         if actions.indices.contains(index), options == GatewayOptions.saved { actions[index]() }

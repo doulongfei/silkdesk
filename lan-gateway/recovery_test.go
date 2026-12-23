@@ -57,6 +57,9 @@ func exerciseRecovery(t *testing.T, c config) {
 	}
 	must(os.WriteFile(s.backupPath(), []byte("broken"), 0600))
 	call("restore", "backup-invalid", "invalid")
+	if _, err = os.Stat(c.Directory); !os.IsNotExist(err) {
+		t.Fatal("failed recovery created a vault")
+	}
 	if _, err = os.Stat(s.Filename(rootKey)); !os.IsNotExist(err) {
 		t.Fatal("wrote key on failed recovery")
 	}

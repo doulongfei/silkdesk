@@ -42,6 +42,15 @@ func (p rootPair) validate(pin []byte) string {
 // Only a newly allocated identity may ask Caddy to generate a new pair.
 func (s *sealedStore) inspect(pin []byte) (rootPair, string) {
 	var p rootPair
+	for _, dir := range []string{"pki", "pki/authorities", rootDir} {
+		fi, err := os.Lstat(s.Filename(dir))
+		if errors.Is(err, os.ErrNotExist) {
+			return p, "missing-root"
+		}
+		if err != nil || !fi.IsDir() {
+			return p, "root-io"
+		}
+	}
 	present := 0
 	for _, k := range []string{rootCert, rootKey} {
 		fi, err := os.Lstat(s.Filename(k))
@@ -184,13 +193,22 @@ func vaultCommand(in io.Reader, out io.Writer) {
 		len(req.Pin) != sha256.Size || (req.Action != "verify" && req.Action != "restore") {
 		return
 	}
-	s, err := accessStore(req.Directory, req.Key, req.Action == "restore")
+	s, err := accessStore(req.Directory, req.Key, false)
 	if err != nil {
 		answer["error"] = "storage"
 		return
 	}
 	_, answer["backup"] = s.readBackup(req.Pin)
 	if req.Action == "restore" {
+		if answer["backup"] != "ready" {
+			answer["error"] = "backup-" + answer["backup"]
+			return
+		}
+		s, err = openStore(req.Directory, req.Key)
+		if err != nil {
+			answer["error"] = "storage"
+			return
+		}
 		answer["error"] = s.restore(req.Pin)
 		return
 	}

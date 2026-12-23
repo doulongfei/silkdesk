@@ -8,7 +8,7 @@ final class GatewayCoordinator {
     weak var host: HostController?
     private(set) var server: HostHTTPServer?
     var onChange: (() -> Void)?
-    private let certificates = GatewayCertificateManager()
+    private var certificates = GatewayCertificateManager()
     private var watch: Task<Void, Never>?
     private var debounce: Task<Void, Never>?
     private var epoch = 0
@@ -175,8 +175,12 @@ final class GatewayCoordinator {
         host.performGatewayChange { [weak self] in
             guard let self, let server = self.server, let options = GatewayOptions.saved,
                   restore == nil || restore == options.identity else { completion?(false); return }
+            // A one-time Keychain approval remains valid in this process. A
+            // failed decryption can instead indicate that the key was restored.
+            if restore == nil && GatewayFault.code(self.blockedReason) == "root-decryption" {
+                await self.certificates.lock()
+            }
             self.blockedReason = nil
-            await self.certificates.lock()
             await server.stopGateway(preserveSessions: true)
             do {
                 if restore != nil {
@@ -215,7 +219,12 @@ final class GatewayCoordinator {
             let fallback = GatewayNetworkPolicy.rollback(from: previous, to: candidate)
             self.blockedReason = nil
             self.rotating = previous != nil && candidate != nil && previous?.identity != candidate?.identity
-            if self.rotating { await server.stageIdentity(candidate?.identity) }
+            let previousCertificates = self.certificates
+            if self.rotating {
+                // Keep the last authorized vault alive until the rotation commits.
+                self.certificates = GatewayCertificateManager()
+                await server.stageIdentity(candidate?.identity)
+            }
             do {
                 // Commit restrictions first so a crash cannot restore revoked access.
                 if fallback != previous { try GatewayOptions.save(fallback) }
@@ -240,7 +249,7 @@ final class GatewayCoordinator {
                     await server.stageIdentity(nil)
                     self.stagedStatus = nil
                     self.rotating = false
-                    await self.certificates.lock()
+                    self.certificates = previousCertificates
                 }
                 do {
                     if fallback != candidate {

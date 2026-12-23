@@ -305,6 +305,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         self.maxSize = maxSize
         self.showCursor = showCursor
         self.displayID = displayID
+        try PlatformPermissions.requireScreenAccess()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
@@ -441,6 +442,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func refreshGeometry() async throws {
         guard let stream, let config, displayID != 0 else { return }
+        try PlatformPermissions.requireScreenAccess()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
@@ -480,6 +482,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func switchDisplay(to newDisplayID: CGDirectDisplayID, fps: Int? = nil, showCursor: Bool? = nil) async throws {
         guard let stream, let config else { throw MediaError("Capture stream is not active.") }
+        try PlatformPermissions.requireScreenAccess()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == newDisplayID }) else {
             throw MediaError("Display not found.")

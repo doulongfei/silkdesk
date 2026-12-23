@@ -32,6 +32,9 @@ final class HubViewController: NSViewController {
     let shareCard = HubTheme.makeCard(cornerRadius: 14, hasShadow: true)
     let tailscaleCard = TailscaleShareCard()
     let directCard = DirectShareCard()
+    private let approvalText = NSTextField(wrappingLabelWithString: "")
+    private let approvalButton = ModernButton(variant: .secondary, compact: true)
+    private var approvalRow: NSStackView!
     private let networkCard = LANNetworkCard()
     private lazy var lanSettings = LANSettings(model: model)
     private var devicesSection: NSStackView!
@@ -158,7 +161,13 @@ final class HubViewController: NSViewController {
         shareCard.addSubview(shareCardContent)
         shareCardContent.pinEdges(to: shareCard, inset: 16)
 
-        let shareSection = HubTheme.makeStack([shareTitleLabel, permissionsBanner.view, shareCard], orientation: .vertical, alignment: .width, spacing: 9)
+        approvalText.font = .systemFont(ofSize: 12.5)
+        approvalText.textColor = .systemOrange
+        approvalText.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        approvalButton.onClick = { [weak self] in self?.model.openServiceApprovals() }
+        approvalRow = HubTheme.makeStack([approvalText, HubTheme.makeSpacer(minWidth: 4), approvalButton],
+                                         orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let shareSection = HubTheme.makeStack([shareTitleLabel, permissionsBanner.view, approvalRow, shareCard], orientation: .vertical, alignment: .width, spacing: 9)
         bodyStack.addArrangedSubview(shareSection)
 
         // Devices section
@@ -303,6 +312,17 @@ final class HubViewController: NSViewController {
 
         // Share section
         shareTitleLabel.stringValue = lang.t("share.title")
+        approvalRow.isHidden = !state.loginApproval && !state.daemonApproval
+        if !approvalRow.isHidden {
+            if state.loginApproval && state.daemonApproval {
+                approvalText.stringValue = lanText("登录启动和锁屏输入待批准。请在登录项与后台活动中允许 TailRemote。", "Allow TailRemote at login and in the background. Lock Screen input needs admin approval.")
+            } else if state.daemonApproval {
+                approvalText.stringValue = lanText("锁屏输入待批准。请由管理员允许 TailRemote 在后台运行。", "Lock Screen input needs admin approval for background activity.")
+            } else {
+                approvalText.stringValue = lanText("登录启动待批准。请在登录项中允许 TailRemote。", "Allow TailRemote in Login Items to launch at login.")
+            }
+            approvalButton.configure(title: lanText("打开系统设置", "Open Settings"), leadingSymbol: "gearshape")
+        }
         permissionsBanner.view.isHidden = permissionsReady
         shareCard.isHidden = !permissionsReady
         if !permissionsReady {
@@ -370,11 +390,15 @@ final class HubViewController: NSViewController {
             .foregroundColor: NSColor.secondaryLabelColor
         ]
         remoteUnlockCheckbox.attributedTitle = NSAttributedString(string: lanText("允许在 Mac 锁屏时输入", "Lock Screen input"), attributes: checkboxAttrs)
-        remoteUnlockCheckbox.state = state.lockScreenAccess ? .on : .off
+        remoteUnlockCheckbox.allowsMixedState = state.daemonApproval
+        remoteUnlockCheckbox.state = state.daemonApproval ? .mixed : (state.lockScreenAccess ? .on : .off)
+        remoteUnlockCheckbox.isEnabled = !state.daemonBusy
         remoteUnlockCheckbox.toolTip = lang.t("footer.remoteUnlockHelp")
 
         launchAtLoginCheckbox.attributedTitle = NSAttributedString(string: lang.t("footer.launchAtLogin"), attributes: checkboxAttrs)
-        launchAtLoginCheckbox.state = state.launchAtLogin ? .on : .off
+        launchAtLoginCheckbox.allowsMixedState = state.loginApproval
+        launchAtLoginCheckbox.state = state.loginApproval ? .mixed : (state.launchAtLogin ? .on : .off)
+        launchAtLoginCheckbox.isEnabled = !state.loginBusy
 
         notifyDesiredHeight()
     }
@@ -585,12 +609,22 @@ final class HubViewController: NSViewController {
     }
 
     @objc private func toggleRemoteUnlock(_ sender: NSButton) {
+        if renderedState?.daemonApproval == true {
+            model.openServiceApprovals()
+            render(model.makeState(), force: true)
+            return
+        }
         let desired = sender.state == .on
         render(model.makeState(), force: true)
         model.setLockScreenAccess(desired)
     }
 
     @objc private func toggleLaunchAtLogin(_ sender: NSButton) {
+        if renderedState?.loginApproval == true {
+            model.openServiceApprovals()
+            render(model.makeState(), force: true)
+            return
+        }
         let desired = sender.state == .on
         render(model.makeState(), force: true)
         model.setLaunchAtLogin(desired)

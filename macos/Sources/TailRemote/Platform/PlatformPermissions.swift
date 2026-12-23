@@ -1,10 +1,28 @@
 import AppKit
 import ApplicationServices
-import ScreenCaptureKit
+import ServiceManagement
+
+enum ServiceChange: Equatable {
+    case unchanged, approval, apply
+
+    static func plan(_ status: SMAppService.Status, enable: Bool) -> Self {
+        if enable && status == .requiresApproval { return .approval }
+        if enable && status == .enabled { return .unchanged }
+        if !enable && (status == .notRegistered || status == .notFound) { return .unchanged }
+        return .apply
+    }
+}
 
 enum PlatformPermissions {
     static func status() -> [String: Bool] {
         ["screen": CGPreflightScreenCaptureAccess(), "control": AXIsProcessTrusted()]
+    }
+
+    // Reconnect and capture recovery are never permission-request paths.
+    static func requireScreenAccess() throws {
+        guard CGPreflightScreenCaptureAccess() else {
+            throw MediaError("Enable Screen Recording in TailRemote on the Mac before connecting.")
+        }
     }
 
     private static let screenPromptedKey = "TailRemote.screenPermissionPrompted"
@@ -15,7 +33,6 @@ enum PlatformPermissions {
         switch name {
         case "screen":
             if CGPreflightScreenCaptureAccess() { return true }
-            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, _ in }
             if !UserDefaults.standard.bool(forKey: screenPromptedKey) {
                 UserDefaults.standard.set(true, forKey: screenPromptedKey)
                 return CGRequestScreenCaptureAccess()

@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !uiTestMode && !defaults.bool(forKey: "ConfiguredLoginItem") {
             let loginItem = SMAppService.mainApp
             do {
-                if loginItem.status != .enabled && loginItem.status != .requiresApproval {
+                if loginItem.status == .notRegistered {
                     try loginItem.register()
                 }
                 defaults.set(true, forKey: "ConfiguredLoginItem")

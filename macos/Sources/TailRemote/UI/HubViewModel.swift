@@ -36,6 +36,10 @@ struct HubState: Equatable {
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
     let appVersion: String
+    var loginApproval = false
+    var daemonApproval = false
+    var loginBusy = false
+    var daemonBusy = false
     var idle = IdlePolicy.saved
     var manualPort: UInt16? = nil
     var gatewayOptions: GatewayOptions? = nil
@@ -122,12 +126,17 @@ final class HubViewModel {
     var accessibility = false {
         didSet { if accessibility != oldValue { notifyChange() } }
     }
-    var launchAtLogin = false {
-        didSet { if launchAtLogin != oldValue { notifyChange() } }
+    private var loginState: SMAppService.Status = .notRegistered {
+        didSet { if loginState != oldValue { notifyChange() } }
     }
-    var lockScreenAccess = false {
-        didSet { if lockScreenAccess != oldValue { notifyChange() } }
+    private var daemonState: SMAppService.Status = .notRegistered {
+        didSet { if daemonState != oldValue { notifyChange() } }
     }
+    private var pendingChanges: Set<ServiceSetting> = [] {
+        didSet { if pendingChanges != oldValue { notifyChange() } }
+    }
+    var launchAtLogin: Bool { loginState == .enabled }
+    var lockScreenAccess: Bool { daemonState == .enabled }
     var connections = 0 {
         didSet { if connections != oldValue { notifyChange() } }
     }
@@ -286,6 +295,10 @@ final class HubViewModel {
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
             appVersion: updater.currentVersion,
+            loginApproval: loginState == .requiresApproval,
+            daemonApproval: daemonState == .requiresApproval,
+            loginBusy: pendingChanges.contains(.launchAtLogin),
+            daemonBusy: pendingChanges.contains(.remoteUnlock),
             idle: .saved,
             manualPort: host.lanMenu?.coordinator.manual?.port,
             gatewayOptions: GatewayOptions.saved,
@@ -320,8 +333,8 @@ final class HubViewModel {
             let perms = PlatformPermissions.status()
             screenRecording = perms["screen"] ?? false
             accessibility = perms["control"] ?? false
-            launchAtLogin = serviceHooks.launchAtLoginStatus() == .enabled
-            lockScreenAccess = serviceHooks.lockScreenStatus() == .enabled
+            loginState = serviceHooks.launchAtLoginStatus()
+            daemonState = serviceHooks.lockScreenStatus()
             let prevConnections = connections
             connections = host.media.sessionCount
             if prevConnections == 0 && connections > 0 {
@@ -590,8 +603,7 @@ final class HubViewModel {
         refreshLocal()
     }
 
-    @MainActor
-    private enum ServiceSetting {
+    private enum ServiceSetting: Hashable {
         case launchAtLogin
         case remoteUnlock
 
@@ -625,79 +637,68 @@ final class HubViewModel {
         }
     }
 
-    private func handleServiceToggleResult(
-        _ setting: ServiceSetting,
-        enabled: Bool,
-        error: Error?,
-        status: SMAppService.Status
-    ) {
-        let statusName = Self.serviceStatusName(status)
-        let inApplications = Bundle.main.bundleURL.standardizedFileURL.path.hasPrefix("/Applications/")
-        let diagStatus = "action=\(enabled ? "enable" : "disable"), status=\(statusName), inApplications=\(inApplications)\(setting.extraStatus)"
-        let needsApproval = enabled && status == .requiresApproval
-
-        if error != nil || needsApproval {
-            if let error {
-                NSLog("%@: %@", setting.logLabel, error.localizedDescription)
-            }
-            if needsApproval {
-                serviceHooks.openLoginItemsSettings()
-            }
-            let rawError: String
-            if let error {
-                let nsError = error as NSError
-                rawError = "\(nsError.domain) (\(nsError.code)): \(error.localizedDescription)"
-            } else {
-                rawError = "SMAppService requires user approval in System Settings (status=requiresApproval)"
-            }
-            serviceHooks.presentError(
-                setting.alertTag,
-                AppLanguage.t(setting.alertTitleKey),
-                AppLanguage.t(needsApproval ? "alert.loginItemRequiresApproval" : setting.alertSummaryKey),
-                setting.aiContext,
-                rawError,
-                diagStatus
-            )
-        }
-        refreshLocal()
+    private func readStatus(_ setting: ServiceSetting) -> SMAppService.Status {
+        setting == .launchAtLogin ? serviceHooks.launchAtLoginStatus() : serviceHooks.lockScreenStatus()
     }
 
-    func setLaunchAtLogin(_ enabled: Bool) {
+    func openServiceApprovals() {
+        refreshLocal()
+        guard loginState == .requiresApproval || daemonState == .requiresApproval else { return }
+        serviceHooks.openLoginItemsSettings()
+    }
+
+    // The Switch is a request, not the authoritative state. In particular a
+    // registered service awaiting approval must not be registered a second time.
+    private func changeService(_ setting: ServiceSetting, enabled: Bool) {
+        guard !pendingChanges.contains(setting) else { return }
+        pendingChanges.insert(setting)
         Task { [weak self] in
             guard let self else { return }
-            var caught: Error?
-            do {
-                try await self.serviceHooks.setLaunchAtLogin(enabled)
-            } catch {
-                caught = error
+            defer {
+                PlatformStatusCache.shared.invalidate()
+                self.performBatch {
+                    self.pendingChanges.remove(setting)
+                    self.refreshLocal()
+                }
             }
-            PlatformStatusCache.shared.invalidate()
-            self.handleServiceToggleResult(
-                .launchAtLogin,
-                enabled: enabled,
-                error: caught,
-                status: self.serviceHooks.launchAtLoginStatus()
+            let initial = self.readStatus(setting)
+            NonModalAlert.dismiss(tag: setting.alertTag)
+            switch ServiceChange.plan(initial, enable: enabled) {
+            case .unchanged: return
+            case .approval:
+                self.serviceHooks.openLoginItemsSettings()
+                return
+            case .apply: break
+            }
+            var failure: Error?
+            do {
+                switch setting {
+                case .launchAtLogin: try await self.serviceHooks.setLaunchAtLogin(enabled)
+                case .remoteUnlock: try self.serviceHooks.setLockScreen(enabled)
+                }
+            } catch { failure = error }
+            let status = self.readStatus(setting)
+            // Some OS versions report EPERM even when the registration was
+            // accepted. Preserve the error for diagnosis, and guide approval.
+            if let failure { NSLog("%@: %@", setting.logLabel, failure.localizedDescription) }
+            if enabled && status == .requiresApproval {
+                self.serviceHooks.openLoginItemsSettings()
+                return
+            }
+            guard let error = failure as NSError?,
+                  ServiceChange.plan(status, enable: enabled) != .unchanged else { return }
+            let installed = Bundle.main.bundleURL.standardizedFileURL.path.hasPrefix("/Applications/")
+            let info = "action=\(enabled ? "enable" : "disable"), status=\(Self.serviceStatusName(status)), inApplications=\(installed)\(setting.extraStatus)"
+            self.serviceHooks.presentError(
+                setting.alertTag, AppLanguage.t(setting.alertTitleKey),
+                AppLanguage.t(setting.alertSummaryKey), setting.aiContext,
+                "\(error.domain) (\(error.code)): \(error.localizedDescription)", info
             )
         }
     }
 
-    func setLockScreenAccess(_ enabled: Bool) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            var caught: Error?
-            do {
-                try self.serviceHooks.setLockScreen(enabled)
-            } catch {
-                caught = error
-            }
-            self.handleServiceToggleResult(
-                .remoteUnlock,
-                enabled: enabled,
-                error: caught,
-                status: self.serviceHooks.lockScreenStatus()
-            )
-        }
-    }
+    func setLaunchAtLogin(_ enabled: Bool) { changeService(.launchAtLogin, enabled: enabled) }
+    func setLockScreenAccess(_ enabled: Bool) { changeService(.remoteUnlock, enabled: enabled) }
 
     func setPeerViewing(id: String, viewing: Bool) {
         viewingEpoch &+= 1

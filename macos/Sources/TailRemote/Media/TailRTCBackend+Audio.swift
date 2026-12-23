@@ -262,6 +262,7 @@ extension TailRTCSession {
         }
         systemAudioOutput = output
         systemAudioCaptureTask = Task {
+            try PlatformPermissions.requireScreenAccess()
             let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             try Task.checkCancellation()
             guard let display = content.displays.first else {

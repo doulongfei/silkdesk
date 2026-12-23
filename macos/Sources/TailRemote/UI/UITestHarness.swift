@@ -274,7 +274,8 @@ enum UITestHarness {
             }
             daemonStatus = enabled ? .enabled : .notRegistered
         }
-        hooks.openLoginItemsSettings = {}
+        var openedSettings = 0
+        hooks.openLoginItemsSettings = { openedSettings += 1 }
         model.serviceHooks = hooks
         model.refreshLocal()
         win.layoutIfNeeded()
@@ -291,20 +292,17 @@ enum UITestHarness {
         let launchCopied = NSPasteboard.general.string(forType: .string) ?? ""
         check(launchCopied.contains("SMAppServiceErrorDomain (1)") && launchCopied.contains("status=notRegistered"), "smoke-launch-ai-payload")
 
-        launchStatus = .requiresApproval
-        win.makeKeyAndOrderFront(nil)
-        vc.launchAtLoginCheckbox.performClick(nil)
-        pumpUntil(timeout: 3.0) { launchAlert.informativeText == AppLanguage.t("alert.loginItemRequiresApproval") }
-        check(
-            launchAlert.informativeText == AppLanguage.t("alert.loginItemRequiresApproval"),
-            "smoke-launch-alert-updated (got: \(launchAlert.informativeText))"
-        )
-        check(launchAlert.buttons.count > 1 && launchAlert.buttons[1].isEnabled, "smoke-launch-copy-reenabled")
-        check(NonModalAlert.clickButton(tag: "launch-at-login-error", index: 1), "smoke-launch-copy-ai-updated")
-        let launchUpdatedCopied = NSPasteboard.general.string(forType: .string) ?? ""
-        check(launchUpdatedCopied.contains("status=requiresApproval"), "smoke-launch-ai-payload-updated")
-        launchStatus = .notRegistered
         NonModalAlert.dismiss(tag: "launch-at-login-error")
+        launchStatus = .requiresApproval
+        daemonStatus = .requiresApproval
+        model.refreshLocal()
+        check(vc.launchAtLoginCheckbox.state == .mixed && vc.remoteUnlockCheckbox.state == .mixed, "smoke-approval-state")
+        vc.launchAtLoginCheckbox.performClick(nil)
+        vc.remoteUnlockCheckbox.performClick(nil)
+        check(openedSettings == 2 && NonModalAlert.activeAlert(tag: "launch-at-login-error") == nil, "smoke-approval-settings")
+        launchStatus = .notRegistered
+        daemonStatus = .notRegistered
+        model.refreshLocal()
 
         vc.remoteUnlockCheckbox.performClick(nil)
         pumpUntil(timeout: 3.0) { NonModalAlert.activeAlert(tag: "remote-unlock-error") != nil }

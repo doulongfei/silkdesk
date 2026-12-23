@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import ApplicationServices
 
 extension HostController {
@@ -73,6 +74,10 @@ extension HostController {
             "direct": directStatusPayload(includeToken: req.local),
             "lan": localLANs.map(\.dictionary)
         ]
+        if req.local {
+            status["loginService"] = HubViewModel.serviceStatusName(SMAppService.mainApp.status)
+            status["unlockService"] = HubViewModel.serviceStatusName(PrivilegedDaemonService.service.status)
+        }
         if req.direct { status["directLock"] = true }
         if !req.direct {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)

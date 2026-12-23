@@ -145,11 +145,11 @@ final class NonModalAlert: NSObject {
         return true
     }
 
+    #endif
+
     static func dismiss(tag: String) {
         active.first(where: { $0.tag == tag })?.finish(.cancel)
     }
-    #endif
-
     deinit {
         NotificationCenter.default.removeObserver(self)
     }

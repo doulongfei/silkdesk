@@ -489,6 +489,12 @@ enum TailRemoteCLI {
         let codecList = strsVal(status, "codecs").joined(separator: ",")
         outKV("Host:     ", "macOS " + osStr + " (" + arch + "), codecs=" + (codecList.isEmpty ? "none" : codecList))
         puts(ready ? "Status:   Ready" : "Status:   Action required")
+        if let login = rawStr(status, "loginService"), let unlock = rawStr(status, "unlockService") {
+            outKV("Services: ", "launchAtLogin=" + login + ", remoteUnlock=" + unlock)
+            if login == "requiresApproval" || unlock == "requiresApproval" {
+                hints.append("Allow TailRemote in System Settings > General > Login Items & Extensions. Remote Unlock requires administrator approval.")
+            }
+        }
         outKV("URL:      ", url ?? "(unavailable)")
         if directEnabled {
             printSection("Direct:   enabled (port " + String(directPort) + ")", directURLs)

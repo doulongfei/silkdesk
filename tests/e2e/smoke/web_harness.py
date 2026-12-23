@@ -962,3 +962,94 @@ def run_presentation_watchdog_check(cdp: CDPClient, session_id: str) -> None:
     ):
         raise RuntimeError(f"Real-browser presentation watchdog check failed: {res!r}")
 
+
+
+def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any], wait_until: Any) -> None:
+    """Use Mac client hints and installed-window CSS with real DOM fullscreen in Chromium."""
+    saved = dict(status_state)
+    status_state.update(MOCK_STATUS)
+    status_state.update(platform="macos", displays=[
+        dict(id=f"mac-{i}", name=f"Mac {i}", width=1920, height=1080, pixelWidth=1920,
+             pixelHeight=1080, primary=i == 1, isVirtual=False) for i in (1, 2)
+    ])
+    target, sid = open_cdp_target(cdp)
+    try:
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+          Object.defineProperty(navigator, 'platform', {value:'MacIntel'});
+          const match = window.matchMedia.bind(window);
+          window.matchMedia = query => query.includes('display-mode: standalone')
+            ? match('all') : match(query);
+          localStorage.removeItem('tailremote.desktopKeys.v1');
+          localStorage.removeItem('tailremote.desktopKeys.v2');
+          localStorage.setItem('tailremote.swapCtrlCmd','1');
+          const proto = RTCPeerConnection.prototype;
+          const create = proto.createDataChannel;
+          Object.defineProperty(proto, 'connectionState', {get:()=> 'connected'});
+          proto.setRemoteDescription = async () => { window.macOffer = true; };
+          window.macFrames = [];
+          proto.createDataChannel = function(label, opts) {
+            if (label !== 'input') return create.call(this,label,opts);
+            return Object.assign(new EventTarget(), {
+              label,readyState:'open',bufferedAmount:0,close(){},
+              send(data) {
+                if (typeof data === 'string') return;
+                const b = data instanceof Uint8Array ? data : new Uint8Array(data);
+                if ([5,6].includes(b[0])) macFrames.push([b[0],new TextDecoder().decode(b.slice(4,4+b[3])),b[1]]);
+              },
+            });
+          };
+          window.macChord = code => {
+            const stage = document.getElementById('stage');
+            stage.focus();
+            const send = (type, code, ctrlKey, altKey) => stage.dispatchEvent(new KeyboardEvent(type,
+              {code,ctrlKey,altKey,bubbles:true,cancelable:true}));
+            send('keydown','ControlLeft',true,false);
+            send('keydown','AltRight',true,true);
+            send('keydown',code,true,true);
+            send('keyup',code,true,true);
+            send('keyup','AltRight',true,false);
+            send('keyup','ControlLeft',false,false);
+          };
+        """}, session_id=sid)
+        cdp.call("Page.navigate", {"url": f"{base_url}/display/mac-1"}, session_id=sid)
+        wait_until(lambda: cdp.evaluate("!!window.macOffer", sid), "Mac keyboard mock did not connect")
+        cdp.call("Page.bringToFront", session_id=sid)
+        result = cdp.evaluate("""(() => {
+          const byId = id => document.getElementById(id);
+          if (byId('full').hidden) throw Error('Installed viewer fullscreen hidden');
+          byId('keyboardButton').click();
+          const profile = byId('nativeKeys').getAttribute('aria-pressed');
+          const shortcut = document.querySelector('[data-record=fullscreen]').textContent;
+          const keys = document.querySelector('.keyPreview').textContent;
+          if (!keys.includes('Command') || keys.includes('Win')) throw Error(keys);
+          for (const id of ['previousApp','spotlight','missionControl']) {
+            const box = document.querySelector('[data-enable-action='+id+']');
+            if (box.checked) throw Error('Unexpected default: '+id);
+            box.click();
+          }
+          byId('panel').close();
+          for (const key of ['KeyA','Space','ArrowUp']) macChord(key);
+          return [profile,shortcut,macFrames.splice(0)];
+        })()""", sid)
+        expected = []
+        for mod, key, mask in [('MetaLeft','Tab',8), ('MetaLeft','Space',8), ('ControlLeft','ArrowUp',2)]:
+            expected.extend([[5,mod,mask],[5,key,mask],[6,key,mask],[6,mod,0]])
+        if result != ["true","⌃ ⌥ F",expected]:
+            raise RuntimeError(f"Mac profile or direct actions failed: {result!r}")
+        cdp.evaluate("macChord('KeyF')", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer' && "
+                   "['locked','requested','rejected','unavailable'].includes(document.getElementById('keyboardButton').dataset.lock)", sid),
+                   "Mac standalone fullscreen did not settle")
+        state = cdp.evaluate("document.getElementById('keyboardButton').dataset.lock", sid)
+        cdp.evaluate("macChord('Digit2')", sid)
+        wait_until(lambda: cdp.evaluate("location.pathname === '/display/mac-2'", sid), "Mac display switch failed")
+        if cdp.evaluate("!document.fullscreenElement || macFrames.length !== 0", sid):
+            raise RuntimeError(f"Mac fullscreen or modifier leakage: {cdp.evaluate('macFrames',sid)}")
+        cdp.evaluate("macChord('KeyF')", sid)
+        wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
+                   "Mac fullscreen exit leaked keys")
+        print(f"Mac viewer emulation passed: standalone fullscreen ({state}), shortcuts and display switch")
+    finally:
+        close_cdp_target(cdp, target, sid)
+        status_state.clear()
+        status_state.update(saved)

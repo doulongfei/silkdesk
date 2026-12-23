@@ -8,15 +8,16 @@ export function actionName(id) {
   return id.startsWith('screen') ? t('toolbar.display') + ' ' + id.slice(6) : t('keys.action.' + id);
 }
 
-export function renderBindings({ group, keys, save, button, getSwap, getHost }) {
-  const message = el('p', t('keys.recordHint'), 'sub keyMessage');
+export function renderBindings({ group, keys, save, button, getSwap, getHost, mac }) {
+  const hint = t(mac ? 'keys.macRecordHint' : 'keys.recordHint');
+  const message = el('p', hint, 'sub keyMessage');
   message.setAttribute('role', 'status');
   const list = el('div', null, 'keyRows');
   const defaults = button(t('keys.restoreAll'), () => {
     keys.prefix = 'Ctrl+Alt';
     delete keys.bindings;
     save();
-    message.textContent = t('keys.recordHint');
+    message.textContent = hint;
     refresh();
   });
   group.append(message, list, defaults);
@@ -40,23 +41,23 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost }) 
           return;
         }
         save();
-        message.textContent = t('keys.recordHint');
+        message.textContent = hint;
         refresh();
       };
       enabled.onchange = () => apply({enabled:enabled.checked});
       const name = el('label');
       name.append(enabled, el('span', title + (b.auto ? ' · ' + t('keys.fallback') : '')));
-      const record = button(label(b.chord), () => {
+      const record = button(label(b.chord, mac), () => {
         record.focus();
         record.dataset.recording = 'true';
         record.textContent = t('keys.recording');
-        message.textContent = t('keys.recordHint');
+        message.textContent = hint;
       });
       record.dataset.record = id;
       record.title = t('keys.record') + ' · ' + title;
       const stop = () => {
         delete record.dataset.recording;
-        record.textContent = label(b.chord);
+        record.textContent = label(b.chord, mac);
       };
       const held = new Set();
       record.onblur = () => { held.clear(); stop(); };
@@ -71,7 +72,7 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost }) 
         held.add(e.code);
         if (/^(Alt|Shift|Meta|Control)(Left|Right)$/.test(e.code)) return;
         const value = chord(e);
-        if (!validBinding(value) || protectedAlt(e, held, keys)) {
+        if (!validBinding(value) || protectedAlt(e, held, keys, mac)) {
           message.textContent = t('keys.invalid');
           record.textContent = t('keys.invalid');
           return;

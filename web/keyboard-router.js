@@ -1,13 +1,15 @@
 import { modifierBits } from './input-soft-keyboard.js';
 import { browserFullscreenKey } from './desktop-keys.js';
-import { matchAction, shortcut, prefixState, composing, protectedAlt } from './keyboard-shortcuts.js';
+import { keyboardClient } from './keyboard-client.js';
+import { remoteCombo, matchAction, shortcut, prefixState, composing, protectedAlt } from './keyboard-shortcuts.js';
 import { mappedKey } from './keyboard-mapping.js';
 import { keyboardState } from './keyboard-state.js';
 import { keyboardNormalizer } from './keyboard-normalizer.js';
 import { appSwitcher } from './keyboard-switcher.js';
 
-export function keyboardRouter({ state, keys, apple, desktop, host, display, locked,
-  runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, windows, preview = false }) {
+export function keyboardRouter({ state, keys, client, desktop, host, display, locked,
+  runShortcut, panelOpen, releaseAll, releaseModifiers, keyTap, sendText, preview = false }) {
+  const { apple, windows, mac } = client;
   const local = new Set();
   const switcher = appSwitcher(state, keys);
   const normalizer = keyboardNormalizer(state, keys, windows);
@@ -38,7 +40,7 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
     const bit = modifierBits[code];
     if (bit) consumed &= ~bit;
     const normalized = normalizer.normalize(event, code, down);
-    const protectedKey = normalizer.graph() || protectedAlt(event, state.held, keys);
+    const protectedKey = normalizer.graph() || protectedAlt(event, state.held, keys, mac);
     if (protectedKey) switcher.restore();
     if (normalized) {
       if (normalized === 'text') sendText(event.key);
@@ -46,10 +48,10 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
     }
     if (down && event.repeat && !state.held.has(code)) return consume();
     if (down && runShortcut && !event.repeat && !protectedKey && !state.held.has(code)) {
-      const action = shortcut(event, keys, host().displays || [], display?.()?.id, locked());
+      const action = shortcut(event, keys, host().displays || [], display?.()?.id, locked(), mac);
       if (action) {
         local.add(code);
-        if (action.remoteKey || action.previousApp) {
+        if (action.remoteKey || remoteCombo(action)) {
           releaseModifiers();
           consumed = (event.ctrlKey ? 2 : 0) | (event.altKey ? 4 : 0) |
             (event.shiftKey ? 1 : 0) | (event.metaKey ? 8 : 0);
@@ -60,11 +62,11 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
       }
     }
     if (!apple && !protectedKey) switcher.update(event, down, code);
-    if (!down || event.repeat || apple || protectedKey || !modifierBits[code]) return null;
+    if (!down || event.repeat || protectedKey || !modifierBits[code]) return null;
     const prefix = prefixState(event, keys, locked());
     if (prefix) return prefix;
     if (windows && code === 'ControlLeft') return 'altgr';
-    return code.startsWith('Alt') && keys.altTab !== false ? 'partial' : null;
+    return !apple && code.startsWith('Alt') && keys.altTab !== false ? 'partial' : null;
   }
   return {
     route, mapping: () => desktop() ? switcher.mapping() : null,
@@ -77,13 +79,12 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
 // dynamic Alt+Tab decisions, without invoking viewer actions or any transport.
 export function keyboardProbe(keys, swap, host, locked, display = () => host().displays?.[0]) {
   const state = keyboardState(() => {});
-  const platform = navigator.platform || navigator.userAgent || '';
+  const client = keyboardClient();
   let action;
   const reset = () => { state.clear(); router.reset(); };
   const record = () => { action = true; };
   const router = keyboardRouter({
-    state, keys, desktop: () => true, apple: /Mac|iPhone|iPad|iPod/i.test(platform),
-    windows: /^Win/i.test(platform), host, display, locked, panelOpen: () => false,
+    state, keys, desktop: () => true, client, host, display, locked, panelOpen: () => false,
     preview: true, releaseAll: reset, releaseModifiers: reset, runShortcut: record,
     keyTap: record, sendText: () => {},
   });
@@ -91,7 +92,7 @@ export function keyboardProbe(keys, swap, host, locked, display = () => host().d
     const code = event.code;
     action = false;
     const prefix = router.route(event, code, down);
-    if (prefix === 'handled') return { action: action && matchAction(event, keys, locked()) };
+    if (prefix === 'handled') return { action: action && matchAction(event, keys, locked(), client.mac) };
     if (!prefix) state.flush();
     const target = mappedKey(code, router.mapping(), swap());
     if (!down) {

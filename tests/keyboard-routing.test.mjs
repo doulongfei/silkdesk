@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installInput } from '../web/input.js';
 import { readKeys, editBinding, saveKeys } from '../web/keyboard-settings.js';
-import { binding, matchAction, shortcut, validBinding } from '../web/keyboard-shortcuts.js';
+import { binding, matchAction, shortcut, validBinding, label, remoteCombo } from '../web/keyboard-shortcuts.js';
 import { canSwapCtrlCmd } from '../web/input-soft-keyboard.js';
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const displays = [{id:'a'}, {id:'b'}];
-function setup(t, extra = {}) {
+function setup(t, extra = {}, platform = 'Win32') {
   const saved = Object.getOwnPropertyDescriptor(globalThis,'navigator');
-  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{platform:'Win32',userAgent:'Chrome'}});
+  Object.defineProperty(globalThis, 'navigator', {configurable:true, value:{platform,userAgent:'Chrome'}});
   const data = new Map();
   globalThis.localStorage = {getItem: k => data.get(k) ?? null, setItem:(k,v) => data.set(k,v)};
   globalThis.window = new EventTarget();
@@ -280,4 +280,123 @@ test('fallback Escape stays ordered after a pending paste without aborting it', 
   assert.deepEqual(take(),[
     ['down','MetaLeft',8],['down','KeyV',8],['up','KeyV',8],['up','MetaLeft',0],
     ['down','Escape',0],['up','Escape',0]]);
+});
+
+const macSetup = (t, extra = {}) => setup(t, extra, 'MacIntel');
+
+test('Mac native profile ignores cross-OS swap and preserves both physical sides', t => {
+  const {down,up,take,input} = macSetup(t);
+  assert.equal(input.layout.current(),'mac');
+  for (const side of ['Left','Right']) {
+    for (const [name,mask] of [['Meta',8],['Control',2],['Alt',4],['Shift',1]]) {
+      const code=name+side;
+      down(code,mask); down('KeyS',mask); up('KeyS',mask); up(code);
+      assert.deepEqual(take(),[['down',code,mask],['down','KeyS',mask],['up','KeyS',mask],['up',code,0]]);
+    }
+  }
+});
+test('Mac profile changes are independent and per-side overrides survive reload', t => {
+  const {input,keys,down,up,take,data} = macSetup(t,{setSwapCtrlCmd:assert.fail});
+  input.layout.select('win');
+  assert.equal(input.layout.swapped(),true);
+  input.layout.select('custom');
+  keys.map.ControlRight='Alt';
+  input.saveDesktopKeys();
+  assert.equal(readKeys().macSwap,true);
+  assert.deepEqual(readKeys().map,{ControlRight:'Alt'});
+  assert.ok(!data.has('tailremote.swapCtrlCmd'));
+  down('ControlLeft',2); up('ControlLeft'); down('ControlRight',2); up('ControlRight');
+  assert.deepEqual(take().map(e=>e[1]),['MetaLeft','MetaLeft','AltRight','AltRight']);
+  input.layout.select('mac'); input.saveDesktopKeys();
+  assert.equal(input.layout.swapped(),false);
+  assert.equal(readKeys().macSwap,undefined);
+});
+test('Mac Ctrl Option prefixes stay local in either order, with Option reported as AltGraph', async t => {
+  const {down,up,actions,sent,dispatch,keys} = macSetup(t);
+  keys.altGr='protect';
+  const opt = {getModifierState:k=>k==='AltGraph'};
+  for (const [code,action] of [['KeyF',{fullscreen:true}],['KeyM',{keyboardPanel:true}],
+                              ['Digit2',{display:displays[1]}],['ArrowLeft',{display:displays[1]}]]) {
+    for (const reverse of [false,true]) {
+      if (reverse) { down('AltRight',4,opt); down('ControlLeft',6,opt); }
+      else { down('ControlLeft',2); down('AltRight',6,opt); }
+      if (reverse && code==='KeyF') await wait(165);
+      dispatch(window,'mousemove','',6,{clientX:30,clientY:20,buttons:0});
+      down(code,6,opt); down(code,6,{...opt,repeat:true}); up(code,6,opt);
+      up('AltRight',2); up('ControlLeft');
+      assert.deepEqual(actions.splice(0),[action]);
+      assert.deepEqual(sent.splice(0).map(e=>[e.type,e.modifiers]),[['pointer',0]]);
+    }
+  }
+});
+test('Mac unbound chords and Option Tab pass through without PC app switching', t => {
+  const {down,up,take,actions}=macSetup(t);
+  for (const code of ['Tab','Space','KeyA','ArrowUp']) {
+    down('AltLeft',4);
+    if (code!=='Tab') down('ControlRight',6);
+    const mask = code==='Tab'?4:6;
+    down(code,mask); up(code,mask);
+    if (code!=='Tab') up('ControlRight',4);
+    up('AltLeft');
+    const events=take();
+    assert.equal(events.find(e=>e[1]===code)[2],mask);
+    assert.equal(events.at(-1)[2],0);
+  }
+  assert.deepEqual(actions,[]);
+});
+test('Mac clipboard, terminal and missing keyup during Command chords', t => {
+  let copies=0;
+  const {down,up,take}=macSetup(t,{onRemoteClipboardAction:()=>copies++});
+  down('ControlRight',2); down('KeyC',2); up('KeyC',2); up('ControlRight');
+  assert.equal(copies,0); take();
+  down('MetaLeft',8); down('KeyC',8); down('Tab',8); up('MetaLeft');
+  assert.equal(copies,1);
+  assert.deepEqual(take(),[['down','MetaLeft',8],['down','KeyC',8],['up','KeyC',8],
+    ['down','Tab',8],['up','Tab',8],['up','MetaLeft',0]]);
+});
+test('Mac direct actions, Escape fallback and blur leave no modifier frames', t => {
+  let locked=false;
+  const {input,keys,down,up,take}=macSetup(t,{
+    isKeyboardLocked:()=>locked,runShortcut:action=>input.keyCombo(...remoteCombo(action)),
+  });
+  const chord = code => {
+    down('ControlLeft',2); down('AltLeft',6); down(code,6);
+    down(code,6,{repeat:true}); up(code,6); up('AltLeft',2); up('ControlLeft');
+  };
+  for (const [id,code,mod,target,mask] of [
+    ['previousApp','KeyA','MetaLeft','Tab',8],['spotlight','Space','MetaLeft','Space',8],
+    ['missionControl','ArrowUp','ControlLeft','ArrowUp',2],
+  ]) {
+    assert.equal(binding(keys,id).enabled,false);
+    assert.equal(editBinding(keys,id,{enabled:true}),null);
+    chord(code);
+    assert.deepEqual(take(),[['down',mod,mask],['down',target,mask],['up',target,mask],['up',mod,0]]);
+  }
+  chord('KeyE');
+  assert.deepEqual(take(),[['down','Escape',0],['up','Escape',0]]);
+  locked=true; chord('KeyE');
+  assert.equal(take().find(e=>e[1]==='KeyE')[2],6);
+  down('ControlRight',2); down('AltRight',6); window.dispatchEvent(new Event('blur'));
+  up('AltRight',2); up('ControlRight'); down('Escape'); up('Escape');
+  assert.deepEqual(take(),[['down','Escape',0],['up','Escape',0]]);
+});
+test('Mac labels preserve physical storage, avoid legacy opt-in and support rebinding', t => {
+  const {data,actions,keys,down,up,take}=macSetup(t);
+  data.set('tailremote.desktopKeys.v1',JSON.stringify({prefix:'Ctrl+Shift'}));
+  for (const id of ['spotlight','missionControl']) assert.equal(binding(readKeys(),id).enabled,false);
+  assert.equal(label('Ctrl+Alt+KeyF',true),'⌃ ⌥ F');
+  assert.equal(label('Ctrl+Alt+KeyF'),'Ctrl+Alt+F');
+  assert.equal(label('Shift+Win+KeyF',true),'⇧ ⌘ F');
+  assert.equal(editBinding(keys,'spotlight',{enabled:true,chord:'Ctrl+Alt+KeyF'}),'fullscreen');
+  assert.equal(editBinding(keys,'fullscreen',{chord:'Shift+Win+KeyF'}),null);
+  down('MetaLeft',8); down('ShiftLeft',9); down('KeyF',9); up('ShiftLeft',8); up('MetaLeft');
+  assert.deepEqual(actions,[{fullscreen:true}]);
+  assert.deepEqual(take(),[]);
+});
+test('Mac client still swaps Command on a Windows host and ignores viewer-only shortcuts', t => {
+  const {down,up,take,actions}=macSetup(t,{getHost:()=>({platform:'windows'})});
+  down('MetaLeft',8); down('KeyC',8); up('KeyC',8); up('MetaLeft');
+  assert.equal(take()[1][2],2);
+  down('ControlLeft',2); down('AltLeft',6); down('KeyF',6); up('KeyF',6); up('AltLeft',2); up('ControlLeft');
+  assert.deepEqual(actions,[]);
 });

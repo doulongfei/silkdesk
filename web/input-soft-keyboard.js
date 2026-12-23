@@ -1,3 +1,5 @@
+import { keyboardClient } from './keyboard-client.js';
+
 export const modifierBits = {
   ShiftLeft: 1,
   ShiftRight: 1,
@@ -19,10 +21,9 @@ export const swapModBits = (flags) => (flags & ~10) | ((flags & 2) << 2) | ((fla
 
 export function canSwapCtrlCmd(hostPlatform, touchViewer = false) {
   if (touchViewer || !hostPlatform) return false;
-  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
-  const plat = typeof navigator !== 'undefined' ? (navigator.platform || ua) : '';
-  if (/iPhone|iPad|iPod|Android/i.test(ua)) return false;
-  return /Mac/i.test(plat) ? (hostPlatform === 'windows' || hostPlatform === 'linux') : hostPlatform === 'macos';
+  const client = keyboardClient();
+  if (client.mobile) return false;
+  return client.mac ? (hostPlatform === 'windows' || hostPlatform === 'linux') : hostPlatform === 'macos';
 }
 
 export function isClipboardShortcut(code, mods, platform) {

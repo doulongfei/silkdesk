@@ -1,6 +1,7 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
 import { canSwapCtrlCmd, isClipboardShortcut, isMetaCode, modifierBits } from './input-soft-keyboard.js';
 import { mappedKey, mappedFlags, readKeys, saveKeys } from './desktop-keys.js';
+import { keyboardClient, desktopLayout } from './keyboard-client.js';
 import { keyboardState } from './keyboard-state.js';
 import { keyboardRouter } from './keyboard-router.js';
 import { installTouchInput } from './input-touch.js';
@@ -12,7 +13,7 @@ export { canSwapCtrlCmd };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, isKeyboardLocked = () => false, getSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, isKeyboardLocked = () => false, getSwapCtrlCmd, setSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   let flushPendingTapRef = null;
@@ -140,12 +141,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       }
     });
   }
-  const isAppleClient =
-    typeof navigator !== 'undefined' &&
-    /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
-  const isMacClient =
-    isAppleClient &&
-    !/iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  const client = keyboardClient();
+  const { apple: isAppleClient, mac: isMacClient } = client;
   let pasteCatcher = null;
   let capturingPaste = false;
   if (typeof document.createElement === 'function' && typeof stage.append === 'function') {
@@ -195,14 +192,15 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const metaChordKeys = new Set();
   const pendingModReleases = new Map();
   const { latched } = state;
-  const swapEnabled = () => Boolean(getSwapCtrlCmd?.() && canSwapCtrlCmd(getHost?.()?.platform, touchViewer));
   const desktopKeys = readKeys();
-  const useDesktopKeys = () => !touchViewer && getHost?.()?.platform === 'macos';
+  const layout = desktopLayout(client, desktopKeys, getSwapCtrlCmd, setSwapCtrlCmd);
+  const useDesktopKeys = () => !touchViewer && !client.mobile && getHost?.()?.platform === 'macos';
+  const swapEnabled = () => useDesktopKeys() ? layout.swapped() :
+    Boolean(getSwapCtrlCmd?.() && canSwapCtrlCmd(getHost?.()?.platform, touchViewer));
   const router = keyboardRouter({
-    state: keyboard, keys: desktopKeys, apple: isAppleClient, desktop: useDesktopKeys,
+    state: keyboard, keys: desktopKeys, client, desktop: useDesktopKeys,
     host: getHost, display: getDisplay, locked: isKeyboardLocked, runShortcut,
     panelOpen: () => panelEl?.open, releaseAll, releaseModifiers, keyTap,
-    windows: /^Win/i.test(navigator.platform || navigator.userAgent || ''),
     sendText: text => send({ type:'text', text }),
   });
   const mapWireCode = code => mappedKey(code, router.mapping(), swapEnabled());
@@ -754,7 +752,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   });
   return {
     releaseAll, releaseKeyboard, releaseModifiers,
-    desktopKeys,
+    desktopKeys, client, layout,
     saveDesktopKeys() {
       releaseKeyboard();
       return saveKeys(desktopKeys);

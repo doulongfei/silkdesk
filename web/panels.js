@@ -496,7 +496,7 @@ export function installPanels({
 
   $('keyboardButton').onclick = () => {
     if (!openPanel(t('keys.title'), $('keyboardButton'), 'keyboard')) return;
-    renderKeyboardPanel({ content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost, getDisplay });
+    renderKeyboardPanel({ content, input, capture, closePanel, isOsFullscreen, showToast, getHost, getDisplay });
     panel.scrollTop = 0;
   };
 

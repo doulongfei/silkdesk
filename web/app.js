@@ -1,3 +1,5 @@
+import { keyboardClient } from './keyboard-client.js';
+import { remoteCombo } from './keyboard-shortcuts.js';
 import { defaultSwap } from './desktop-keys.js';
 import { installCapture } from './keyboard-capture.js';
 import { api } from './api.js';
@@ -135,7 +137,7 @@ function startViewer() {
     $('qualityButton').title = t('toolbar.streamTitle');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
     $('keyboardButton').hidden = $('remoteEsc').hidden;
-    $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + (isOsFullscreen() ? 'native' : capture.status()));
+    $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
     $('remoteEsc').title = t('keys.sendEscape');
   }
 
@@ -202,17 +204,14 @@ function startViewer() {
     }
   };
 
-  // Hide the toolbar fullscreen toggle in macOS standalone --app= windows; keep it on Windows.
-  const isMacClient = /Mac/i.test(navigator.platform || navigator.userAgent) && !/iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const isMacStandalone = () =>
-    isMacClient &&
-    window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches;
+  // Installed Chrome windows can also request DOM fullscreen.
+  const client = keyboardClient();
   const isOsFullscreen = () =>
     !document.fullscreenElement &&
     window.matchMedia('(display-mode: fullscreen)').matches;
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
-    const hideFull = !document.fullscreenEnabled || isMacStandalone();
+    const hideFull = !document.fullscreenEnabled;
     setLabel('full', active ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
     $('full').dataset.fullscreen = String(active);
     $('full').hidden = hideFull;
@@ -234,7 +233,7 @@ function startViewer() {
     const button = $('remoteEsc');
     button.dataset.lock = state;
     $('keyboardButton').dataset.lock = state;
-    $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + state);
+    $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + state);
     refreshCapturePanel();
     if (state === 'reenter') transfer?.showToast(t('keys.reenter'), 6000);
     if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http', 'retry', 'suspended'].includes(state)) return;
@@ -256,6 +255,7 @@ function startViewer() {
   const onViewportChange = () => {
     syncFullscreenButton();
     refreshBadges();
+    refreshCapturePanel();
   };
   window.addEventListener('resize', onViewportChange);
   screen?.orientation?.addEventListener?.('change', onViewportChange);
@@ -263,8 +263,8 @@ function startViewer() {
   $('full').onclick = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else if (!isMacStandalone() && !isOsFullscreen()) await capture.enter();
-      else if (isOsFullscreen() && !isMacClient) transfer?.showToast(t('keys.native'), 4000);
+      else if (isOsFullscreen()) transfer?.showToast(t(client.nativeMessage), 4000);
+      else if (document.fullscreenEnabled) await capture.enter();
     } catch (error) {
       transfer?.showToast(error.message || t('keys.off'), 4000);
     }
@@ -609,15 +609,17 @@ function startViewer() {
     softKeyboard: $('softKeyboard'),
     mode: () => (prefs?.touch === 'direct' ? 'direct' : 'mouse'),
     getHost,
-    getSwapCtrlCmd,
+    getSwapCtrlCmd, setSwapCtrlCmd,
     getDisplay,
     isKeyboardLocked: () => capture.status() === 'locked',
-    runShortcut: ({ display: target, fullscreen, capture: toggle, release, keyboardPanel, previousApp }) => {
+    runShortcut: action => {
+      const { display: target, fullscreen, capture: toggle, release, keyboardPanel } = action;
+      const combo = remoteCombo(action);
       if (fullscreen) $('full').click();
-      else if (previousApp) input.keyCombo('MetaLeft', 'Tab');
+      else if (combo) input.keyCombo(...combo);
       else if (release) void capture.release(true).catch(err => transfer.showToast(err.message));
       else if (toggle) {
-        if (isOsFullscreen()) transfer.showToast(t('keys.native'), 4000);
+        if (isOsFullscreen()) transfer.showToast(t(client.nativeMessage), 4000);
         else void capture.toggle();
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);

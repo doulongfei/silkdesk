@@ -11,6 +11,7 @@ function sanitize(saved, legacy) {
   const out = { prefix: 'Ctrl+Alt', map: {} };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
   if (['Ctrl+Alt','Ctrl+Shift','off'].includes(saved.prefix)) out.prefix = saved.prefix;
+  if (saved.macSwap === true) out.macSwap = true;
   if (saved.capture === false) out.capture = false;
   if (saved.altTab === false || saved.altTab === 'native') out.altTab = saved.altTab;
   if (['both','protect','text'].includes(saved.altGr)) out.altGr = saved.altGr;

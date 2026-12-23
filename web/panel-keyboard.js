@@ -1,9 +1,9 @@
 import { el, segmentedField, selectField } from './panel-stream.js';
 import { mappedKey, sources } from './keyboard-mapping.js';
-import { composing } from './keyboard-shortcuts.js';
+import { composing, remoteCombos } from './keyboard-shortcuts.js';
 import { keyboardProbe } from './keyboard-router.js';
 import { actionName, renderBindings } from './panel-shortcuts.js';
-import { canSwapCtrlCmd } from './input.js';
+import { keyName } from './keyboard-client.js';
 import { t } from './i18n.js';
 
 let installer;
@@ -20,11 +20,12 @@ function button(label, run) {
 }
 
 export function renderKeyboardPanel({
-  content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen, showToast, getHost, getDisplay,
+  content, input, capture, closePanel, isOsFullscreen, showToast, getHost, getDisplay,
 }) {
   const keys = input.desktopKeys;
-  const swap = canSwapCtrlCmd('macos');
-  const getSwap = () => swap && getSwapCtrlCmd();
+  const { client, layout } = input;
+  const { mac } = client;
+  const getSwap = layout.swapped;
   const target = code => mappedKey(code, keys.map, getSwap());
   const save = () => {
     if (!input.saveDesktopKeys()) showToast(t('keys.unsaved'), 3500);
@@ -56,8 +57,8 @@ export function renderKeyboardPanel({
     const native = isOsFullscreen();
     const state = native ? 'native' : !secure ? 'http' : capture.status();
     heading.textContent = location.host + ' · ' + (secure ? t('keys.secure') : 'HTTP') +
-      (standalone ? ' · App' : '') + (document.fullscreenElement ? ' · ' + t('toolbar.fullscreen') : native ? ' · F11' : '');
-    note.textContent = t('keys.' + state);
+      (standalone ? ' · App' : '') + (document.fullscreenElement ? ' · ' + t('toolbar.fullscreen') : native ? ' · ' + (mac ? '⌃ ⌘ F' : 'F11') : '');
+    note.textContent = t(native ? client.nativeMessage : 'keys.' + state);
     const channel = !capture.connected() ? 'keys.disconnected' : capture.inputOpen() ? 'keys.ready' : 'keys.waiting';
     heading.textContent += ' · ' + t(channel);
     toggle.textContent = t(capture.engaged() ? 'keys.release' : state === 'retry' ? 'keys.restoreCapture' : 'keys.acquire');
@@ -90,29 +91,22 @@ export function renderKeyboardPanel({
 
   let refreshBindings;
   const custom = el('div', null, 'keyMapping');
-  const profile = () => keys.custom || Object.keys(keys.map).length ? 'custom' : getSwap() ? 'win' : 'mac';
   const profiles = [['win', 'Windows'], ['mac', 'Mac'], ['custom', t('keys.custom')]];
-  const presets = swap ? segmentedField(content, t('keys.layout'), profiles, profile(), value => {
-    keys.custom = value === 'custom';
-    if (!keys.custom) {
-      keys.map = {};
-      setSwapCtrlCmd(value === 'win');
-    }
+  const presets = segmentedField(content, t('keys.layout'), profiles, layout.current(), value => {
+    layout.select(value);
     save();
     refreshMapping();
-  }) : null;
-  if (presets) {
-    const items = presets.querySelectorAll('button');
-    items[0].id = 'symmetricKeys';
-    items[1].id = 'nativeKeys';
-    items[2].id = 'customKeys';
-  }
+  });
+  const items = presets.querySelectorAll('button');
+  items[0].id = 'symmetricKeys';
+  items[1].id = 'nativeKeys';
+  items[2].id = 'customKeys';
   const preview = el('p', '', 'sub keyPreview');
   content.append(preview, custom);
   function refreshMapping() {
-    custom.hidden = swap && profile() !== 'custom';
+    custom.hidden = layout.current() !== 'custom';
     custom.replaceChildren();
-    const names = {Control:'Ctrl', Meta:'Win', Alt:'Alt'};
+    const names = client.names;
     const symbols = {Control:'⌃', Meta:'⌘', Alt:'⌥'};
     const summary = [];
     for (const name of Object.keys(names)) {
@@ -136,7 +130,7 @@ export function renderKeyboardPanel({
     refreshBindings?.();
   }
   refreshMapping();
-  if (swap) {
+  if (!mac) {
     const mode = keys.altTab === false ? 'off' : keys.altTab === 'native' ? 'native' : 'safe';
     selectField(content, 'Alt + Tab', [['safe',t('keys.safe')],['native',t('keys.holdCmd')],['off',t('panel.off')]],
       mode, value => { keys.altTab = value === 'off' ? false : value; save(); });
@@ -145,7 +139,7 @@ export function renderKeyboardPanel({
   }
 
   const shortcuts = section(t('keys.bindings'));
-  refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost });
+  refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost, mac });
   const direct = section(t('keys.remote'));
   const remote = el('div', null, 'remoteShortcuts');
   const once = button(t('keys.once'), () => {
@@ -157,8 +151,8 @@ export function renderKeyboardPanel({
   remote.append(once);
   for (const [name, mod, code] of [
     ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['Delete', null, 'Delete'],
-    ['⌘ Tab', 'MetaLeft', 'Tab'], ['⌘ Space', 'MetaLeft', 'Space'], ['⌘ L', 'MetaLeft', 'KeyL'],
-    ['⌘ T', 'MetaLeft', 'KeyT'], ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', 'ControlLeft', 'ArrowUp'],
+    ['⌘ Tab', ...remoteCombos.previousApp], ['⌘ Space', ...remoteCombos.spotlight], ['⌘ L', 'MetaLeft', 'KeyL'],
+    ['⌘ T', 'MetaLeft', 'KeyT'], ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', ...remoteCombos.missionControl],
     ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
     ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
     ['⌃ Space','ControlLeft','Space'], ['⌘ ⌥ Esc',['MetaLeft','AltLeft'],'Escape'],
@@ -185,7 +179,9 @@ export function renderKeyboardPanel({
     if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return;
     e.preventDefault();
     const { action, wire } = probeRouter.process(e, true);
-    probe.textContent = wire ? e.code + ' → ' + wire.replace('Meta','Command').replace('Alt','Option') : t('keys.probe');
+    const targetLabel = wire?.split(' + ').map(code => mac ? keyName(code,true) :
+      code.replace('Meta','Command').replace('Alt','Option')).join(' + ');
+    probe.textContent = wire ? keyName(e.code,mac) + ' → ' + targetLabel : t('keys.probe');
     report.textContent = (action ? actionName(action) : t('keys.noMatch')) + ' · ' + t('keys.localOnly');
   };
   probe.onkeyup = e => probeRouter.process(e, false);
@@ -193,6 +189,6 @@ export function renderKeyboardPanel({
   const test = button(t('keys.testSend'), () => {
     report.textContent = input.testEscape() ? t('keys.sent') : t('keys.notSent');
   });
-  diag.append(el('p', t('keys.limit'), 'sub'), probe, report, test);
+  diag.append(el('p', t(mac ? 'keys.macLimit' : 'keys.limit'), 'sub'), probe, report, test);
   if (secure && !standalone && !installer) diag.append(el('p', t('keys.appHint'), 'sub'));
 }

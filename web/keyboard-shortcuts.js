@@ -3,9 +3,20 @@ export const baseCodes = Object.freeze({
   fullscreen: 'KeyF', keyboardPanel: 'KeyM', previous: 'ArrowLeft', next: 'ArrowRight',
   ...Object.fromEntries(Array.from({length: 9}, (_, i) => ['screen' + (i + 1), 'Digit' + (i + 1)])),
   escape: 'KeyE', previousApp: 'KeyA', capture: 'KeyK', release: 'KeyZ',
+  spotlight: 'Space', missionControl: 'ArrowUp',
 });
 export const actions = Object.keys(baseCodes);
-const optional = new Set(['previousApp', 'capture', 'release']);
+const optional = new Set(['previousApp', 'capture', 'release', 'spotlight', 'missionControl']);
+// These direct combinations bypass physical remapping, just like the panel.
+export const remoteCombos = {
+  previousApp: ['MetaLeft','Tab'],
+  spotlight: ['MetaLeft','Space'],
+  missionControl: ['ControlLeft','ArrowUp'],
+};
+export function remoteCombo(action) {
+  const id = Object.keys(remoteCombos).find(name => action[name] === true);
+  return remoteCombos[id];
+}
 const modifiers = [['ctrlKey','Ctrl'], ['altKey','Alt'], ['shiftKey','Shift'], ['metaKey','Win']];
 const keyPattern = /^(Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Arrow(?:Left|Right|Up|Down)|Space|Tab|Enter|Home|End|PageUp|PageDown|Backspace|Delete|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash)$/;
 
@@ -25,14 +36,17 @@ export function chord(event) {
   return [...modifiers.filter(([flag]) => event[flag]).map(m => m[1]), code].join('+');
 }
 
-export function label(value) {
-  return value.replace(/\+(Key|Digit)([A-Z0-9])$/, '+$2').replace('+ArrowLeft','+←').replace('+ArrowRight','+→');
+export function label(value, mac = false) {
+  const physical = value.replace(/\+(Key|Digit)([A-Z0-9])$/, '+$2').replace('+ArrowLeft','+←').replace('+ArrowRight','+→')
+    .replace('+ArrowUp','+↑').replace('+ArrowDown','+↓');
+  if (!mac) return physical;
+  return physical.split('+').map(token => ({Ctrl:'⌃', Alt:'⌥', Shift:'⇧', Win:'⌘'})[token] || token).join(' ');
 }
 
 export function defaultBinding(id, prefix = 'Ctrl+Alt', legacy = false) {
   return {
     chord: (prefix === 'off' ? 'Ctrl+Alt' : prefix) + '+' + baseCodes[id],
-    enabled: prefix !== 'off' && (legacy || !optional.has(id)),
+    enabled: prefix !== 'off' && (!optional.has(id) || (legacy && ['previousApp','capture','release'].includes(id))),
     auto: id === 'escape' && !legacy,
   };
 }
@@ -49,14 +63,17 @@ export function composing(e) {
   return e.isComposing || e.keyCode === 229;
 }
 
-export function protectedAlt(e, held, keys) {
+export function protectedAlt(e, held, keys, mac = false) {
+  // Some Mac engines report Option as AltGraph. Preserve physical Option
+  // shortcuts, including right Option, without applying Windows AltGr rules.
+  if (mac) return e.key === 'AltGraph';
   if (e.getModifierState?.('AltGraph') || e.key === 'AltGraph') return true;
   if (!held.has('AltRight') && e.code !== 'AltRight') return false;
   return keys.altGr === 'protect' || (keys.altGr !== 'both' && typeof e.getModifierState !== 'function');
 }
 
-export function matchAction(event, keys, locked = false) {
-  if (composing(event) || event.getModifierState?.('AltGraph')) return null;
+export function matchAction(event, keys, locked = false, mac = false) {
+  if (composing(event) || event.key === 'AltGraph' || (!mac && event.getModifierState?.('AltGraph'))) return null;
   const physical = chord(event);
   return actions.find(id => {
     const b = binding(keys, id);
@@ -64,8 +81,8 @@ export function matchAction(event, keys, locked = false) {
   }) || null;
 }
 
-export function shortcut(event, keys, displays, currentId, locked = false) {
-  const id = matchAction(event, keys, locked);
+export function shortcut(event, keys, displays, currentId, locked = false, mac = false) {
+  const id = matchAction(event, keys, locked, mac);
   if (!id) return null;
   if (id === 'escape') return { remoteKey: 'Escape' };
   if (id.startsWith('screen')) {

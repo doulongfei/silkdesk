@@ -143,7 +143,7 @@ jobs:
       - name: Run JS unit tests
         run: node --test tests/*.test.mjs
 
-      - name: Run headless Chromium web smoke test
+      - name: Run Chromium keyboard, direct lock and streaming smoke tests
         run: python3 tests/web_smoke.py
 
   tailrtc-tests:

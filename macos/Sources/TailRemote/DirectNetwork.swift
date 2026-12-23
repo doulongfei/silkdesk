@@ -18,7 +18,13 @@ struct DirectNetworkConfig: Equatable, Sendable {
     var token: String = ""
 
     var dictionary: [String: Any] {
-        ["enabled": enabled, "port": Int(port), "token": token]
+        // Older builds read "token" as a bearer secret and include it in share URLs.
+        // Keep them disabled on downgrade until a legacy code is explicitly chosen.
+        if protectedCode {
+            return ["enabled": false, "port": Int(port), "token": "",
+                    "passcodeEnabled": enabled, "passcodeVerifier": token]
+        }
+        return ["enabled": enabled, "port": Int(port), "token": token]
     }
 
     init(enabled: Bool = false, port: UInt16 = defaultPort, token: String = "") {
@@ -31,21 +37,23 @@ struct DirectNetworkConfig: Equatable, Sendable {
         guard let enabled = JSONObject.bool(dict, "enabled"),
               let port = JSONObject.int(dict, "port"), (0...65535).contains(port),
               let token = dict["token"] as? String else { return nil }
-        self.enabled = enabled
         self.port = UInt16(port)
-        self.token = token
+        if dict["passcodeVerifier"] != nil {
+            let record = dict["passcodeVerifier"] as? String ?? ""
+            self.enabled = record.hasPrefix("tr-argon2id-v1:") && JSONObject.bool(dict, "passcodeEnabled") == true
+            self.token = record.hasPrefix("tr-argon2id-") ? record : "tr-argon2id-invalid"
+        } else {
+            self.enabled = enabled
+            self.token = token
+        }
     }
 
     private static let crockfordAlphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ".utf8)
     static let shortTokenLength = 6
 
     static func generateToken() -> String {
-        var bytes = [UInt8](repeating: 0, count: shortTokenLength)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        var chars = [UInt8]()
-        chars.reserveCapacity(shortTokenLength)
-        for b in bytes {
-            chars.append(crockfordAlphabet[Int(b & 31)])
+        let chars = (0..<shortTokenLength).map { _ in
+            crockfordAlphabet[Int.random(in: crockfordAlphabet.indices)]
         }
         return String(decoding: chars, as: UTF8.self)
     }

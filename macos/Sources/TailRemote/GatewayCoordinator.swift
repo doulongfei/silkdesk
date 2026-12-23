@@ -103,7 +103,7 @@ final class GatewayCoordinator {
     }
 
     private func restoreLegacy(_ server: HostHTTPServer) async throws {
-        await server.stopGateway()
+        await server.restoreLegacyAccess()
         await certificates.lock()
         host?.enforceDirectAccess(nil, manager: server.directSessions)
         manual = nil

@@ -464,6 +464,10 @@ final class HostHTTPServerTests: XCTestCase {
         let opaque = cookie.components(separatedBy: ";")[0]
         XCTAssertTrue(opaque.hasPrefix("tr_direct="))
         XCTAssertFalse(opaque.contains(secret))
+        await server.restoreLegacyAccess()
+        let lease = try request("/api/session-lease", headers: ["cookie": opaque], on: directPort)
+        XCTAssertEqual(lease.status, 200)
+        XCTAssertNotNil(lease.json["id"])
         XCTAssertTrue(cookie.contains("HttpOnly"))
         XCTAssertTrue(cookie.contains("SameSite=Lax"))
         let denied = try request("/api/state", on: directPort)

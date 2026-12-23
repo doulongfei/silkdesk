@@ -73,7 +73,7 @@ extension HostController {
             "direct": directStatusPayload(includeToken: req.local),
             "lan": localLANs.map(\.dictionary)
         ]
-        if req.direct, req.directAccess?.authID != nil { status["directLock"] = true }
+        if req.direct { status["directLock"] = true }
         if !req.direct {
             let wakeable = wakeablePeersPayload(localLANs: localLANs)
             if !wakeable.isEmpty { status["wakeablePeers"] = wakeable }

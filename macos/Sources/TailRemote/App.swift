@@ -141,7 +141,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         host.monitorDirect(server.directSessions)
         host.lanMenu = lanHTTPS
         lanHTTPS.coordinator.host = host
-        lanHTTPS.coordinator.onChange = { [weak self] in self?.hubModel?.refreshLocal() }
+        lanHTTPS.coordinator.onChange = { [weak self] in
+            guard let model = self?.hubModel else { return }
+            model.performBatch {
+                model.refreshLocal()
+                model.notifyChange()
+            }
+        }
         host.onDirectConfigChanged = { [server, lanHTTPS] config, done in
             guard let server else { done(nil); return }
             Task {

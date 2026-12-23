@@ -2107,7 +2107,8 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important; }
 #lockedScreen:not([open]), #lockDirect[hidden] { display: none !important; }
-#lockedScreen::backdrop { background: linear-gradient(145deg,#20334c,#111824); }
+#leaseGuard { margin: auto; background: #182538; border: 0; color: white; border-radius: 12px; padding: 20px; }
+#leaseGuard::backdrop, #lockedScreen::backdrop { background: linear-gradient(145deg,#20334c,#111824); }
 #lockedScreen {
   margin: auto; width: min(400px, 92vw); padding: 30px; border-radius: 18px;
   background: #242933; border: 1px solid #414958; text-align: center; color: #fff;

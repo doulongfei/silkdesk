@@ -8,7 +8,7 @@ final class LANHTTPSMenu: NSObject {
     private var server: HostHTTPServer? { coordinator.server }
     private var active: LANHTTPS? {
         get { coordinator.manual }
-        set { coordinator.manual = newValue }
+        set { coordinator.manual = newValue; coordinator.onChange?() }
     }
     private var lastError: String? {
         get { coordinator.lastError }

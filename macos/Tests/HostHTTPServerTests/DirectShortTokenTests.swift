@@ -225,6 +225,21 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertNil(manager.lease(second))
     }
 
+    func testCustomStorageIsNotALegacyBearer() throws {
+        let url = root.appendingPathComponent("passcode-settings.json")
+        for enabled in [false, true] {
+            let config = DirectNetworkConfig(enabled: enabled, port: 7444, token: "tr-argon2id-v1:opaque")
+            try SettingsStore.saveDirectNetwork(config, to: url)
+            XCTAssertEqual(SettingsStore.loadDirectNetwork(from: url), config)
+            XCTAssertEqual(config.dictionary["token"] as? String, "")
+            XCTAssertEqual(config.dictionary["enabled"] as? Bool, false)
+        }
+        let legacy = DirectNetworkConfig(enabled: true, port: 7444, token: "ABC123")
+        try SettingsStore.saveDirectNetwork(legacy, to: url)
+        XCTAssertEqual(SettingsStore.loadDirectNetwork(from: url), legacy)
+        XCTAssertNil(legacy.dictionary["passcodeVerifier"])
+    }
+
     func testCustomPINAndLimits() async throws {
         XCTAssertFalse(DirectNetworkConfig.validNewCode("123"))
         XCTAssertFalse(DirectNetworkConfig.validNewCode(String(repeating: "a", count: 129)))

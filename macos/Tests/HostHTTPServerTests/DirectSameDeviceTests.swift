@@ -195,6 +195,7 @@ final class DirectSameDeviceTests: XCTestCase {
             let html = String(decoding: page.body, as: UTF8.self)
             XCTAssertTrue(html.contains("\"sameDevice\":false"), "initial status HTML on direct port should set sameDevice:false")
 
+            XCTAssertTrue(html.contains("\"directLock\":true"), "legacy deep links must activate the idle guard")
             let authHeaders = ["Cookie": try XCTUnwrap(page.headers["set-cookie"]?.components(separatedBy: ";").first)]
             let statusResp = try request("/api/status", hostHeader: forwardedHost, headers: authHeaders, on: directPort)
             XCTAssertEqual(statusResp.status, 200)

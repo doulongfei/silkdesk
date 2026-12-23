@@ -54,16 +54,16 @@ final class LANNetworkCard {
 
     func update(_ state: HubState, host: HostController) {
         self.host = host
-        let options = GatewayOptions.saved
+        let options = state.gatewayOptions
         let status = host.lanMenu?.coordinator.status
-        let manual = host.lanMenu?.coordinator.manual
+        let manual = state.manualPort
         heading.stringValue = lanText("网络与安全", "Network & security")
         manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
         var title = "HTTP :\(state.directPort)"
         if let options {
             title = options.only ? lanText("仅 HTTPS", "HTTPS only") + " · \(options.port)" : "HTTPS :\(options.port)  +  " + title
         } else if let manual {
-            title = "HTTPS :\(manual.port)  +  " + title
+            title = "HTTPS :\(manual)  +  " + title
         }
         mode.configure(title: title, trailingSymbol: "chevron.right")
         mode.isEnabled = state.directEnabled
@@ -163,7 +163,11 @@ final class LANSettings: NSObject {
         stack.spacing = 9
         stack.frame = NSRect(x: 0, y: 0, width: 376, height: height)
         for field in fields where field is NSTextField {
-            field.widthAnchor.constraint(equalToConstant: 370).isActive = true
+            if !field.constraints.contains(where: { $0.identifier == "LANSettings.width" }) {
+                let width = field.widthAnchor.constraint(equalToConstant: 370)
+                width.identifier = "LANSettings.width"
+                width.isActive = true
+            }
         }
         return stack
     }

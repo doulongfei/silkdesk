@@ -968,7 +968,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     """Use Mac client hints and installed-window CSS with real DOM fullscreen in Chromium."""
     saved = dict(status_state)
     status_state.update(MOCK_STATUS)
-    status_state.update(platform="macos", displays=[
+    status_state.update(platform="macos", directLock=True, displays=[
         dict(id=f"mac-{i}", name=f"Mac {i}", width=1920, height=1080, pixelWidth=1920,
              pixelHeight=1080, primary=i == 1, isVirtual=False) for i in (1, 2)
     ])
@@ -986,6 +986,16 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const create = proto.createDataChannel;
           Object.defineProperty(proto, 'connectionState', {get:()=> 'connected'});
           proto.setRemoteDescription = async () => { window.macOffer = true; };
+          const origFetch = window.fetch.bind(window);
+          window.fetch = (path, options) => {
+            if (path === '/api/session-lease') return Promise.resolve(Response.json({seconds:26,warn:true,id:'one'}));
+            if (path === '/api/session-lock' && options.method === 'POST') {
+              window.lockSent = true;
+              return Promise.resolve(new Response(null,{status:204}));
+            }
+            if (path === '/api/auth') return Promise.resolve(Response.json({error:'Invalid'},{status:401}));
+            return origFetch(path,options);
+          };
           window.macFrames = [];
           proto.createDataChannel = function(label, opts) {
             if (label !== 'input') return create.call(this,label,opts);
@@ -1048,6 +1058,17 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("macChord('KeyF')", sid)
         wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
                    "Mac fullscreen exit leaked keys")
+        wait_until(lambda: cdp.evaluate("!document.getElementById('leaseWarning').hidden && "
+                   "!document.getElementById('lockDirect').hidden", sid), "Lease warning missing")
+        cdp.evaluate("document.getElementById('lockDirect').click()", sid)
+        wait_until(lambda: cdp.evaluate("!!window.lockSent && document.getElementById('lockedScreen').open && "
+                   "document.getElementById('screen').srcObject === null && document.activeElement.id === 'lockCode'", sid),
+                   "Manual lock did not clear video or focus passcode")
+        cdp.evaluate("document.getElementById('lockCode').value = '0000'; document.getElementById('lockForm').requestSubmit()", sid)
+        wait_until(lambda: cdp.evaluate("document.getElementById('lockedScreen').open && "
+                   "!document.getElementById('lockCode').value && !!document.getElementById('lockError').textContent", sid),
+                   "Failed passcode did not keep session locked")
+        print("Direct login warning, manual lock, video shutdown and incorrect passcode passed")
         print(f"Mac viewer emulation passed: standalone fullscreen ({state}), shortcuts and display switch")
     finally:
         close_cdp_target(cdp, target, sid)

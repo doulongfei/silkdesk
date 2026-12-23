@@ -37,6 +37,8 @@ struct HubState: Equatable {
     let updaterState: AppUpdater.State
     let appVersion: String
     var idle = IdlePolicy.saved
+    var manualPort: UInt16? = nil
+    var gatewayOptions: GatewayOptions? = nil
     var gatewayIssues: [String: String] = [:]
 
     static func activeDirectIP(
@@ -285,6 +287,8 @@ final class HubViewModel {
             updaterState: updater.state,
             appVersion: updater.currentVersion,
             idle: .saved,
+            manualPort: host.lanMenu?.coordinator.manual?.port,
+            gatewayOptions: GatewayOptions.saved,
             gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }

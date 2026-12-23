@@ -398,6 +398,13 @@ actor HostHTTPServer {
 
     // MARK: - Isolated LAN gateway ingress
 
+    // Reapplying legacy preferences must not revoke unrelated HTTP/TLS logins.
+    func restoreLegacyAccess() async {
+        httpPolicy = nil
+        directSessions.reconcile(nil)
+        await stopGateway(preserveSessions: true)
+    }
+
     func stopGateway(preserveSessions: Bool = false) async {
         gatewayID = nil
         gatewayPlan = nil

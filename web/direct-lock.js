@@ -1,28 +1,40 @@
 // The host owns the idle clock. Only meaningful input can extend it.
 // The local deadline also obscures the last frame if the channel goes away.
-export function watchLease({ read, now = Date.now, warn, lock }) {
+export function watchLease({ read, now = Date.now, warn, lock, cover = () => {} }) {
   let generation = 0, deadline = 0, next = 0, busy = false, warning = false, active = false;
-  const stop = () => { generation++; busy = active = false; deadline = next = 0; warn(0); };
+  let login = null;
+  const stop = () => {
+    generation++;
+    busy = active = false;
+    deadline = next = 0;
+    login = null;
+    cover(false);
+    warn(0);
+  };
   const expire = () => { stop(); lock(); };
   async function tick(force = false) {
     if (!active) return;
     const at = now();
     const seconds = Math.ceil((deadline - at) / 1000);
-    if (deadline && seconds <= 0) return expire();
+    // A last-second input may have already extended the host deadline.
+    // Shield the old frame while waiting for confirmation, even offline.
+    if (deadline && seconds <= 0) cover(true);
     warn(warning && seconds > 0 && seconds <= 30 ? seconds : 0);
-    if (busy || (!force && at < next)) return;
+    if (busy || (!force && at < next && (!deadline || seconds > 0))) return;
     busy = true;
     const id = generation;
     next = at + (deadline && seconds <= 32 ? 1000 : 5000);
     try {
       const lease = await read();
       if (id !== generation) return;
-      if (!(lease.seconds > 0)) return expire();
+      if (!(lease.seconds > 0) || (login && login !== lease.id)) return expire();
+      login = lease.id;
       deadline = at + lease.seconds * 1000;
+      cover(deadline <= now());
       warning = lease.warn === true;
       warn(warning && lease.seconds <= 30 ? lease.seconds : 0);
     } catch (error) {
-      if (id === generation && [401, 403, 429].includes(error.status)) expire();
+      if (id === generation && [401, 403].includes(error.status)) expire();
     } finally {
       if (id === generation) busy = false;
     }
@@ -33,12 +45,18 @@ export function watchLease({ read, now = Date.now, warn, lock }) {
 export function installLock({ api, t, shutdown }) {
   const el = id => document.getElementById(id);
   const screen = el('lockedScreen'), prompt = el('leaseWarning'), button = el('lockDirect');
+  const guard = el('leaseGuard');
+  guard.oncancel = event => event.preventDefault();
   let locked = false, timer;
   const watch = watchLease({
     read: () => api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(4500) }),
     warn(seconds) {
       prompt.hidden = !seconds;
       if (seconds) prompt.textContent = t('lock.warn', { seconds });
+    },
+    cover(on) {
+      if (on && !guard.open) guard.showModal();
+      if (!on && guard.open) guard.close();
     },
     lock: () => show(),
   });
@@ -48,8 +66,8 @@ export function installLock({ api, t, shutdown }) {
     locked = true;
     stop();
     document.body.classList.add('direct-locked');
-    shutdown();
     screen.showModal();
+    shutdown();
     el('lockCode').focus();
   }
   button.onclick = async () => {

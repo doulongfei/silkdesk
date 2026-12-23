@@ -400,6 +400,7 @@ const streamLabels = {
   "lock.title": ["Remote session locked", "远程会话已锁定", "遠端工作階段已鎖定"],
   "lock.code": ["TailRemote passcode", "输入 TailRemote 授权码", "輸入 TailRemote 授權碼"],
   "lock.now": ["Lock", "锁定", "鎖定"],
+  "lock.check": ["Checking session…", "正在确认会话状态…", "正在確認工作階段狀態…"],
   "lock.warn": ["Session locks in {seconds}s. Move the pointer to continue.", "{seconds} 秒后锁定，移动鼠标可继续", "{seconds} 秒後鎖定，移動滑鼠可繼續"],
   "lock.hint": ["Use your TailRemote passcode. No macOS password required.", "请使用 TailRemote 授权码，无需输入 Mac 登录密码。", "請使用 TailRemote 授權碼，無需輸入 Mac 登入密碼。"],
   "lock.submit": ["Unlock and reconnect", "解锁并重新连接", "解鎖並重新連線"],

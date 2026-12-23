@@ -405,10 +405,6 @@ final class MediaEngine {
     private func closeOtherClients(keeping clientID: String, excluding currentID: String) {
         let displaced = sessions.compactMap { (sessionID, session) -> (String, ActiveSession)? in
             guard sessionID != currentID, session.clientID != clientID else { return nil }
-            if let current = sessions[currentID], current.direct || session.direct {
-                guard current.direct, session.direct, let id = current.directAccess?.authID,
-                      session.directAccess?.authID == id else { return nil }
-            }
             return (sessionID, session)
         }
         for (sessionID, session) in displaced {

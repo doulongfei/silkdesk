@@ -146,7 +146,7 @@ extension HostHTTPServer {
         if let id = access.authID {
             if request.path == "/api/session-lease", request.method == "GET",
                let lease = directSessions.lease(id) {
-                return (try? .json(["seconds": lease.seconds, "warn": lease.warn])) ?? .error("No lease", status: 500)
+                return (try? .json(["seconds": lease.seconds, "warn": lease.warn, "id": id.uuidString])) ?? .error("No lease", status: 500)
             }
             if request.path == "/api/session-lock", request.method == "POST" {
                 guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }

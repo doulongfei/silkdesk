@@ -70,6 +70,8 @@ jobs:
           grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
           grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
           grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
+          grep -F -q 'lockedScreen' "$app/Contents/Resources/Web/index.html"
+          grep -F -q '/api/session-lease' "$app/Contents/Resources/Web/"*.js
           grep -F -q 'remoteEsc' "$app/Contents/Resources/Web/index.html"
           grep -F -q 'keyboardButton' "$app/Contents/Resources/Web/index.html"
           grep -F -q 'symmetricKeys' "$app/Contents/Resources/Web/"*.js

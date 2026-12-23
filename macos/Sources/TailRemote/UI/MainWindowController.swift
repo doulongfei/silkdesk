@@ -92,7 +92,7 @@ final class MainWindowController: NSObject {
         let uiTestMode = false
         #endif
         if !uiTestMode { model.refreshLocal() }
-        (window?.contentViewController as? HubViewController)?.render(model.makeState())
+        (window?.contentViewController as? HubViewController)?.render(model.makeState(), force: true)
         suppressNextBecomeKeyRefresh = !shouldRefresh && !(window?.isKeyWindow ?? false)
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)

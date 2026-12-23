@@ -31,7 +31,7 @@ extension HostHTTPServer {
         let localIP = gateway?.address ?? request.localIP ?? ""
         var access = DirectAccess(transport: transport, address: localIP, network: "", identity: nil, authID: nil)
         if gatewaySelected || gateway != nil {
-            guard let plan = gatewayPlan, let row = plan.addresses.first(where: { $0.ip == localIP && $0.contains(peerIP) }),
+            guard let plan = gateway == nil ? httpPolicy : gatewayPlan, let row = plan.addresses.first(where: { $0.ip == localIP && $0.contains(peerIP) }),
                   transport == .gateway || (transport == .http && !plan.options.only &&
                   (host.lowercased() == "\(localIP):\(directConfig.port)" ||
                    (!plan.hostname.isEmpty && host.lowercased() == "\(plan.hostname):\(directConfig.port)"))) else {
@@ -289,7 +289,7 @@ extension HostHTTPServer {
         let name = Self.cookieName(secure, session: managed)
         var value = token
         if managed {
-            guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: gatewayPlan),
+            guard token == directConfig.token, directConfig.enabled, scope.access.allowed(by: scope.access.transport == .http ? httpPolicy : gatewayPlan),
                   let key = directSessions.create(access: scope.access, peer: scope.peer) else {
                 return makeClearDirectCookie(secure: secure, session: true)
             }

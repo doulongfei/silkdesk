@@ -137,6 +137,18 @@ final class HostController {
         runUpdateDirect(enabled: enabled, port: port, rotateToken: rotateToken, completion: completion)
     }
 
+    func performGatewayChange(_ operation: @escaping @MainActor () async -> Void) {
+        let start: @MainActor () -> Void = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                defer { self.finishDirectUpdate() }
+                await operation()
+            }
+        }
+        if directUpdating { directWaiters.append(start) }
+        else { directUpdating = true; start() }
+    }
+
     private func finishDirectUpdate() {
         if directWaiters.isEmpty {
             directUpdating = false
@@ -204,7 +216,7 @@ final class HostController {
     }
 
     func directStatusPayload(includeToken: Bool) -> [String: Any] {
-        let ifaces = GatewaySharing.interfaces
+        let ifaces = GatewayViewModel.interfaces
         let addresses = ifaces.map { iface -> [String: Any] in
             var row: [String: Any] = [
                 "interface": iface.name,
@@ -220,13 +232,13 @@ final class HostController {
         }
         var payload: [String: Any] = [
             "enabled": directConfig.enabled,
-            "listening": directListening && (GatewayOptions.httpEnabled || GatewaySharing.ready != nil),
+            "listening": directListening && (GatewayOptions.httpEnabled || GatewayViewModel.ready != nil),
             "httpEnabled": GatewayOptions.httpEnabled,
-            "httpsPort": Int(GatewaySharing.ready?.options.port ?? 0),
+            "httpsPort": Int(GatewayViewModel.ready?.options.port ?? 0),
             "port": Int(directConfig.port),
             "addresses": addresses
         ]
-        if let failure = directError ?? GatewaySharing.error { payload["error"] = failure }
+        if let failure = directError ?? GatewayViewModel.error { payload["error"] = failure }
         if includeToken && !directConfig.token.isEmpty {
             payload["token"] = directConfig.token
             payload["urls"] = ifaces.map { $0.share(port: directConfig.port, token: directConfig.token) }

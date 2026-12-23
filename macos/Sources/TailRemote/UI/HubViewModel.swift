@@ -324,8 +324,8 @@ final class HubViewModel {
             }
             directPort = host.directConfig.port
             directToken = host.directConfig.token
-            directError = host.directError ?? GatewaySharing.error
-            let ifaces = GatewaySharing.interfaces
+            directError = host.directError ?? GatewayViewModel.error
+            let ifaces = GatewayViewModel.interfaces
             directInterfaces = ifaces
             if !ifaces.contains(where: { $0.address == selectedDirectAddress }) {
                 selectedDirectAddress = ifaces.first?.address ?? ""
@@ -509,6 +509,7 @@ final class HubViewModel {
     }
 
     func copyDirectURL() {
+        if GatewayViewModel.usingGateway { refreshLocal() }
         guard let directShareURL else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(directShareURL, forType: .string)

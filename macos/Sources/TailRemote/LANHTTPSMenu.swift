@@ -4,132 +4,20 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class LANHTTPSMenu: NSObject {
-    private var server: HostHTTPServer?
-    private var active: LANHTTPS?
-    private var lastError: String?
+    let coordinator = GatewayCoordinator()
+    private var server: HostHTTPServer? { coordinator.server }
+    private var active: LANHTTPS? {
+        get { coordinator.manual }
+        set { coordinator.manual = newValue }
+    }
+    private var lastError: String? {
+        get { coordinator.lastError }
+        set { coordinator.lastError = newValue }
+    }
+    private var root: Data? { coordinator.status?.root }
     private var busy = false
     private let zh = Locale.preferredLanguages.first?.hasPrefix("zh") == true
     private func tr(_ en: String, _ cn: String) -> String { zh ? cn : en }
-
-    weak var host: HostController?
-    var onChange: (() -> Void)?
-    private var watch: Task<Void, Never>?
-    private var debounce: Task<Void, Never>?
-    private var generation = 0
-    private var root: Data?
-    private var blocked = false
-    private var backoff: UInt64 = 2
-    private var reconciling = false
-    private var pending = false
-
-    func networkChanged(wake: Bool = false) {
-        guard GatewaySharing.usingGateway, server != nil else { return }
-        debounce?.cancel()
-        debounce = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-            await self?.reconcile(force: wake)
-        }
-    }
-
-    private func publish(_ plan: GatewayPlan?, _ cert: Data?, _ failure: String? = nil) {
-        GatewaySharing.ready = plan
-        GatewaySharing.error = failure
-        root = cert
-        lastError = failure
-        onChange?()
-    }
-
-    func sync(_ server: HostHTTPServer, enabled: Bool) async {
-        generation += 1
-        let revision = generation
-        self.server = enabled ? server : nil
-        watch?.cancel()
-        debounce?.cancel()
-        active = nil
-        blocked = false
-        backoff = 2
-        guard enabled else { publish(nil, nil); return }
-        if GatewaySharing.usingGateway {
-            try? await server.configureHTTPS(nil)
-            guard revision == generation else { return }
-            await reconcile()
-            guard revision == generation else { return }
-            watch = Task { [weak self] in
-                while let self, revision == self.generation {
-                    let delay: UInt64 = GatewaySharing.ready == nil ? self.backoff : 8
-                    do { try await Task.sleep(nanoseconds: delay * 1_000_000_000) } catch { return }
-                    guard revision == self.generation else { return }
-                    await self.reconcile()
-                }
-            }
-        } else {
-            await server.stopGateway()
-            guard revision == generation else { return }
-            publish(nil, nil)
-            guard let saved = LANHTTPS.saved else { return }
-            do {
-                try await server.configureHTTPS(saved)
-                if revision == generation { active = saved }
-            } catch { lastError = error.localizedDescription }
-        }
-    }
-
-    private func reconcile(force: Bool = false) async {
-        guard let server, GatewaySharing.usingGateway else { return }
-        if reconciling { pending = true; return }
-        reconciling = true
-        defer {
-            reconciling = false
-            if pending { pending = false; networkChanged() }
-        }
-        let revision = generation
-        guard let options = GatewayOptions.saved else {
-            await server.stopGateway()
-            publish(nil, nil, tr("Reconfigure HTTPS", "请重新配置 HTTPS"))
-            return
-        }
-        let plan = GatewayPlan.current(options)
-        if !force, plan == GatewaySharing.ready, await server.gatewayIsReady(plan) { return }
-        guard generation == revision else { return }
-        publish(nil, nil)
-        await server.stopGateway()
-        guard generation == revision else { return }
-        guard !plan.addresses.isEmpty else {
-            publish(nil, nil, tr("No approved LAN. Check network selection.", "未匹配到已授权网络，请检查网卡选择"))
-            backoff = 8
-            return
-        }
-        if blocked {
-            publish(nil, nil, tr("Check keychain access and retry", "请检查钥匙串权限并重试"))
-            backoff = 60
-            return
-        }
-        do {
-            let vault: GatewayVault
-            do {
-                vault = try await Task.detached { try GatewayVault.load(options.identity) }.value
-            } catch {
-                blocked = true
-                throw error
-            }
-            guard revision == generation else { return }
-            let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")
-            let cert = try await server.startGateway(plan, vault: vault, binary: binary)
-            guard revision == generation else { return }
-            guard plan == GatewayPlan.current(options) else {
-                await server.stopGateway()
-                pending = true
-                return
-            }
-            UserDefaults.standard.set(Data(SHA256.hash(data: cert)), forKey: GatewayVault.pinKey(options.identity))
-            publish(plan, cert)
-            backoff = 2
-        } catch {
-            guard revision == generation else { return }
-            publish(nil, nil, error.localizedDescription)
-            backoff = min(60, backoff * 2)
-        }
-    }
 
     @objc private func configureGateway() {
         guard !busy, server != nil else { return }
@@ -137,8 +25,8 @@ final class LANHTTPSMenu: NSObject {
         let alert = NSAlert()
         alert.messageText = tr("Automatic LAN HTTPS · Caddy", "自动局域网 HTTPS · Caddy")
         alert.informativeText = tr(
-            "Select trusted networks only. Each entry matches the interface, subnet and router IP. Different Wi-Fi networks may share these values. Trust the exported root once per client. Dual mode keeps HTTP available on all interfaces.",
-            "仅勾选可信网络。按网卡、子网和网关 IP 匹配，不同 Wi-Fi 可能具有相同参数。每台客户端需核对并信任一次根证书。双协议模式会保留所有接口上的 HTTP。")
+            "Select trusted networks only. Each entry matches the interface, subnet and router IP. Different Wi-Fi networks may share these values. Trust the exported root once per client. Dual mode accepts HTTP requests only from selected networks.",
+            "仅勾选可信网络。按网卡、子网和网关 IP 匹配，不同 Wi-Fi 可能具有相同参数。每台客户端需核对并信任一次根证书。双协议模式仅允许所选网络访问 HTTP。")
         let port = NSTextField(string: String(previous?.port ?? LANHTTPS.saved?.port ?? 7445))
         let only = NSButton(checkboxWithTitle: tr("HTTPS only · disable HTTP", "仅 HTTPS，关闭 HTTP 入口"), target: nil, action: nil)
         only.state = (previous?.only ?? true) ? .on : .off
@@ -189,35 +77,16 @@ final class LANHTTPSMenu: NSObject {
     }
 
     @objc private func resumeLegacy() { apply(nil) }
-    @objc private func retry() {
-        blocked = false
-        Task { await reconcile(force: true) }
-    }
+    @objc private func retry() { coordinator.restart() }
 
     private func apply(_ options: GatewayOptions?) {
-        guard let host, !busy, host.directConfig.enabled else { return }
-        guard host.directConfig.port != options?.port else {
-            NSAlert(error: LANHTTPS.Failure(tr("HTTP and HTTPS need separate ports", "HTTP 与 HTTPS 必须使用不同端口"))).runModal()
-            return
-        }
-        let previous = GatewayOptions.saved
-        do { try GatewayOptions.save(options) }
-        catch { NSAlert(error: error).runModal(); return }
+        guard !busy else { return }
         busy = true
-        // Serialize with enable, disable, passcode rotation and port edits.
-        host.updateDirect { [weak self] result in
+        coordinator.apply(options) { [weak self] error in
             guard let self else { return }
             self.busy = false
-            switch result {
-            case .failure(let error):
-                try? GatewayOptions.save(previous)
-                host.updateDirect { _ in }
-                NSAlert(error: error).runModal()
-            case .success(let config):
-                guard config.enabled else { return }
-                if let error = self.lastError { NSAlert(error: LANHTTPS.Failure(error)).runModal() }
-                else if options != nil { self.exportRoot() }
-            }
+            if let error { NSAlert(error: error).runModal() }
+            else if options != nil { self.exportRoot() }
         }
     }
 
@@ -248,10 +117,15 @@ final class LANHTTPSMenu: NSObject {
         guard server != nil else { entry(tr("Enable Direct Network first", "请先开启直连网络")); return }
         if let lastError { entry(lastError) }
         entry(tr("Automatic HTTPS · Caddy…", "自动 HTTPS · Caddy…"), #selector(configureGateway))
-        if GatewaySharing.usingGateway {
+        if GatewayViewModel.usingGateway {
             entry(GatewayOptions.httpEnabled ? "HTTPS + HTTP" : tr("HTTPS only", "仅 HTTPS"))
-            for url in GatewaySharing.ready?.urls ?? [] { entry(url, #selector(copyGateway(_:))) }
+            for url in GatewayViewModel.ready?.urls ?? [] { entry(url, #selector(copyGateway(_:))) }
+            for (ip, code) in (coordinator.status?.issues ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let reason = code == "bind" ? tr("Port busy or unavailable", "端口占用或不可用") : code
+                entry("⚠ \(ip) · \(reason)")
+            }
             if root != nil {
+                entry(tr("Single-use links · 2 min", "分享链接和二维码单次有效 · 2 分钟"))
                 entry(tr("Root certificate and SHA-256…", "导出根证书与查看 SHA-256…"), #selector(exportRoot))
             }
             entry(tr("Restart and verify", "重启并校验证书"), #selector(retry))
@@ -359,7 +233,7 @@ final class LANHTTPSMenu: NSObject {
                 info.addButton(withTitle: tr("Export public certificate…", "导出公有证书…"))
                 if info.runModal() == .alertFirstButtonReturn { copyURL() } else { exportCertificate() }
             } catch {
-                await sync(server, enabled: self.server === server)
+                await coordinator.sync(server, enabled: self.server === server)
                 NSAlert(error: error).runModal()
             }
         }

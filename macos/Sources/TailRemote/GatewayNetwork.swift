@@ -143,3 +143,15 @@ struct GatewayPlan: Equatable, Sendable {
         return host == "\(address):\(options.port)" || (!hostname.isEmpty && host == "\(hostname):\(options.port)")
     }
 }
+
+enum GatewayNetworkPolicy {
+    // Revert an unavailable port, never revert an explicit access restriction.
+    static func rollback(from old: GatewayOptions?, to target: GatewayOptions?) -> GatewayOptions? {
+        guard let target else { return old }
+        guard var previous = old else { return target }
+        previous.only = previous.only || target.only
+        previous.networks = previous.networks.filter { target.networks.contains($0) }
+        if previous.identity != target.identity { previous.identity = target.identity }
+        return previous
+    }
+}

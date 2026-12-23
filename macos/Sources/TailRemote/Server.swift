@@ -98,6 +98,7 @@ actor HostHTTPServer {
     private var gatewayID: UUID?
     private(set) var gatewaySelected = false
     private(set) var gatewayPlan: GatewayPlan?
+    private(set) var httpPolicy: GatewayPlan?
     nonisolated let directSessions = DirectSessionManager()
     private var httpsListener: TailHTTPServer?
     private var httpsConfig: LANHTTPS?
@@ -249,7 +250,6 @@ actor HostHTTPServer {
 
         if config.token != directConfig.token { directSessions.reset() }
         if useGateway { gatewaySelected = true }
-        
         if !httpEnabled {
             gatewaySelected = true
             let old = directListener
@@ -382,7 +382,7 @@ actor HostHTTPServer {
         gatewayID = nil
         gatewayPlan = nil
         gatewayIdentity = nil
-        if !preserveSessions { directSessions.reset() }
+        if !preserveSessions { directSessions.reset(); httpPolicy = nil }
         let old = gatewayListener
         gatewayListener = nil
         syncAdvertiser()
@@ -398,6 +398,7 @@ actor HostHTTPServer {
     // authorized connections stay live while the new addresses are being probed.
     func restrictGateway(_ plan: GatewayPlan) {
         directSessions.reconcile(plan)
+        httpPolicy = plan
         guard let old = gatewayPlan else { return }
         guard old.options.identity == plan.options.identity else {
             gatewayPlan = nil
@@ -420,7 +421,7 @@ actor HostHTTPServer {
             throw LANHTTPS.Failure("Enable LAN and select a separate HTTPS port and a trusted network.")
         }
         restrictGateway(plan)
-        if gatewayIdentity != plan.options.identity, gatewayID != nil { await stopGateway() }
+        if gatewayIdentity != plan.options.identity, gatewayID != nil { await stopGateway(); httpPolicy = plan }
         guard directConfig.enabled else { throw CancellationError() }
         let id = gatewayID ?? UUID()
         do {

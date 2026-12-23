@@ -29,7 +29,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12'
-          cache-dependency-path: lan-gateway/go.sum
+          cache-dependency-path: |
+            lan-gateway/go.sum
+            macos/build.sh
+      - name: Cache arm64 Mbed TLS
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: tailrtc/.deps/mbedtls-min
+          key: mbedtls-preview-arm64-${{ runner.arch }}-${{ hashFiles('tailrtc/scripts/build_mbedtls_min.sh', 'tailrtc/third_party/mbedtls_tailrtc_config.h', 'tailrtc/third_party/apple_alt/**') }}
       - name: Test viewer
         run: |
           node --test tests/*.test.mjs

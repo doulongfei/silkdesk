@@ -1,0 +1,218 @@
+import Foundation
+
+/// The UI and network observers both serialize changes on HostController's
+/// direct configuration queue. A refresh can never overwrite a concurrent
+/// connection-code rotation, disable, or explicit network revocation.
+@MainActor
+final class GatewayCoordinator {
+    weak var host: HostController?
+    private(set) var server: HostHTTPServer?
+    var onChange: (() -> Void)?
+    private let certificates = GatewayCertificateManager()
+    private var watch: Task<Void, Never>?
+    private var debounce: Task<Void, Never>?
+    private var epoch = 0
+    private var scheduled = false
+    private var pending = false
+    private var delay: UInt64 = 8
+    private var failures = 0
+    private var blocked = false
+    var manual: LANHTTPS?
+    var lastError: String?
+    private(set) var status: GatewayStatus?
+
+    private func publish(_ next: GatewayStatus?, error: String? = nil) {
+        status = next
+        lastError = error
+        GatewayViewModel.ready = next?.plan
+        GatewayViewModel.error = error
+        GatewayViewModel.sessions = server?.directSessions
+        onChange?()
+    }
+
+    func networkChanged(wake: Bool = false) {
+        guard GatewayViewModel.usingGateway, server != nil else { return }
+        debounce?.cancel()
+        debounce = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: wake ? 300_000_000 : 1_000_000_000) } catch { return }
+            self?.schedule()
+        }
+    }
+
+    private func schedule() {
+        guard let host, server != nil, GatewayViewModel.usingGateway else { return }
+        if scheduled { pending = true; return }
+        scheduled = true
+        host.performGatewayChange { [weak self] in
+            guard let self else { return }
+            defer {
+                self.scheduled = false
+                if self.pending { self.pending = false; self.networkChanged() }
+            }
+            guard let options = GatewayOptions.saved, let server = self.server else { return }
+            do { try await self.refresh(options, server: server) }
+            catch { self.record(error) }
+        }
+    }
+
+    private func observe() {
+        epoch += 1
+        watch?.cancel()
+        debounce?.cancel()
+        guard GatewayViewModel.usingGateway, server != nil else { return }
+        let revision = epoch
+        watch = Task { [weak self] in
+            while let self, revision == self.epoch {
+                do { try await Task.sleep(nanoseconds: self.delay * 1_000_000_000) } catch { return }
+                guard revision == self.epoch else { return }
+                self.schedule()
+            }
+        }
+    }
+
+    private func record(_ error: Error) {
+        failures = min(5, failures + 1)
+        delay = min(60, UInt64(2 << failures))
+        publish(nil, error: error.localizedDescription)
+    }
+
+    func sync(_ server: HostHTTPServer, enabled: Bool) async {
+        self.server = enabled ? server : nil
+        defer { observe() }
+        guard enabled else {
+            manual = nil
+            publish(nil)
+            await certificates.lock()
+            return
+        }
+        blocked = false
+        do {
+            if let options = GatewayOptions.saved {
+                try await server.configureHTTPS(nil)
+                manual = nil
+                try await refresh(options, server: server)
+            } else if GatewayViewModel.usingGateway {
+                await server.stopGateway()
+                host?.media.endDirectViewers()
+                throw LANHTTPS.Failure("Reconfigure LAN HTTPS")
+            } else {
+                try await restoreLegacy(server)
+            }
+        } catch { record(error) }
+    }
+
+    private func restoreLegacy(_ server: HostHTTPServer) async throws {
+        await server.stopGateway()
+        await certificates.lock()
+        host?.enforceDirectAccess(nil, manager: server.directSessions)
+        manual = nil
+        if let saved = LANHTTPS.saved {
+            try await server.configureHTTPS(saved)
+            manual = saved
+        }
+        publish(nil)
+    }
+
+    private func refresh(_ options: GatewayOptions, server: HostHTTPServer) async throws {
+        let plan = GatewayPlan.current(options)
+        // Expired sessions and revoked addresses are pruned independently of
+        // helper health. A port conflict must not invalidate unrelated users.
+        await server.restrictGateway(plan)
+        host?.enforceDirectAccess(plan, manager: server.directSessions)
+        guard !plan.addresses.isEmpty else {
+            await server.stopGateway()
+            throw LANHTTPS.Failure("No approved interface · 未匹配到已授权网络")
+        }
+        guard !blocked else { throw LANHTTPS.Failure("Check keychain / CA · 请检查钥匙串和根证书后重试") }
+        let vault: GatewayVault
+        do { vault = try await certificates.unlock(options.identity) }
+        catch { blocked = true; await server.stopGateway(preserveSessions: true); throw error }
+        let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")
+        do {
+            let result = try await server.updateGateway(plan, vault: vault, binary: binary)
+            try await certificates.pin(result.root, id: options.identity)
+            let current = GatewayPlan.current(options)
+            guard current == plan else {
+                await server.restrictGateway(current)
+                host?.enforceDirectAccess(current, manager: server.directSessions)
+                networkChanged()
+                throw LANHTTPS.Failure("Network changed · 正在重新检测网络")
+            }
+            failures = 0
+            delay = result.issues.isEmpty ? 15 : 5
+            publish(result)
+        } catch {
+            if ["missing-root", "incomplete-root", "changed-root", "storage"].contains(where: { error.localizedDescription.contains($0) }) {
+                blocked = true
+                await server.stopGateway(preserveSessions: true)
+            }
+            throw error
+        }
+    }
+
+    func restart() {
+        guard let host else { return }
+        host.performGatewayChange { [weak self] in
+            guard let self, let server = self.server, let options = GatewayOptions.saved else { return }
+            self.blocked = false
+            await self.certificates.lock()
+            await server.stopGateway(preserveSessions: true)
+            do { try await self.refresh(options, server: server) }
+            catch { self.record(error) }
+        }
+    }
+
+    func apply(_ candidate: GatewayOptions?, completion: @escaping @MainActor (Error?) -> Void) {
+        guard let host else { completion(CancellationError()); return }
+        host.performGatewayChange { [weak self] in
+            guard let self, let server = self.server, host.directConfig.enabled else {
+                completion(CancellationError())
+                return
+            }
+            let config = host.directConfig
+            guard candidate?.port != config.port else {
+                completion(LANHTTPS.Failure("HTTP and HTTPS need separate ports · HTTP 与 HTTPS 端口必须不同"))
+                return
+            }
+            let previous = GatewayOptions.saved
+            let fallback = GatewayNetworkPolicy.rollback(from: previous, to: candidate)
+            self.blocked = false
+            do {
+                // Commit restrictions first so a crash cannot restore revoked access.
+                if fallback != previous { try GatewayOptions.save(fallback) }
+                try await self.configure(candidate, server: server, direct: config)
+                try GatewayOptions.save(candidate)
+                self.observe()
+                self.onChange?()
+                completion(nil)
+            } catch {
+                let cause = error
+                do {
+                    if fallback != candidate {
+                        try await self.configure(fallback, server: server, direct: config)
+                    } else {
+                        self.record(cause)
+                    }
+                } catch { self.record(error) }
+                self.observe()
+                self.onChange?()
+                completion(cause)
+            }
+        }
+    }
+
+    private func configure(_ options: GatewayOptions?, server: HostHTTPServer, direct: DirectNetworkConfig) async throws {
+        if let options {
+            let plan = GatewayPlan.current(options)
+            await server.restrictGateway(plan)
+            host?.enforceDirectAccess(plan, manager: server.directSessions)
+            try await server.configureDirect(direct, httpEnabled: !options.only, useGateway: true)
+            try await server.configureHTTPS(nil)
+            manual = nil
+            try await refresh(options, server: server)
+        } else {
+            try await server.configureDirect(direct)
+            try await restoreLegacy(server)
+        }
+    }
+}

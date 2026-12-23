@@ -53,7 +53,7 @@ final class DirectSessionManager: @unchecked Sendable {
         lock.withLock {
             let key = LocalKeyStore.generateKey()
             guard !key.isEmpty else { return nil }
-            if sessions.count >= 256, let oldest = sessions.min(by: { $0.value.expiry < $1.value }) {
+            if sessions.count >= 256, let oldest = sessions.min(by: { $0.value.expiry < $1.value.expiry }) {
                 sessions.removeValue(forKey: oldest.key)
             }
             sessions[key] = Session(id: UUID(), access: access, peer: peer, expiry: Date().addingTimeInterval(86400))

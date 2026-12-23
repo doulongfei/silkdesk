@@ -138,14 +138,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             },
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
         )
-        lanHTTPS.host = host
-        lanHTTPS.onChange = { [weak self] in self?.hubModel?.refreshLocal() }
+        lanHTTPS.coordinator.host = host
+        lanHTTPS.coordinator.onChange = { [weak self] in self?.hubModel?.refreshLocal() }
         host.onDirectConfigChanged = { [server, lanHTTPS] config, done in
             guard let server else { done(nil); return }
             Task {
                 do {
-                    try await server.configureDirect(config, httpEnabled: GatewayOptions.httpEnabled, useGateway: GatewaySharing.usingGateway)
-                    await lanHTTPS.sync(server, enabled: config.enabled)
+                    try await server.configureDirect(config, httpEnabled: GatewayOptions.httpEnabled, useGateway: GatewayViewModel.usingGateway)
+                    await lanHTTPS.coordinator.sync(server, enabled: config.enabled)
                     await MainActor.run { done(nil) }
                 } catch {
                     await MainActor.run { done(error) }
@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if lanStore == nil,
            let store = SCDynamicStoreCreate(nil, "TailRemote LAN" as CFString, { _, _, _ in
                DispatchQueue.main.async {
-                   (NSApp.delegate as? AppDelegate)?.lanHTTPS.networkChanged()
+                   (NSApp.delegate as? AppDelegate)?.lanHTTPS.coordinator.networkChanged()
                }
            }, nil) {
             let patterns = ["State:/Network/Interface/.*/IPv4", "State:/Network/Service/.*/IPv4", "Setup:/System"]
@@ -238,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.lanHTTPS.networkChanged(wake: true)
+                    self?.lanHTTPS.coordinator.networkChanged(wake: true)
                     self?.tailnetRecovery.handleWake()
                 }
             }
@@ -249,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let status = path.status
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.lanHTTPS.networkChanged()
+                    self.lanHTTPS.coordinator.networkChanged()
                     let hadInitialSnapshot = self.lastNetworkPathStatus != nil
                     self.lastNetworkPathStatus = status
                     if hadInitialSnapshot && status == .satisfied {

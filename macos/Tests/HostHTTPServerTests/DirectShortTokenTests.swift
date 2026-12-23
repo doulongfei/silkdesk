@@ -142,11 +142,28 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertFalse(plan.accepts(host: "mini.local:7444", address: a.ip, peer: "192.168.9.5"))
     }
 
+    func testGatewayRollbackRetainsRestrictions() {
+        let old = GatewayOptions(port: 7445, only: false, networks: ["wifi", "lan"], identity: UUID())
+        var candidate = old
+        candidate.networks = ["lan", "new"]
+        candidate.only = true
+        candidate.port = 7446
+        let fallback = GatewayNetworkPolicy.rollback(from: old, to: candidate)
+        XCTAssertEqual(fallback?.port, 7445)
+        XCTAssertEqual(fallback?.only, true)
+        XCTAssertEqual(fallback?.networks, ["lan"])
+        XCTAssertEqual(GatewayNetworkPolicy.rollback(from: fallback, to: old), fallback)
+        XCTAssertEqual(GatewayNetworkPolicy.rollback(from: old, to: nil), old)
+    }
+
     func testScopedRevocationAndInvitationExpiry() throws {
         let manager = DirectSessionManager()
         let origin = "https://192.168.1.5:7445"
         let now = Date()
         let ticket = try XCTUnwrap(manager.invitation(for: origin, now: now))
+        let card = DirectNetworkInterface(name: "en0", address: "192.168.1.5", label: "LAN", httpsPort: 7445, invitation: ticket)
+        XCTAssertEqual(card.share(port: 7444, token: "ABC123", qr: true), origin + "/invite/" + ticket)
+        XCTAssertEqual(card.share(port: 7444, token: "ABC123"), origin + "/invite/" + ticket)
         XCTAssertFalse(manager.redeem(ticket, origin: origin + "0", now: now))
         XCTAssertFalse(manager.redeem(ticket, origin: origin, now: now.addingTimeInterval(121)))
         let row = GatewayAddress(name: "en0", ip: "192.168.1.5", prefix: 24, network: "home")

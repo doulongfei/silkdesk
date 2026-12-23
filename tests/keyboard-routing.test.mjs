@@ -161,7 +161,8 @@ test('disconnect drops pending modifiers and new session starts clean', async t 
   assert.deepEqual(take(),[['down','KeyS',0],['up','KeyS',0]]);
 });
 test('Windows and Linux targets and touch clients keep existing behavior', t => {
-  const {down,up,take,actions} = setup(t,{getHost:() => ({platform:'windows'})});
+  const {down,up,take,actions,panel} = setup(t,{getHost:() => ({platform:'windows'})});
+  panel.open = true;
   assert.equal(canSwapCtrlCmd('macos',true),false);
   assert.equal(canSwapCtrlCmd('linux',false),false);
   down('ControlLeft',2); down('AltLeft',6); down('KeyF',6); up('KeyF',6); up('AltLeft',2); up('ControlLeft');

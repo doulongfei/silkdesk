@@ -23,7 +23,7 @@ export function keyboardRouter({ state, keys, apple, desktop, host, display, loc
       if (!down || !event.repeat) local.delete(code);
       if (!down || event.repeat) return consume();
     }
-    if (panelOpen() || (composing(event) && (active || code === 'Escape'))) {
+    if ((panelOpen() || composing(event)) && (active || code === 'Escape')) {
       if (down && state.held.size) releaseAll();
       if (down || !state.held.has(code)) return 'handled';
     }

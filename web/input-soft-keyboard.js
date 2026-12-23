@@ -25,7 +25,9 @@ export function canSwapCtrlCmd(hostPlatform, touchViewer = false) {
   return /Mac/i.test(plat) ? (hostPlatform === 'windows' || hostPlatform === 'linux') : hostPlatform === 'macos';
 }
 
-export function isClipboardShortcut(code, mods) {
+export function isClipboardShortcut(code, mods, platform) {
+  // Mac Control+C/V belong to the app (shell interrupt, literal input).
+  if (platform === 'macos' && (mods & 15) !== 8) return null;
   if (!((((mods & 8) && !(mods & 1)) || (mods & 2)) && !(mods & 4))) return null;
   if (code === 'KeyV') return 'paste';
   if (code === 'KeyC' || code === 'KeyX') return 'copy';
@@ -33,6 +35,7 @@ export function isClipboardShortcut(code, mods) {
 }
 
 export function installSoftKeyboard({
+  getHost,
   stage,
   softKeyboard,
   latched,
@@ -75,7 +78,7 @@ export function installSoftKeyboard({
       if (latched.size && /^[a-z\d]$/i.test(value)) {
         const code = /[a-z]/i.test(value) ? 'Key' + value.toUpperCase() : 'Digit' + value;
         const mods = modifiers();
-        const clipAction = isClipboardShortcut(code, mods);
+        const clipAction = isClipboardShortcut(code, mods, getHost?.()?.platform);
         if (clipAction === 'paste' && onBeforePaste) {
           const consumed = consumeLatched ? consumeLatched() : [];
           const emit = emitKey || ((action, kcode, flags) => transmit({ type: 'key', action, code: kcode, modifiers: flags, repeat: false }));

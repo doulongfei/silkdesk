@@ -2070,6 +2070,10 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 
 #toolbar #remoteEsc { font-variant: small-caps; padding: 0 9px; }
-#remoteEsc[data-lock="locked"] { box-shadow: inset 0 -2px #72d4aa; }
+#panel[data-kind="keyboard"] strong { overflow-wrap: anywhere; font-size: 13px; }
+#panel[data-kind="keyboard"] .sub { white-space: normal; line-height: 1.5; }
+#keyProbe, #symmetricKeys { width: 100%; padding: 8px; font-size: 13px; white-space: normal; }
+#keyProbe:focus { outline: 2px solid var(--accent-ink); }
+#keyboardButton[data-lock="locked"], #remoteEsc[data-lock="locked"] { box-shadow: inset 0 -2px #72d4aa; }
 .remoteShortcuts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .remoteShortcuts button { font-size: 13px; padding: 5px 10px; }

@@ -1,6 +1,6 @@
 import { setReliableChannelCloseHandler } from './input-sender.js';
 import { canSwapCtrlCmd, isClipboardShortcut, isMetaCode, modifierBits } from './input-soft-keyboard.js';
-import { browserFullscreenKey, mappedFlags, mappedKey, readKeys, saveKeys, shortcut } from './desktop-keys.js';
+import { browserFullscreenKey, macSwitcher, mappedFlags, mappedKey, readKeys, saveKeys, shortcut } from './desktop-keys.js';
 import { installTouchInput } from './input-touch.js';
 import { extractClipboardData } from './transfer-clipboard.js';
 
@@ -197,7 +197,23 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   const swapEnabled = () => Boolean(getSwapCtrlCmd?.() && canSwapCtrlCmd(getHost?.()?.platform, touchViewer));
   const desktopKeys = readKeys();
   const useDesktopKeys = () => !touchViewer && getHost?.()?.platform === 'macos';
-  const customMap = () => useDesktopKeys() ? desktopKeys.map : null;
+  let switchingApp = false;
+  const customMap = () => useDesktopKeys()
+    ? (switchingApp ? { ...desktopKeys.map, AltLeft: 'Meta' } : desktopKeys.map) : null;
+  // A brief grace period keeps quick local chords off the wire. Flush first
+  // on a real key, pointer action, or keyup. Never delay ordinary keys.
+  const prefixDown = new Map();
+  let prefixTimer;
+  function drainPrefix(discard = false) {
+    clearTimeout(prefixTimer);
+    if (!discard) for (const [code, mods] of prefixDown) key('down', code, mods);
+    prefixDown.clear();
+  }
+  function queuePrefix(code, mods) {
+    prefixDown.set(code, mods);
+    clearTimeout(prefixTimer);
+    prefixTimer = setTimeout(() => drainPrefix(), 130);
+  }
   const mapWireCode = code => mappedKey(code, customMap(), swapEnabled());
   const localKeys = new Set();
   const hasPhysicalMeta = () => held.has('MetaLeft') || held.has('MetaRight');
@@ -253,6 +269,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     );
   }
   function modifiers(event) {
+    if (event && prefixDown.size) drainPrefix();
     let flags = eventModifiers(event);
     for (const code of latched) flags |= modifierBits[code];
     return flags;
@@ -525,6 +542,23 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         return;
       }
     }
+    if (down && useDesktopKeys() && !isAppleClient && !switchingApp &&
+        macSwitcher(event, held, desktopKeys)) {
+      // Hold Command through all Tabs and release it on physical Alt-up.
+      const previous = physicalToWire.get('AltLeft');
+      if (previous && previous !== 'MetaLeft') {
+        const waiting = prefixDown.delete(previous);
+        physicalToWire.set('AltLeft', 'MetaLeft');
+        if (!waiting && ![...physicalToWire.values()].includes(previous)) key('up', previous, 0);
+        drainPrefix();
+        key('down', 'MetaLeft', 8);
+      }
+      switchingApp = true;
+    }
+    const possiblePrefix = down && !event.repeat && useDesktopKeys() && !isAppleClient &&
+      (raw === 'AltLeft' || (desktopKeys.prefix !== 'off' &&
+        (raw.startsWith('Control') || (desktopKeys.prefix === 'Ctrl+Shift' && raw.startsWith('Shift')))));
+    if (!possiblePrefix && prefixDown.size) drainPrefix();
     let code;
     if (down) {
       const entry = resolvedCodes.get(raw);
@@ -568,7 +602,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         metaChordKeys.add(code);
       }
     }
-    const clipAction = down && !event.repeat ? isClipboardShortcut(code, mods) : null;
+    const clipAction = down && !event.repeat ? isClipboardShortcut(code, mods, getHost?.()?.platform) : null;
     if (clipAction === 'paste' && onBeforePaste) {
       const isNativePaste = isMacClient
         ? (event.metaKey && !event.ctrlKey && !event.shiftKey)
@@ -618,8 +652,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       const duplicate = isMod && [...physicalToWire.values()].includes(wireCode);
       if (isMod) physicalToWire.set(code, wireCode);
       if (duplicate) return;
+      if (possiblePrefix) { queuePrefix(wireCode, mods); return; }
     } else {
       held.delete(code);
+      if (code === 'AltLeft') switchingApp = false;
       wireCode = physicalToWire.get(code) || code;
       physicalToWire.delete(code);
       if (isMod && [...physicalToWire.values()].includes(wireCode)) return;
@@ -671,6 +707,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     closeSoftKeyboard,
     isSoftKeyboardOpen,
   } = installTouchInput({
+    getHost,
     stage,
     zoom,
     touchViewer,
@@ -697,6 +734,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   flushPendingTapRef = flushPendingTap;
 
   function releaseAll(emitWire = true) {
+    drainPrefix(true);
+    switchingApp = false;
     cancelPending?.();
     rawTransmit.cancelPending?.();
     cancelSoftKeyboard();
@@ -777,12 +816,13 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         if (pressed) emitKey('up', modCode, 0);
         if (consumed.length) releaseLatchedCodes(consumed, emitKey);
       };
-      if (onBeforePaste && keyCode === 'KeyV' && (bit === 2 || bit === 8)) {
+      const clipboard = isClipboardShortcut(keyCode, bit, getHost?.()?.platform);
+      if (onBeforePaste && clipboard === 'paste') {
         paste(combo, undefined, () => {
           if (consumed.length) releaseLatchedCodes(consumed, emitKey);
         });
       }
-      else if (onRemoteClipboardAction && (keyCode === 'KeyC' || keyCode === 'KeyX') && (bit === 2 || bit === 8)) {
+      else if (onRemoteClipboardAction && clipboard === 'copy') {
         enqueue(() => {
           onRemoteClipboardAction();
           combo();

@@ -56,19 +56,21 @@ function selectField(parent, label, choices, selected, onChange) {
   return row;
 }
 
-function renderDesktopKeys(details, input, closePanel) {
+export function renderDesktopKeys(details, input, closePanel, preview) {
   const keys = input.desktopKeys;
   const zh = getLanguage().startsWith('zh');
   const group = el('details');
   group.append(el('summary', zh ? '切屏快捷键与按键映射' : 'Display shortcuts & key mapping'));
   const info = el('p', t('keys.' + (document.getElementById('remoteEsc').dataset.lock || 'off')), 'sub');
   info.dataset.lockInfo = 'true';
-  group.append(info);
+  group.open = Boolean(preview);
+  if (!preview) group.append(info);
   const actions = el('div', null, 'remoteShortcuts');
   for (const [label, mod, code] of [
     ['Esc', null, 'Escape'], ['F11', null, 'F11'], ['⌘ Tab', 'MetaLeft', 'Tab'],
     ['⌘ Space', 'MetaLeft', 'Space'], ['⌘ L', 'MetaLeft', 'KeyL'], ['⌘ T', 'MetaLeft', 'KeyT'],
     ['⌘ W', 'MetaLeft', 'KeyW'], ['⌃ ↑', 'ControlLeft', 'ArrowUp'],
+    ['⌃ C', 'ControlLeft', 'KeyC'], ['⌃ D', 'ControlLeft', 'KeyD'], ['⌃ Z', 'ControlLeft', 'KeyZ'],
     ['⌃ ←', 'ControlLeft', 'ArrowLeft'], ['⌃ →', 'ControlLeft', 'ArrowRight'],
   ]) {
     const button = el('button', label);
@@ -89,8 +91,8 @@ function renderDesktopKeys(details, input, closePanel) {
     keys.prefix = value;
     input.saveDesktopKeys();
   });
-  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc。先识别快捷键，再映射按键。'
-    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, or E to send Esc. Shortcuts use physical keys before remapping.';
+  const hint = zh ? '组合键 + 1–9 选屏，← / → 循环切屏，F 切换全屏，E 发送 Esc，M 键盘面板，K 切换捕获，Z 释放并退出全屏。先识别快捷键，再映射按键。'
+    : 'Add 1–9 for a display, ← / → to cycle, F for full screen, E for Esc, M for keyboard, K for capture, Z to release and exit. Shortcuts use physical keys before remapping.';
   group.append(el('p', hint, 'sub'));
   const options = [['', zh ? '跟随默认设置' : 'Use default'], ['Meta', '⌘ Command'], ['Alt', '⌥ Option'], ['Control', '⌃ Control']];
   for (const code of sources) {
@@ -99,6 +101,7 @@ function renderDesktopKeys(details, input, closePanel) {
     const row = selectField(group, side + key, options, keys.map[code] || '', value => {
       if (value) keys.map[code] = value;
       else delete keys.map[code];
+      preview?.();
       input.saveDesktopKeys();
     });
     row.querySelector('select').dataset.physicalKey = code;
@@ -111,6 +114,7 @@ function renderDesktopKeys(details, input, closePanel) {
     input.saveDesktopKeys();
     prefix.querySelector('select').value = keys.prefix;
     for (const select of group.querySelectorAll('[data-physical-key]')) select.value = '';
+    preview?.();
   };
   group.append(reset);
   details.append(group);

@@ -13,6 +13,7 @@ export function mouseGain(frameWidth, speedPxPerMs) {
 }
 
 export function installTouchInput({
+  getHost,
   stage,
   zoom,
   touchViewer,
@@ -720,6 +721,7 @@ export function installTouchInput({
   });
 
   const softKb = installSoftKeyboard({
+    getHost,
     stage,
     softKeyboard,
     latched,

@@ -523,10 +523,59 @@ def run_swap_ctrl_cmd_check(
             escape = [[5, "Escape", 0], [6, "Escape", 0]]
             if keys != [
                 False, escape, True, [],
-                [[5, "ControlLeft", 2], [5, "AltLeft", 6], [6, "ControlLeft", 4], [6, "AltLeft", 0]] + escape,
+                escape,
                 escape, [], [[5, "MetaLeft", 8], [5, "Tab", 8], [6, "Tab", 8], [6, "MetaLeft", 0]],
             ]:
                 raise RuntimeError(f"Fullscreen key routing failed: {keys!r}")
+            routed = cdp.evaluate(
+                """(() => {
+                  const stage = document.getElementById('stage');
+                  const frames = window.__swapKeyFrames;
+                  const fire = (type, code, init) => stage.dispatchEvent(new KeyboardEvent(
+                    type, {code, key: code, bubbles: true, cancelable: true, ...init}));
+                  document.getElementById('keyboardButton').click();
+                  document.getElementById('symmetricKeys').click();
+                  const probe = document.getElementById('keyProbe');
+                  probe.click();
+                  probe.dispatchEvent(new KeyboardEvent('keydown', {code:'MetaRight', bubbles:true}));
+                  const label = probe.textContent;
+                  document.getElementById('panel').close();
+                  stage.focus();
+                  frames.length = 0;
+                  for (const side of ['Left','Right']) {
+                    for (const [name,flag] of [['Control','ctrlKey'],['Meta','metaKey'],['Alt','altKey']]) {
+                      fire('keydown', name + side, {[flag]:true});
+                      fire('keyup', name + side);
+                    }
+                  }
+                  fire('keydown', 'AltLeft', {altKey:true});
+                  for (let n = 0; n < 2; ++n) {
+                    fire('keydown', 'Tab', {altKey:true});
+                    fire('keyup', 'Tab', {altKey:true});
+                  }
+                  fire('keyup', 'AltLeft');
+                  fire('keydown', 'ControlRight', {ctrlKey:true});
+                  fire('keydown', 'KeyS', {ctrlKey:true});
+                  window.dispatchEvent(new Event('blur'));
+                  fire('keyup', 'KeyS');
+                  fire('keyup', 'ControlRight');
+                  document.getElementById('keyboardButton').click();
+                  const row = [...document.querySelectorAll('#panel .field')].find(
+                    el => el.textContent.includes('Swap Ctrl / Cmd'));
+                  row.querySelector('button').click();
+                  document.getElementById('panel').close();
+                  return [label, frames.splice(0).map(f => [f.op, f.code, f.mods])];
+                })()""",
+                session_id,
+            )
+            expected = []
+            for side in ("Left", "Right"):
+                for name, mask in (("Meta", 8), ("Control", 2), ("Alt", 4)):
+                    expected.extend([[5, name + side, mask], [6, name + side, 0]])
+            expected += [[5, "MetaLeft", 8]] + [[5, "Tab", 8], [6, "Tab", 8]] * 2 + [[6, "MetaLeft", 0]]
+            expected += [[5, "MetaRight", 8], [5, "KeyS", 8], [6, "MetaRight", 0], [6, "KeyS", 0]]
+            if routed != ["MetaRight → ControlRight", expected]:
+                raise RuntimeError(f"Symmetric shortcut routing mismatch: {routed!r}")
             # Exercise the actual viewer and capture its outgoing data-channel frames.
             result = cdp.evaluate(
                 """(() => {
@@ -556,13 +605,13 @@ def run_swap_ctrl_cmd_check(
                   fire('keyup', 'AltLeft', { ctrlKey: true });
                   fire('keyup', 'ControlLeft', {});
                   fire('keyup', 'Digit2', {});
-                  return [mapped, frames.map(f => f.code), frames.at(-1)?.mods];
+                  return [mapped, frames.map(f => f.code), frames.at(-1)?.mods ?? 0];
                 })()""",
                 session_id,
             )
             if result != [
                 [[5, "MetaLeft", 8], [5, "KeyS", 8], [6, "KeyS", 8], [6, "MetaLeft", 0]],
-                ["ControlLeft", "MetaLeft", "ControlLeft", "MetaLeft"], 0,
+                [], 0,
             ]:
                 raise RuntimeError(f"Desktop shortcut event mismatch: {result!r}")
             wait_until(

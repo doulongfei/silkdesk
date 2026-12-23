@@ -1,4 +1,5 @@
-import { keyboardLockController } from './desktop-keys.js';
+import { defaultSwap } from './desktop-keys.js';
+import { installCapture } from './keyboard-capture.js';
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { planStream, restoreProfile } from './stream-policy.js';
@@ -84,9 +85,9 @@ function startViewer() {
     displaySwitcher?.refresh();
   };
   const getPrefs = () => prefs;
-  let swapCtrlCmd = false;
+  let swapCtrlCmd = defaultSwap(null, navigator.platform);
   try {
-    swapCtrlCmd = localStorage.getItem('tailremote.swapCtrlCmd') === '1';
+    swapCtrlCmd = defaultSwap(localStorage.getItem('tailremote.swapCtrlCmd'), navigator.platform);
   } catch {}
   const getSwapCtrlCmd = () => swapCtrlCmd;
   const setSwapCtrlCmd = (enabled) => {
@@ -133,6 +134,8 @@ function startViewer() {
     setLabel('qualityButton', prefs.lan ? t('panel.lan') : prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
     $('qualityButton').title = t('toolbar.streamTitle');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
+    $('keyboardButton').hidden = $('remoteEsc').hidden;
+    $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + (isOsFullscreen() ? 'native' : capture.status()));
     $('remoteEsc').title = t('keys.sendEscape');
   }
 
@@ -206,31 +209,38 @@ function startViewer() {
     window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches;
   const isOsFullscreen = () =>
     !document.fullscreenElement &&
-    (window.matchMedia('(display-mode: fullscreen)').matches ||
-      (window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.availHeight - 2));
+    window.matchMedia('(display-mode: fullscreen)').matches;
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
-    const hideFull = !document.fullscreenEnabled || isMacStandalone() || (!active && isOsFullscreen());
+    const hideFull = !document.fullscreenEnabled || isMacStandalone();
     setLabel('full', active ? t('toolbar.exitFullscreen') : t('toolbar.fullscreen'));
     $('full').dataset.fullscreen = String(active);
     $('full').hidden = hideFull;
     const prev = $('full').previousElementSibling;
     if (prev?.classList.contains('divider')) prev.hidden = hideFull;
   };
-  const keyboardLock = keyboardLockController(state => {
+  const capture = installCapture({
+    viewer: $('viewer'),
+    settings: () => !touchViewer && host?.platform === 'macos' ? input?.desktopKeys : null,
+    releaseKeys: () => input?.releaseAll?.(),
+    onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),
+    onState: showKeyboardState,
+  });
+  function showKeyboardState(state) {
     const button = $('remoteEsc');
     button.dataset.lock = state;
+    $('keyboardButton').dataset.lock = state;
+    $('keyboardButton').title = t('keys.title') + ' · ' + t('keys.' + state);
     const notice = $('panel')?.querySelector('[data-lock-info]');
     if (notice) notice.textContent = t('keys.' + state);
-    if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked'].includes(state)) return;
+    if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http'].includes(state)) return;
     if (!transfer?.hasActionToast?.()) transfer?.showToast(t('keys.' + state), 6000);
-  });
+  }
   document.addEventListener('fullscreenchange', () => {
     const active = Boolean(document.fullscreenElement);
     syncFullscreenButton();
     refreshBadges();
-    input?.releaseAll?.();
-    void keyboardLock(active, navigator.keyboard, window.isSecureContext);
+    void capture.sync();
     if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
   });
   $('remoteEsc').onclick = () => {
@@ -249,7 +259,7 @@ function startViewer() {
   $('full').onclick = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
-      else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+      else if (!isMacStandalone() && !isOsFullscreen()) await capture.enter();
       else if (isOsFullscreen() && !isMacClient) transfer?.showToast(t('keys.native'), 4000);
     } catch (error) {
       transfer?.showToast(error.message || t('keys.off'), 4000);
@@ -356,6 +366,7 @@ function startViewer() {
   }
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
+    if (display && display.id !== next?.id) input?.releaseAll?.();
     if (!isSelectionCurrent(generation)) return;
     await viewerHzReady;
     if (!isSelectionCurrent(generation)) return;
@@ -595,8 +606,16 @@ function startViewer() {
     getHost,
     getSwapCtrlCmd,
     getDisplay,
-    runShortcut: ({ display: target, fullscreen }) => {
+    runShortcut: ({ display: target, fullscreen, capture: toggle, release, keyboardPanel }) => {
       if (fullscreen) $('full').click();
+      else if (release) void capture.release(true).catch(err => transfer.showToast(err.message));
+      else if (toggle) {
+        if (input.desktopKeys.capture === false) {
+          input.desktopKeys.capture = true;
+          input.saveDesktopKeys();
+        }
+        void capture.toggle();
+      } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
     send: (data) => getCurrent()?.sendInput(data) ?? false,
@@ -605,6 +624,8 @@ function startViewer() {
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
   });
   panels = installPanels({
+    capture,
+    isOsFullscreen,
     panel,
     toolbar,
     zoom,

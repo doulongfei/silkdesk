@@ -1,3 +1,4 @@
+import { renderKeyboardPanel } from './panel-keyboard.js';
 import { api } from './api.js';
 import { displayModeControls, getDisplayModeVersion, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
@@ -32,6 +33,8 @@ function rowIconSvg(d) {
 
 export function installPanels({
   panel,
+  capture,
+  isOsFullscreen,
   toolbar,
   zoom,
   touchViewer,
@@ -490,6 +493,12 @@ export function installPanels({
   function setDataSaver(enabled) {
     setStreamProfile({ dataSaver: Boolean(enabled), lan: false });
   }
+
+  $('keyboardButton').onclick = () => {
+    if (!openPanel(t('keys.title'), $('keyboardButton'), 'keyboard')) return;
+    renderKeyboardPanel({ content, input, capture, closePanel, getSwapCtrlCmd, setSwapCtrlCmd, isOsFullscreen });
+    panel.scrollTop = 0;
+  };
 
   $('qualityButton').onclick = () => {
     if (!openPanel(t('toolbar.stream'), $('qualityButton'))) return;

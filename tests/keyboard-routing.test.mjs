@@ -171,18 +171,20 @@ test('Windows and Linux targets and touch clients keep existing behavior', t => 
 });
 
 test('hover never commits a local chord, including repeated screen switches', t => {
-  const {down, up, actions, sent, dispatch} = setup(t);
+  const {down, up, actions, sent, dispatch, input} = setup(t);
   for (let i=0;i<100;i++) {
     const side = i%2 ? 'Left' : 'Right';
     down('Control'+side,2); down('Alt'+side,6);
     dispatch(window,'mousemove','',6,{clientX:20,clientY:30,buttons:0});
     const key = i%3 ? 'Digit2' : 'KeyF';
     down(key,6); down(key,6,{repeat:true}); up(key,6);
+    input.releaseAll(); // fullscreenchange or display selection
+    dispatch(window,'mousemove','',6,{clientX:28,clientY:30,buttons:0});
     up('Alt'+side,2); up('Control'+side);
     assert.deepEqual(actions.shift(), i%3 ? {display:displays[1]} : {fullscreen:true});
   }
   assert.equal(actions.length,0);
-  assert.equal(sent.length,100);
+  assert.equal(sent.length,200);
   assert.ok(sent.every(e => e.type === 'pointer' && e.modifiers === 0));
 });
 test('fallback escape preserves drag and sends no synthetic mouseup', t => {
@@ -253,4 +255,29 @@ test('diagnostics share dynamic routing and never exit fullscreen or send keys',
   assert.equal(fire('KeyF',{ctrlKey:true,altKey:true}).action,'fullscreen');
   assert.deepEqual(sent,[]);
   probe.reset();
+});
+test('hover preserves committed Control and CapsLock while Alt is tentative', t => {
+  const {down,up,dispatch,sent} = setup(t);
+  down('ControlLeft',2); down('KeyS',2); up('KeyS',2);
+  down('AltLeft',6);
+  dispatch(window,'mousemove','',6,{clientX:20,clientY:30,buttons:0,getModifierState:k=>k==='CapsLock'});
+  assert.equal(sent.at(-1).modifiers,24);
+  down('Digit2',6); up('Digit2',6); up('AltLeft',2); up('ControlLeft');
+  assert.equal(sent.at(-1).modifiers,0);
+});
+test('fallback Escape stays ordered after a pending paste without aborting it', async t => {
+  let finish, signal;
+  const {input,down,up,take}=setup(t,{onBeforePaste:(_,options)=>{
+    signal=options.signal;
+    return new Promise(resolve=>{finish=resolve;});
+  }});
+  input.keyCombo('MetaLeft','KeyV');
+  down('ControlLeft',2); down('AltLeft',6); down('KeyE',6); up('KeyE',6);
+  up('AltLeft',2); up('ControlLeft');
+  assert.equal(signal.aborted,false);
+  finish(true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(take(),[
+    ['down','MetaLeft',8],['down','KeyV',8],['up','KeyV',8],['up','MetaLeft',0],
+    ['down','Escape',0],['up','Escape',0]]);
 });

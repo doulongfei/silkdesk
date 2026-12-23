@@ -385,9 +385,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     const p = pointAt(event.clientX, event.clientY, Boolean(state.buttons));
     if (!p) return;
     state.pos = p;
-    // A hover must neither commit the local chord nor leak its modifier bits.
-    pointer('move', 0, state.buttons ? modifiers(event) :
-      keyboard.hoverFlags(eventModifiers(event)) | modifiers());
+    // Physical flags can outlive a consumed fullscreen/display chord. For
+    // passive hover, only advertise modifiers already pressed on the Mac.
+    const flags = !state.buttons && useDesktopKeys()
+      ? wireModMask() | (rawEventModifiers(event) & 16) | modifiers()
+      : modifiers(event);
+    pointer('move', 0, flags);
   });
   document.addEventListener('mouseleave', () => clearHudAvoidance());
   window.addEventListener('mouseup', (event) => {

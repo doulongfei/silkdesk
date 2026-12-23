@@ -40,11 +40,6 @@ export function keyboardState(key) {
     if (!owned(wire)) waiting.delete(wire);
     return true;
   }
-  function hoverFlags(mask) {
-    for (const wire of waiting.keys()) mask &= ~modifierBits[wire];
-    for (const wire of wireHeld) mask |= modifierBits[wire] || 0;
-    return mask;
-  }
   function beginControl(code) {
     if (controlOwner && controlOwner !== code && !modifierBits[code]) endControl(controlOwner);
     if (oneShot && !modifierBits[code]) {
@@ -74,7 +69,7 @@ export function keyboardState(key) {
     wireHeld.clear();
   }
   return { held, wireHeld, physicalToWire, clear, flush, defer, retarget, owned,
-    clearModifiers, discardPending, hoverFlags,
+    clearModifiers, discardPending,
     armControl: () => { oneShot = true; }, beginControl, endControl,
     controlActive: () => controlOwner !== null };
 }

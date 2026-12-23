@@ -471,6 +471,9 @@ test('Mac alternates send remote system chords, keep saved Spotlight and spare W
     assert.deepEqual(sent.find(e=>e[1]===target),['down',target,mask]);
     assert.equal(sent.at(-1)[2],0);
   }
+  localStorage.setItem('tailremote.desktopKeys.v2', JSON.stringify({bindings:{previousApp:binding(keys,'previousApp')}}));
+  assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+KeyP');
+  assert.equal(binding(readKeys(false),'spotlight').chord,'Ctrl+Alt+Space');
   editBinding(keys,'spotlight',{chord:'Ctrl+Alt+Space',enabled:true});
   saveKeys(keys);
   assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+Space');

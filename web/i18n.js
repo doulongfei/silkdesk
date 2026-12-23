@@ -347,6 +347,7 @@ const streamLabels = {
   "keys.action.missionControl": ["Mission Control · ⌃ ↑","调度中心 · ⌃ ↑","指揮中心 · ⌃ ↑"],
   "keys.alternatives": ["macOS alternate shortcuts","macOS 系统快捷键替代","macOS 系統快速鍵替代"],
   "keys.reserved": ["Optional. Enable only what you need. The right button records a local shortcut. VoiceOver may reserve ⌃ ⌥.", "按需勾选。左侧是远端操作，右侧录制本机按键。VoiceOver 可能占用 ⌃ ⌥。", "按需勾選。左側是遠端操作，右側錄製本機按鍵。VoiceOver 可能占用 ⌃ ⌥。"],
+  "keys.hiddenDisplay": ["Saved for a disconnected display. Pick another shortcut.", "此绑定为未连接的显示器保留，请选用其他按键。", "此綁定為未連接的顯示器保留，請選用其他按鍵。"],
   "keys.spaceConflict": ["Input sources may use this shortcut. Try ⌃ ⌥ P.", "本机输入法可能占用此键，建议改为 ⌃ ⌥ P。", "本機輸入法可能佔用此鍵，建議改為 ⌃ ⌥ P。"],
   "keys.action.appWindows": ["App windows · ⌃ ↓","应用窗口 · ⌃ ↓","應用程式視窗 · ⌃ ↓"],
   "keys.action.desktopLeft": ["Space left · ⌃ ←","左侧桌面 · ⌃ ←","左側桌面 · ⌃ ←"],

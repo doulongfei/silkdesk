@@ -1038,6 +1038,14 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           byId('keyboardButton').click();
           const rows = Array.from(document.querySelectorAll('[data-record^=screen]'), b=>b.dataset.record);
           if (rows.join() !== 'screen1,screen2') throw Error('Display list: '+rows);
+          const desktop = document.querySelector('[data-record=desktopLeft]');
+          const alternatives = desktop.closest('details');
+          alternatives.open = true;
+          desktop.click();
+          desktop.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit9',ctrlKey:true,altKey:true,bubbles:true,cancelable:true}));
+          if (!alternatives.querySelector('[role=status]').textContent.includes('9'))
+            throw Error('Missing disconnected display conflict');
+          alternatives.open = false;
           const profile = byId('nativeKeys').getAttribute('aria-pressed');
           const shortcut = document.querySelector('[data-record=fullscreen]').textContent;
           const keys = document.querySelector('.keyPreview').textContent;

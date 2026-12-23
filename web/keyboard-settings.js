@@ -7,7 +7,7 @@ export function defaultSwap(stored, platform) {
   return stored == null ? /^Win/i.test(platform) : stored === '1';
 }
 
-function sanitize(saved, legacy) {
+function sanitize(saved, legacy, mac = false) {
   const out = { prefix: 'Ctrl+Alt', map: {} };
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
   if (['Ctrl+Alt','Ctrl+Shift','off'].includes(saved.prefix)) out.prefix = saved.prefix;
@@ -27,7 +27,7 @@ function sanitize(saved, legacy) {
       const item = saved.bindings?.[id];
       const b = !legacy && validBinding(item?.chord) ?
         { chord: item.chord, enabled: item.enabled === true, auto: id === 'escape' && item.auto === true } :
-        defaultBinding(id, out.prefix, legacy);
+        defaultBinding(id, out.prefix, legacy, mac && !legacy);
       if (used.has(b.chord)) b.enabled = false;
       if (b.enabled) used.add(b.chord);
       out.bindings[id] = b;
@@ -37,17 +37,17 @@ function sanitize(saved, legacy) {
 }
 
 export function readKeys(mac = false) {
-  const keys = loadKeys();
+  const keys = loadKeys(mac);
   if (mac && !keys.bindings?.spotlight) {
     (keys.bindings ??= {}).spotlight = defaultBinding('spotlight', keys.prefix, false, true);
   }
   return keys;
 }
 
-function loadKeys() {
+function loadKeys(mac) {
   try {
     const current = localStorage.getItem(storageKey);
-    if (current != null) return sanitize(JSON.parse(current), false);
+    if (current != null) return sanitize(JSON.parse(current), false, mac);
     const old = JSON.parse(localStorage.getItem(oldKey) || 'null');
     const migrated = sanitize(old, true);
     if (old) saveKeys(migrated);

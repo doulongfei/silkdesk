@@ -10,21 +10,23 @@ export function actionName(id) {
 
 export function renderBindings({ group, keys, save, button, getSwap, getHost, mac }) {
   const hint = t(mac ? 'keys.macRecordHint' : 'keys.recordHint');
-  const message = el('p', hint, 'sub keyMessage');
-  message.setAttribute('role', 'status');
+  const primaryMessage = el('p', hint, 'sub keyMessage');
+  primaryMessage.setAttribute('role', 'status');
+  const systemMessage = el('p', hint, 'sub keyMessage');
+  systemMessage.setAttribute('role', 'status');
   const list = el('div', null, 'keyRows');
   const system = el('details');
   const alternatives = el('div', null, 'keyRows');
-  system.append(el('summary', t('keys.alternatives')), el('p', t('keys.reserved'), 'sub'), alternatives);
+  system.append(el('summary', t('keys.alternatives')), el('p', t('keys.reserved'), 'sub'), systemMessage, alternatives);
   const defaults = button(t('keys.restoreAll'), () => {
     keys.prefix = 'Ctrl+Alt';
     delete keys.bindings;
     if (mac) keys.bindings = {spotlight:defaultBinding('spotlight', keys.prefix, false, true)};
     save();
-    message.textContent = hint;
+    primaryMessage.textContent = systemMessage.textContent = hint;
     refresh();
   });
-  group.append(message, list, defaults);
+  group.append(primaryMessage, list, defaults);
   if (mac) group.after(system);
   group.addEventListener('displaychange', refresh);
   function refresh() {
@@ -33,6 +35,8 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
     const count = getHost()?.displays?.length ?? 0;
     for (const id of actions) {
       if (!availableAction(id, count, mac)) continue;
+      const alternate = systemActions.includes(id);
+      const message = alternate ? systemMessage : primaryMessage;
       const b = binding(keys, id);
       const row = el('div', null, 'keyRow');
       const title = actionName(id);
@@ -45,6 +49,8 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
         const error = editBinding(keys, id, change);
         if (error) {
           message.textContent = error === 'invalid' ? t('keys.invalid') : t('keys.duplicate') + ' ' + actionName(error);
+          if (error.startsWith('screen') && !availableAction(error, count, mac))
+            message.textContent += ' · ' + t('keys.hiddenDisplay');
           enabled.checked = b.enabled;
           message.scrollIntoView({block:'nearest'});
           return;
@@ -117,7 +123,7 @@ export function renderBindings({ group, keys, save, button, getSwap, getHost, ma
       }
       if (mac && id === 'spotlight' && b.chord === 'Ctrl+Alt+Space')
         row.append(el('small', t('keys.spaceConflict'), 'keyMessage'));
-      (systemActions.includes(id) ? alternatives : list).append(row);
+      (alternate ? alternatives : list).append(row);
     }
   }
   refresh();

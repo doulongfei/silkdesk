@@ -22,6 +22,28 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Wait for the approved release before publishing its links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version' releases/approved-stable.json)
+          commit=$(jq -er '.commit' releases/approved-stable.json)
+          # Approval and website changes can arrive in one push. Keep the
+          # current site online until the matching signed assets are public.
+          for attempt in {1..30}; do
+            if gh api "repos/$GITHUB_REPOSITORY/releases/latest" |
+                jq -e --arg tag "v$version" --arg sha "$commit" '
+                  .tag_name == $tag and .target_commitish == $sha and
+                  .draft == false and .prerelease == false and
+                  ([.assets[] | select(.state == "uploaded")] | length) >= 6' >/dev/null; then
+              echo "GitHub Latest matches SilkDesk $version at $commit"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Release v$version was not published at the approved commit. Website unchanged."
+          exit 1
       - name: Check public files
         id: validate
         run: |
@@ -48,7 +70,7 @@ jobs:
             cmp "site/updates/$file" "$files/$file"
             test "$(sha256sum "$files/$file" | cut -d' ' -f1)" = "$(jq -er --arg file "$file" '.feedSHA256[$file]' "$approval")"
           done
-          EXPECTED_COMMIT="$commit" node scripts/sign-feed.mjs verify "$files"
+          python3 scripts/prepare-stable.py "$files" --check
           digest=$(sha256sum "$files/$base.dmg" | cut -d' ' -f1)
           test "$digest" = "$(jq -er '.dmgSHA256' "$approval")"
           grep -Fq "id=\"download\" href=\"$origin/$base.dmg\"" site/index.html
@@ -141,8 +163,9 @@ jobs:
             digest=b46113a0813732e34bf2d5b6528b48de3191572a597757a2b42baf78cf284076
             live_feed "$primary" beta.json
           elif [[ $INSTALL == previous ]]; then
-            start=1.0.0
-            digest=90739eeaea3de2f9825c9509045ec40f17e851b4891dee5d46c5c600d6d9cbf5
+            start=$(jq -er '.previous.version' releases/approved-stable.json)
+            digest=$(jq -er '.previous.dmgSHA256' releases/approved-stable.json)
+            [[ $start =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $start != "$version" && $digest =~ ^[0-9a-f]{64}$ ]]
           fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$start"
           dmg="$RUNNER_TEMP/released.dmg"

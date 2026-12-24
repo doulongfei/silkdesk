@@ -45,7 +45,12 @@ jq -e --arg sha "$sha" --argjson run "$run" --arg repo "$GITHUB_REPOSITORY" '
 ' "$work/runs.json"
 gh run download "$run" -n SilkDesk-macOS-arm64 -D "$work/files"
 base="SilkDesk-$version-arm64"
-EXPECTED_COMMIT="$sha" node scripts/sign-feed.mjs verify "$work/files"
+if [[ $channel == stable ]]; then
+  # Do not publish a new Latest without its matching site and signed feeds.
+  python3 scripts/prepare-stable.py "$work/files" --check
+else
+  EXPECTED_COMMIT="$sha" node scripts/sign-feed.mjs verify "$work/files"
+fi
 digest=$(sha256sum "$work/files/$base.dmg" | cut -d' ' -f1)
 test "$digest" = "$(jq -er '.dmgSHA256' "$approval")"
 for file in "${feeds[@]}"; do

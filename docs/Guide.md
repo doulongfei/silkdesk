@@ -8,7 +8,7 @@
 
 **使用自动 HTTPS 时**，更新前在「LAN / VPN → 网络与安全 → 证书管理」记下原根证书的 SHA-256 指纹。
 
-- **已完成迁移的网关**会复用本地密钥。[从 v1.3.0 在线升级到 v1.3.1 的实机验证](Permissions-Upgrade.zh-CN.md#实机验证)中，macOS 未再要求访问「SilkDesk LAN」。更新后请用原地址连接，核对指纹，完全退出再打开 SilkDesk 复查。
+- **已完成迁移的网关**会复用本地密钥。[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)显示，迁移后依次升级至 v1.3.1 和 v1.4.0，macOS 均未再要求访问「SilkDesk LAN」。更新后请用原地址连接，核对指纹，完全退出再打开 SilkDesk 复查。
 - **首次迁移时**，若系统询问是否允许访问「SilkDesk LAN」，先确认请求来自 SilkDesk，再允许读取。若 HTTPS 未就绪，请在「证书管理」点「修复 HTTPS」。请保留原钥匙串项目和根证书。
 
 [迁移验证和排查](Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示)
@@ -48,6 +48,7 @@ codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 | 全屏和双屏切换 | 切屏后键盘与鼠标作用于当前画面。Mac 用 ⌃ ⌥ F，Windows 用 Ctrl + Alt + F |
 | 隐私屏 | 双扩展屏显示 2/2 后，本机逐屏确认遮挡。物理键盘可按 Control + Option + Shift + P 接管 |
 | 断线重连 | 短暂断网后恢复，重新验证遮挡才允许远程操作。超时和锁定按本机策略执行 |
+| 复制粘贴 | 在本机和远程应用之间复制文字，检查粘贴内容是否完整、是否只插入一次。[验证步骤](#验证剪贴板) |
 | 再次启动 | 确认录屏、输入、局域网 HTTPS 和授权码实际可用 |
 | 检查更新 | 正式版无更高版本时应显示已是最新版本。签名异常、网络失败和无更新是不同结果 |
 

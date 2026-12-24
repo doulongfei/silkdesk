@@ -4,7 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.1.0/SilkDesk-1.1.0-arm64.dmg"><strong>下载 Mac 安装包</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.2.0/SilkDesk-1.2.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.2.0/SilkDesk-1.2.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -12,9 +13,11 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.1.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.1.0)**　被控端需要搭载 Apple 芯片的 Mac 和 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.2.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.2.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对[文件校验值](https://github.com/doulongfei/silkdesk/releases/download/v1.1.0/SilkDesk-1.1.0-arm64.dmg.sha256)。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.2.0/SilkDesk-1.2.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.2.0/SilkDesk-1.2.0-x86_64.dmg.sha256)）。
+
+在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
 ## 用一块屏幕操作两块桌面
 
@@ -31,6 +34,8 @@
 可以分别设置左右修饰键，给容易被本机截获的组合键指定替代按法。浏览器或系统保留的快捷键仍可能留在本机。[查看键盘预设与自定义方法](docs/Chrome-LAN.zh-CN.md)
 
 ## 远程工作时的三个常用功能
+
+切屏会先释放原有按键。新画面和控制通道都就绪后才恢复键鼠输入，切换期间的点击不会补发。如果拖放文件后取消时提示结果未确认，先检查目标位置，再决定是否粘贴。
 
 ### 让两块本地屏幕一起遮挡
 
@@ -73,6 +78,6 @@ SilkDesk 以 **v1.1.0** 作为后续开发和在线升级的稳定基线。在�
 
 [构建与发布](docs/Maintenance.md) · [版本记录](CHANGELOG.md) · [传输核心](tailrtc/README.md) · [Windows 被控端](windows/README.md) · [Linux 被控端](linux/README.md) · [英文说明](docs/README.en.md)
 
-本次公开安装包仅面向 Apple 芯片 Mac。Windows 和 Linux **被控端**保留源码和构建测试，暂未发布安装包。
+公开安装包覆盖 Apple 芯片（arm64）和 Intel（x86_64）Mac。Windows 和 Linux **被控端**保留源码和构建测试，暂未发布安装包。
 
 SilkDesk 由 doulongfei 在 [Lewis Orton 的 TailRemote](https://github.com/LewisOrton/tailremote) 基础上独立维护，保留[上游历史](https://github.com/LewisOrton/tailremote/commit/f35f2523b973c085f096e1505306072e11428e99)和[原分支的改进](https://github.com/doulongfei/tailremote/commit/245e217c9e733623562e0c662d6f71584590cab5)。自 2026 年 12 月 24 日起以 SilkDesk 名义发布，与 TailRemote 和 Tailscale 无官方隶属关系。遵循 [GNU AGPL v3](LICENSE)，保留原作者版权及[第三方许可声明](THIRD_PARTY_LICENSES.md)，不提供任何担保。

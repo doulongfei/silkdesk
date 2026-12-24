@@ -1,27 +1,29 @@
 # 安装和验证 SilkDesk
 
-适用于 Apple Silicon Mac，要求 macOS 13 或更高版本。先确认能在被控 Mac 旁操作。重装会断开旧连接。
+适用于 Apple 芯片和 Intel Mac，要求 macOS 13 或更高版本。先确认能在被控 Mac 旁操作。重装会断开旧连接。
 
 ## 从旧版 SilkDesk 升级
 
-旧正式版和 Beta 版可直接更新到 1.1.0。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.1.0`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+旧正式版和 Beta 版可直接更新到 1.2.0。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.2.0`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
 
 ## 首次安装
 
 [项目官网](https://silkdesk.doufei.eu.org/)与旧主页提供相同的发布文件。远控连接请使用被控端显示的地址。
 
 1. 新用户直接安装正式版即可。如果安装过 TailRemote，请先结束 TailRemote 的隐私屏和所有远程会话，在旧应用中关闭远程解锁与登录启动，完全退出后移走旧应用。请先保留一份安装包作为回退。SilkDesk 不会删除旧配置，也不会导入旧的认证码、会话和证书。
-2. 从 [SilkDesk Releases](https://github.com/doulongfei/silkdesk/releases) 同一版本下载 arm64 DMG 和校验文件。核对 SHA-256。解锁系统提示前先确认是你信任并有意安装的版本。
+2. 从 [SilkDesk Releases](https://github.com/doulongfei/silkdesk/releases) 同一版本按「关于本机」中的芯片或处理器选择 Apple 芯片（arm64）或 Intel（x86_64）的 DMG 和校验文件。核对 SHA-256。解锁系统提示前先确认是你信任并有意安装的版本。
 3. 打开磁盘映像，将 SilkDesk.app 拖进「应用程序」，推出磁盘映像再启动。不要从 DMG 直接运行。正式版采用固定自签名，未经 Apple 公证。macOS 如阻止打开，确认来源与签名后可查看系统设置的「隐私与安全性」中该应用的单独批准选项。不要关闭系统安全保护或把签名证书设为系统根证书。
 4. 分别授权「屏幕与系统音频录制」（部分系统称「屏幕录制」）和「辅助功能」。按提示重启 SilkDesk。使用局域网时允许本地网络。远程解锁按需开启。从「应用程序」首次启动时，如系统报告登录项尚未注册，SilkDesk 会尝试注册一次。可在系统设置中检查或关闭。SilkDesk 和 TailRemote 的授权相互独立。
 5. 在另一台设备开启 Chrome。先验证能看见画面和输入文字，再开启隐私屏。旧版与新版可能争用相同端口，不要同时运行。
 
 ## 校验示例
 
-在下载目录执行。版本升级时替换文件名。第二条命令用于检查已经拖入「应用程序」的应用。
+在下载目录执行与机型对应的一条 shasum 命令，比对官网摘要。将应用拖入「应用程序」后，执行最后一条 codesign 命令。
 
 ```sh
-shasum -a 256 SilkDesk-1.1.0-arm64.dmg
+# 只执行与下载文件对应的命令
+shasum -a 256 SilkDesk-1.2.0-arm64.dmg
+shasum -a 256 SilkDesk-1.2.0-x86_64.dmg
 codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 ```
 

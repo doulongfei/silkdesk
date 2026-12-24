@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "commit": "0349117e0d4787040a7ede2a40fdc026fb3f12fb",
+  "buildRun": 51540498800,
+  "dmgSHA256": "90739eeaea3de2f9825c9509045ec40f17e851b4891dee5d46c5c600d6d9cbf5",
+  "feedSHA256": {
+    "stable.json": "5ce01a75c527e4ef11b0d165272ff616618854d2fea572d653d813e997435b20",
+    "beta.json": "6bbcd8698be2ae69cd277b475fac7b9c000d3e2efe7092d777de1de0a2f94481"
+  }
+}

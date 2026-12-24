@@ -1,10 +1,14 @@
 {
-  "version": "1.0.1",
-  "commit": "b4d3a094c2232c672fa97b6153aad95158ca5f44",
-  "buildRun": 51546549189,
-  "dmgSHA256": "2d4e7d8fa9e24d21d1fa920e6be162680ff2d684b637d40a07eb82e54b2e8e0a",
+  "version": "1.0.2",
+  "commit": "9b96a689f4df18908a2e5bc53d455d25e94bc02e",
+  "buildRun": 51548692138,
+  "dmgSHA256": "41db4236b088a8cf4ee09cb7398a7b696bb0d60e1724e97745092ec29d72e39a",
   "feedSHA256": {
-    "stable.json": "bee55abb64c3ee7a9e57811f1ebbe3a91408c5d70879904ec5ffc4ac447addc7",
-    "beta.json": "b148db1e6126ed953b3fc3e441a0d414af37cadd59d01616c850e9c788cd9607"
+    "stable.json": "5b0d744157f2d942d7c3dd6bd5a4e156b7dec26915cb7525ee095303651f37c6",
+    "beta.json": "e8f726300bd09be2ebd0e87fd2ba96340591d14fbe835afd7e0096c69d549089"
+  },
+  "previous": {
+    "version": "1.0.1",
+    "dmgSHA256": "2d4e7d8fa9e24d21d1fa920e6be162680ff2d684b637d40a07eb82e54b2e8e0a"
   }
 }

@@ -21,7 +21,7 @@ python3 tests/web_smoke.py
 
 ## macOS 构建
 
-通过 Xcode 命令行工具、Python 3、Go 1.26.12、Node.js 和 esbuild 0.28.2 构建。Mbed TLS 由仓库脚本获取固定版本。以下为 Apple Silicon 开发构建，签名与公开测试版不同，避免覆盖已安装的 Beta。
+通过 Xcode 命令行工具、Python 3、Go 1.26.12、Node.js 和 esbuild 0.28.2 构建。Mbed TLS 由仓库脚本获取固定版本。以下为 Apple Silicon 开发构建，签名与公开发行版不同，避免覆盖已安装的应用。
 
 ```sh
 ./tailrtc/scripts/build_mbedtls_min.sh
@@ -34,18 +34,18 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 签名、发布与回退
 
-- SilkDesk macOS Beta 在 GitHub 托管的 macOS 运行器构建。main 专用环境 silkdesk-signing 保存 PREVIEW_P12、PREVIEW_P12_PASSWORD 及 SILKDESK_UPDATE_KEY。前两项用于验证了证书指纹的临时钥匙串。最后一项仅用于签署更新元数据。源码库只保存证书摘要和公钥。
+- SilkDesk macOS 在 GitHub 托管的 macOS 运行器构建。main 专用环境 silkdesk-signing 保存 PREVIEW_P12、PREVIEW_P12_PASSWORD 及 SILKDESK_UPDATE_KEY。前两项用于验证了证书指纹的临时钥匙串。最后一项仅用于签署更新元数据。源码库只保存证书摘要和公钥。
 - macOS 签名使用固定自签名证书。构建、签名、DMG 挂载、升级包解压与验证分步进行。签名材料缺失或证书指纹不一致必须失败。未经 Apple 公证，不应将此包描述为 Developer ID 正式发行版。
-- 只对已验证的提交发布 Beta。先创建 GitHub 预发布，校验远端 DMG、ZIP 和签名清单，再发布 Pages。不要复用标签或覆盖已公开的二进制文件。README、应用内源码链接及发布标签需对应同一版源代码。
-- Beta 清单包含原始 JSON 的 Base64 字节与 Ed25519 签名。客户端使用 CryptoKit 验证签名、产品、渠道、版本与下载来源，再核对安装包摘要和代码签名。仅提供比本机版本新的候选包。稳定渠道没有发行版本时不提供下载。
+- 只发布已验证的提交。先创建 GitHub Release，校验远端 DMG、ZIP 和签名清单，再发布 Pages。不要复用标签或覆盖已公开的二进制文件。README、应用内源码链接及发布标签需对应同一版源代码。
+- 更新清单包含原始 JSON 的 Base64 字节与 Ed25519 签名。客户端使用 CryptoKit 验证签名、产品、渠道、版本与下载来源，再核对安装包摘要和代码签名。仅提供比本机版本新的候选包。正式版只接受正式通道及正式版本号。
 - 按版本回退时先停止有问题的更新发布，保留已签名的旧包。手工在本机退出应用并重新安装经过验证的旧包，必要时重新授权。不得削弱签名校验或允许任意降级。
 
-## 发布一版可安装的 Beta
+## 发布 macOS 正式版
 
-1. 更新 `brand/product.json` 和 `brand/notes.json`，运行 `python3 scripts/brand.py`。提交版本改动后，确认同一 main 提交的 CI Checks 和 SilkDesk macOS Beta 都成功。需要在 Intel 运行器交叉编译时，在提交消息中加入 `[cross-arm64]`。后续 Verify Apple Silicon installer 会独立检查原生启动与本机权限诊断。若有可用的上一份构建，还会让两套应用互相验证签名要求。
-2. 从该次构建下载 `SilkDesk-Beta-arm64` 产物。核对运行编号、代码提交和 SHA-256，在解压目录的上一级执行 `EXPECTED_COMMIT=完整提交号 node scripts/sign-feed.mjs verify dist`。签名清单和两个包必须一致。仅测试权限继承时用手动构建的 pair 选项，这组镜像不用于发布。
-3. 审查通过后，由维护者单独更新 `releases/approved-beta.json`。填写 `version`、40 位 `commit`、数字 `buildRun`，以及 `dmgSHA256` 和 `feedSHA256`。后两项取自同一产物的 SHA256SUMS。合入 main 会触发公开预发布。工作流核对提交、测试结果、文件和签名，用原有产物创建新标签并回读检查。发布作业没有签名密钥。
-4. 确认 Release 页面已有可公开下载的 DMG，再把相同产物中的 `beta.json` 原样放入 `site/updates/`，同步主页版本号、下载及校验链接。不要格式化清单。Pages 构建检查安装包摘要和清单是否与 Release 一致，部署后经应用使用的 HTTPS 地址回读。手动触发 Project website 可重复核对。发布检查还会从公开 DMG 启动临时副本，验证最新版本的更新结果。
+1. 更新 `brand/product.json` 和 `brand/notes.json`，运行 `python3 scripts/brand.py`。提交版本改动后，确认同一 main 提交的 CI Checks 和 SilkDesk macOS 都成功。需要在 Intel 运行器交叉编译时，在提交消息中加入 `[cross-arm64]`。后续 Verify Apple Silicon installer 会独立检查原生启动与本机权限诊断。若有可用的上一份构建，还会让两套应用互相验证签名要求。
+2. 从该次构建下载 `SilkDesk-macOS-arm64` 产物。核对运行编号、代码提交和 SHA-256，在解压目录的上一级执行 `EXPECTED_COMMIT=完整提交号 node scripts/sign-feed.mjs verify dist`。签名清单和两个包必须一致。仅测试权限继承时用手动构建的 pair 选项，这组镜像不用于发布。
+3. 等待原生启动与签名兼容检查通过。审查后单独提交 `releases/approved-stable.json`。记录 `version`、40 位 `commit`、数字 `buildRun`、`dmgSHA256` 和以清单文件名为键的 `feedSHA256` 对象。摘要来自同一份 SHA256SUMS。工作流核对主分支、提交、测试及签名，使用原产物发布 GitHub Latest 并回读验证。发布作业没有签名密钥。
+4. 在线确认 Release 的 DMG 和 ZIP 可下载，再把同一构建的 `stable.json`、`beta.json` 原样放入 `site/updates/`，更新首页版本号、下载链接及摘要。Beta 客户端仅接受签名内容标明 Beta 通道的清单。两份清单各自签名并指向同一个正式版 ZIP。Pages 部署前核对公开文件和签名，部署后从新旧域名回读，在临时 Mac 上验证全新安装和两条 Beta 升级路径。
 5. 通过现有设备检查更新。在可现场操作的 Mac 上确认重启后的版本、录屏、辅助功能、HTTPS 和双屏切换，再扩大测试。证书或签名密钥遗失时，先停发更新，明确新的信任方式与人工重装步骤。
 
 ## 上游变更的人工审核

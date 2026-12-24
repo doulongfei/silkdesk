@@ -1,6 +1,6 @@
 # SilkDesk Windows 被控端
 
-> 当前从 Windows 控制 Mac，直接使用 Chrome 打开 Mac 给出的地址即可。[查看键盘设置](../docs/Chrome-LAN.zh-CN.md)。本目录供构建 Windows **被控端**的开发者使用，当前 Beta 只发布 Mac 安装包。
+> 当前从 Windows 控制 Mac，直接使用 Chrome 打开 Mac 给出的地址即可。[查看键盘设置](../docs/Chrome-LAN.zh-CN.md)。本目录供构建 Windows **被控端**的开发者使用，当前正式版只发布 Mac 安装包。
 
 ## 在 Windows 上运行
 

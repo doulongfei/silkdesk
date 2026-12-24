@@ -4,7 +4,7 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.dmg"><strong>下载 Mac 安装包</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0/SilkDesk-1.0.0-arm64.dmg"><strong>下载 Mac 安装包</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -12,9 +12,9 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**当前版本 [1.0.0-beta.2](https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.2)**　被控端需要搭载 Apple 芯片的 Mac 和 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.0.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0)**　被控端需要搭载 Apple 芯片的 Mac 和 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 首次使用直接安装 Beta 2 即可。测试版采用固定自签名证书，未经 Apple 公证。安装前请核对[文件校验值](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.dmg.sha256)。
+> Beta 用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对[文件校验值](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0/SilkDesk-1.0.0-arm64.dmg.sha256)。
 
 ## 用一块屏幕操作两块桌面
 
@@ -62,7 +62,7 @@
 ## 安装与升级
 
 - **从 TailRemote 切换**　先关闭旧应用的登录启动和远程解锁，再退出它。SilkDesk 使用独立身份，需重新授权、设置访问码和核对局域网证书。
-- **已安装 SilkDesk**　从应用菜单检查更新。安装前会校验更新清单签名、版本、文件摘要和应用签名。Beta 1 的更新地址继续保留。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)
+- **已安装 SilkDesk**　先结束远程会话，点击窗口左下角的版本号或向上箭头，确认版本后选择「立即更新」。Beta 1 和 Beta 2 均可直接升级。重启后只接收正式版更新。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)
 - **遇到黑屏或无法输入**　先确认运行的是「应用程序」里的副本，再检查录屏和辅助功能授权。[安装与排错](docs/Guide.md) · [安全说明](SECURITY.md)
 
 ## 开发与贡献

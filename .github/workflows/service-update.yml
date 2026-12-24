@@ -1,0 +1,39 @@
+name: Verify macOS service continuity
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mac-preview.yml'
+      - 'brand/**'
+      - 'web/**'
+      - 'macos/**'
+      - 'lan-gateway/**'
+      - 'tailrtc/**'
+      - 'scripts/brand.py'
+      - 'scripts/sign-feed.mjs'
+      - 'scripts/minify-web.py'
+      - '!**/*.md'
+      - 'tests/macos/ServiceUpdateFixture.swift'
+      - 'tests/macos/test-service-update.sh'
+      - '.github/workflows/service-update.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  continuity:
+    if: github.repository == 'doulongfei/silkdesk'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        scenario: [login, pending]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Upgrade an isolated self-signed fixture with the native helper
+        env:
+          TEST_PENDING_DAEMON: ${{ matrix.scenario == 'pending' && 'yes' || 'no' }}
+        run: bash tests/macos/test-service-update.sh

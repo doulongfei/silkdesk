@@ -134,6 +134,8 @@ final class HubViewModel {
     private var daemonState: SMAppService.Status = .notRegistered {
         didSet { if daemonState != oldValue { notifyChange() } }
     }
+    // Registration may return before the status has propagated to the UI.
+    private var awaitingRegistration: [ServiceSetting: ContinuousClock.Instant] = [:]
     private var pendingChanges: Set<ServiceSetting> = [] {
         didSet { if pendingChanges != oldValue { notifyChange() } }
     }
@@ -683,6 +685,11 @@ final class HubViewModel {
                 }
             }
             let initial = self.readStatus(setting)
+            if initial == .enabled || initial == .requiresApproval || !enabled {
+                self.awaitingRegistration.removeValue(forKey: setting)
+            } else if let until = self.awaitingRegistration[setting], until > .now {
+                return
+            }
             NonModalAlert.dismiss(tag: setting.alertTag)
             switch ServiceChange.plan(initial, enable: enabled) {
             case .unchanged: return
@@ -699,6 +706,9 @@ final class HubViewModel {
                 }
             } catch { failure = error }
             let status = self.readStatus(setting)
+            if enabled && failure == nil && (status == .notRegistered || status == .notFound) {
+                self.awaitingRegistration[setting] = .now.advanced(by: .seconds(5))
+            }
             // Some OS versions report EPERM even when the registration was
             // accepted. Preserve the error for diagnosis, and guide approval.
             if let failure { NSLog("%@: %@", setting.logLabel, failure.localizedDescription) }

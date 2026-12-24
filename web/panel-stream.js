@@ -198,7 +198,7 @@ export function renderStreamPanel({
   details.append(readings);
   content.append(details);
   const source = el('a', 'SilkDesk · Source · AGPLv3', 'sourceLink');
-  source.href = 'https://github.com/doulongfei/silkdesk/tree/v1.0.0';
+  source.href = 'https://github.com/doulongfei/silkdesk/tree/v1.0.1';
   source.target = '_blank';
   source.rel = 'noopener noreferrer';
   content.append(source);

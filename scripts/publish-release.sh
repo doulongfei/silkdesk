@@ -40,7 +40,8 @@ jq -e --arg sha "$sha" --argjson run "$run" --arg repo "$GITHUB_REPOSITORY" '
     .head_repository.full_name == $repo and .head_branch == "main" and
     .status == "completed" and .conclusion == "success")] |
   any(.id == $run and .path == ".github/workflows/mac-preview.yml") and
-  any(.path == ".github/workflows/ci-checks.yml")
+  any(.path == ".github/workflows/ci-checks.yml") and
+  any(.path == ".github/workflows/service-update.yml")
 ' "$work/runs.json"
 gh run download "$run" -n SilkDesk-macOS-arm64 -D "$work/files"
 base="SilkDesk-$version-arm64"

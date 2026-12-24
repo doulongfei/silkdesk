@@ -1,0 +1,28 @@
+name: Publish approved macOS Beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['releases/approved-beta.json']
+permissions:
+  contents: read
+concurrency:
+  group: silkdesk-publish-beta
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check candidate and publish previously signed outputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-beta.sh

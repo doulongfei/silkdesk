@@ -13,17 +13,37 @@ jobs:
   prepare:
     if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      feed: ${{ steps.validate.outputs.feed }}
+      page: ${{ steps.validate.outputs.page }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Check public files
+        id: validate
         run: |
-          set -eu
+          set -euo pipefail
           cmp web/icon.svg site/icon.svg
           test -s site/index.html
           test -z "$(find site -type l -print)"
           python3 -m json.tool site/updates/stable.json >/dev/null
+          echo "page=$(sha256sum site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          if [[ -f site/updates/beta.json ]]; then
+            version=$(jq -r '.payload | @base64d | fromjson | .version' site/updates/beta.json)
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+            origin="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+            curl -fsSL --proto '=https' --retry 3 "$origin/beta.json" -o "$RUNNER_TEMP/released.json"
+            cmp site/updates/beta.json "$RUNNER_TEMP/released.json"
+            href="$origin/SilkDesk-$version-arm64.dmg"
+            grep -Fq "id=\"download\" href=\"$href\"" site/index.html
+            test "$href" = "$(jq -r '.payload | @base64d | fromjson | .installer.url' site/updates/beta.json)"
+            curl -fsSL --proto '=https' --retry 3 "$href" -o "$RUNNER_TEMP/installer.dmg"
+            test "$(sha256sum "$RUNNER_TEMP/installer.dmg" | cut -d' ' -f1)" = "$(jq -r '.payload | @base64d | fromjson | .installer.sha256' site/updates/beta.json)"
+            echo "feed=$(sha256sum site/updates/beta.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          else
+            test ! -f releases/approved-beta.json
+          fi
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
         with:
           path: site
@@ -40,3 +60,23 @@ jobs:
       - name: Publish Pages
         id: publish
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+      - name: Verify public HTTPS page and update feed
+        env:
+          EXPECTED_PAGE: ${{ needs.prepare.outputs.page }}
+          EXPECTED_FEED: ${{ needs.prepare.outputs.feed }}
+        run: |
+          set -euo pipefail
+          verify() {
+            local file=$1 expected=$2
+            for delay in 0 5 10 20 30 45 60; do
+              sleep "$delay"
+              if curl -fsSL --proto '=https' --max-time 25 -o "$RUNNER_TEMP/download" "https://doulongfei.github.io/silkdesk/$file?deploy=$GITHUB_SHA" &&
+                [[ $(sha256sum "$RUNNER_TEMP/download" | cut -d' ' -f1) == "$expected" ]]; then
+                echo "Matched published /$file"
+                return
+              fi
+            done
+            return 1
+          }
+          verify '' "$EXPECTED_PAGE"
+          if [[ -n "$EXPECTED_FEED" ]]; then verify updates/beta.json "$EXPECTED_FEED"; fi

@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "自动 HTTPS 改用仅当前用户可读写的本地密钥文件。升级时可能需要允许读取一次「SilkDesk LAN」旧钥匙串项目。迁移保留原证书和指纹，完成后不再读取旧项目。请在被控 Mac 旁更新。若网关未就绪，请在「证书管理」中点「修复 HTTPS」，不要更换根证书。",
-  "en": "Automatic HTTPS now keeps its storage key in a local file restricted to your user account. Migration may require one last approval for the SilkDesk LAN keychain item. The original CA and fingerprint are preserved. Update at the host Mac. If needed, use Repair HTTPS in Certificates and keep the original CA."
+  "zh-Hans": "本次维护更新沿用 v1.3.0 的功能与签名。已迁移的自动 HTTPS 网关直接复用本地密钥，无需再次授权读取「SilkDesk LAN」。尚未迁移的旧版可能需要允许读取一次。请先结束远程会话，在被控 Mac 旁更新。重启后请用原地址连接并核对原有权限。",
+  "en": "This maintenance release keeps the features and signing identity of v1.3.0. Automatic HTTPS reuses the local key after migration. An older installation may still need one approval to read the SilkDesk LAN keychain item. End remote sessions and update at the host Mac. After restart, reconnect to the same address and check your permissions."
 }

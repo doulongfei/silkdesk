@@ -36,6 +36,7 @@ struct HubState: Equatable {
     let aiCopiedTarget: AICopyTarget?
     let updaterState: AppUpdater.State
     let appVersion: String
+    var permissionStatus = PermissionStatus()
     var loginApproval = false
     var daemonApproval = false
     var loginBusy = false
@@ -120,6 +121,7 @@ final class HubViewModel {
     var displayError: String? {
         didSet { if displayError != oldValue { notifyChange() } }
     }
+    let permissions = PermissionHistory()
     var screenRecording = false {
         didSet { if screenRecording != oldValue { notifyChange() } }
     }
@@ -295,6 +297,7 @@ final class HubViewModel {
             aiCopiedTarget: aiCopiedTarget,
             updaterState: updater.state,
             appVersion: updater.currentVersion,
+            permissionStatus: permissions.status,
             loginApproval: loginState == .requiresApproval,
             daemonApproval: daemonState == .requiresApproval,
             loginBusy: pendingChanges.contains(.launchAtLogin),
@@ -332,6 +335,9 @@ final class HubViewModel {
             displayError = host.displayError
             let perms = PlatformPermissions.snapshot(login: serviceHooks.launchAtLoginStatus(),
                                                      daemon: serviceHooks.lockScreenStatus())
+            let previous = permissions.status
+            permissions.observe(screen: perms.screen, control: perms.control)
+            if previous != permissions.status { notifyChange() }
             screenRecording = perms.screen
             accessibility = perms.control
             loginState = perms.login
@@ -599,9 +605,23 @@ final class HubViewModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
     }
 
-    func requestPermission(_ kind: String) {
-        _ = PlatformPermissions.request(kind)
+    func requestPermission(_ kind: MacPermission, retry: Bool = false) {
+        PlatformPermissions.request(kind, history: permissions, retry: retry)
         refreshLocal()
+    }
+
+    func recheckPermissions() {
+        PlatformStatusCache.shared.invalidate()
+        refreshLocal()
+    }
+
+    var permissionMaintenanceAllowed: Bool {
+        switch updater.state {
+        case .downloading, .verifying, .installing: return false
+        default: break
+        }
+        return host.media.sessionCount == 0 && !host.media.privacy.reservesExit &&
+            host.media.privacy.state == .off && host.media.privacy.mayConnect
     }
 
     private enum ServiceSetting: Hashable {

@@ -156,7 +156,12 @@ final class HubViewController: NSViewController {
         bodyStack.pinEdges(to: documentView, top: 10, leading: 18, bottom: 18, trailing: 18)
 
         // Share section
-        permissionsBanner = PermissionsBanner { [weak self] kind in self?.model.requestPermission(kind) }
+        permissionsBanner = PermissionsBanner(
+            onRequestPermission: { [weak self] in self?.model.requestPermission($0) },
+            onCheck: { [weak self] in self?.model.recheckPermissions() },
+            onRepair: { [weak self] in self?.showPermissionRepair() },
+            onRestart: { [weak self] in self?.confirmPermissionRestart() }
+        )
         let shareCardContent = HubTheme.makeStack([tailscaleCard.view, directCard.view], orientation: .vertical, alignment: .width, spacing: 0)
         shareCard.addSubview(shareCardContent)
         shareCardContent.pinEdges(to: shareCard, inset: 16)
@@ -488,7 +493,11 @@ final class HubViewController: NSViewController {
             }
         case .idle, .checking:
             let btn = makeFooterHoverControl(hoverTint: .labelColor, hoverAlpha: 0.06)
-            let versionLabel = HubTheme.makeLabel("v\(state.appVersion)", size: 12, weight: .medium, monospaced: true, color: .secondaryLabelColor)
+            let suffix = Bundle.main.object(forInfoDictionaryKey: "TailRemotePreview") as? String
+            let title = "v\(state.appVersion)" + (suffix.map { " · " + $0 } ?? "")
+            let versionLabel = HubTheme.makeLabel(title, size: 12, weight: .medium, monospaced: true, color: .secondaryLabelColor)
+            let build = model.permissions.identity.build
+            if !build.isEmpty { versionLabel.toolTip = "TailRemote \(state.appVersion) (\(build))" }
             versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
             let stack = HubTheme.makeStack([versionLabel], orientation: .horizontal, alignment: .centerY, spacing: 5)
             if case .checking = state.updaterState {
@@ -501,7 +510,7 @@ final class HubViewController: NSViewController {
             btn.addSubview(stack)
             stack.pinEdges(to: btn, horizontal: 6, vertical: 2)
             btn.hoverLabel = versionLabel
-            btn.toolTip = lang.t("menu.checkUpdates")
+            btn.toolTip = [versionLabel.toolTip, lang.t("menu.checkUpdates")].compactMap { $0 }.joined(separator: "\n")
             btn.customAccessibilityLabel = "v\(state.appVersion), \(lang.t("menu.checkUpdates"))"
             btn.onClick = { updater.checkForUpdates(manual: true) }
             next = btn

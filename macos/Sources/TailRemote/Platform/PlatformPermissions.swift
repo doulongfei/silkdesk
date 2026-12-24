@@ -36,30 +36,19 @@ enum PlatformPermissions {
         }
     }
 
-    private static let screenPromptedKey = "TailRemote.screenPermissionPrompted"
-    private static let controlPromptedKey = "TailRemote.controlPermissionPrompted"
-
-    @MainActor static func request(_ name: String) -> Bool {
+    @MainActor static func request(_ kind: MacPermission, history: PermissionHistory, retry: Bool = false) {
         defer { PlatformStatusCache.shared.invalidate() }
-        switch name {
-        case "screen":
-            if CGPreflightScreenCaptureAccess() { return true }
-            if !UserDefaults.standard.bool(forKey: screenPromptedKey) {
-                UserDefaults.standard.set(true, forKey: screenPromptedKey)
-                return CGRequestScreenCaptureAccess()
+        let granted = kind == .screen ? CGPreflightScreenCaptureAccess() : AXIsProcessTrusted()
+        switch history.action(kind, granted: granted, retry: retry) {
+        case .none: return
+        case .settings: NSWorkspace.shared.open(kind.settings)
+        case .request:
+            switch kind {
+            case .screen: _ = CGRequestScreenCaptureAccess()
+            case .control:
+                let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+                _ = AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary)
             }
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-            return false
-        case "control":
-            if AXIsProcessTrusted() { return true }
-            if !UserDefaults.standard.bool(forKey: controlPromptedKey) {
-                UserDefaults.standard.set(true, forKey: controlPromptedKey)
-                return AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-            }
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-            return false
-        default:
-            return false
         }
     }
 }

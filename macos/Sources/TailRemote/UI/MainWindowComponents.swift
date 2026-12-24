@@ -372,7 +372,15 @@ struct PermissionsBanner {
     private let screenRow: PermissionRow
     private let accessRow: PermissionRow
 
-    init(onRequestPermission: @escaping (String) -> Void) {
+    private let check = ModernButton(variant: .secondary, compact: true)
+    private let repair = ModernButton(variant: .secondary, compact: true)
+    private let restart = ModernButton(variant: .secondary, compact: true)
+
+    init(onRequestPermission: @escaping (MacPermission) -> Void, onCheck: @escaping () -> Void,
+         onRepair: @escaping () -> Void, onRestart: @escaping () -> Void) {
+        check.onClick = onCheck
+        repair.onClick = onRepair
+        restart.onClick = onRestart
         let headerBadge = IconBadge(
             size: 22,
             cornerRadius: 6.5,
@@ -381,8 +389,8 @@ struct PermissionsBanner {
             symbolWeight: .semibold,
             tone: .warningStrong
         )
-        self.screenRow = PermissionRow(icon: "record.circle") { onRequestPermission("screen") }
-        self.accessRow = PermissionRow(icon: "cursorarrow.click.2") { onRequestPermission("control") }
+        self.screenRow = PermissionRow(icon: "record.circle") { onRequestPermission(.screen) }
+        self.accessRow = PermissionRow(icon: "cursorarrow.click.2") { onRequestPermission(.control) }
 
         let headerRow = HubTheme.makeStack([headerBadge.view, headerTitle], orientation: .horizontal, alignment: .centerY, spacing: 8)
         let innerCard = HubTheme.makeCard(cornerRadius: 11, hasShadow: false)
@@ -390,16 +398,32 @@ struct PermissionsBanner {
         innerCard.addSubview(rowsStack)
         rowsStack.pinEdges(to: innerCard)
 
-        let mainStack = HubTheme.makeStack([headerRow, innerCard], orientation: .vertical, alignment: .width, spacing: 11)
+        let actions = HubTheme.makeStack([check, repair, HubTheme.makeSpacer(minWidth: 5, priority: .init(1)), restart],
+                                         orientation: .horizontal, alignment: .centerY, spacing: 7)
+        let mainStack = HubTheme.makeStack([headerRow, innerCard, actions], orientation: .vertical, alignment: .width, spacing: 11)
         view.addSubview(mainStack)
         mainStack.pinEdges(to: view, inset: 14)
     }
 
     func update(state: HubState, lang: AppLanguage) {
+        let phases = state.permissionStatus
+        func detail(_ phase: PermissionPhase, fallback: String) -> String {
+            switch phase {
+            case .requesting: return lanText("等待系统授权…", "Waiting for macOS…")
+            case .restartSuggested: return lanText("开启后可重启应用再检查", "If enabled, restart and check")
+            case .identityChanged: return lanText("签名有变化，请重新授权", "Signing identity changed")
+            case .recoverySuggested: return lanText("如已开启，请尝试修复权限", "If enabled, try Repair")
+            case .notGranted: return lanText("请检查系统设置", "Check System Settings")
+            default: return lang.t(fallback)
+            }
+        }
         headerTitle.stringValue = lang.t("perm.title")
+        check.configure(title: lanText("重新检测", "Recheck"))
+        repair.configure(title: lanText("修复权限", "Repair"))
+        restart.configure(title: lanText("重新启动", "Restart"))
         screenRow.update(
             title: lang.t("perm.screenName"),
-            subtitle: lang.t("perm.screenDesc"),
+            subtitle: detail(phases.screen, fallback: "perm.screenDesc"),
             granted: state.screenRecording,
             primaryCTA: !state.screenRecording,
             grantedLabel: lang.t("perm.granted"),
@@ -407,7 +431,7 @@ struct PermissionsBanner {
         )
         accessRow.update(
             title: lang.t("perm.accessibilityName"),
-            subtitle: lang.t("perm.accessibilityDesc"),
+            subtitle: detail(phases.control, fallback: "perm.accessibilityDesc"),
             granted: state.accessibility,
             primaryCTA: state.screenRecording && !state.accessibility,
             grantedLabel: lang.t("perm.granted"),

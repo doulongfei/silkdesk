@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="SilkDesk 轻梭远控。通过浏览器控制 Mac，支持多屏切换、隐私屏和局域网 HTTPS。">
+  <link rel="icon" href="./icon.svg">
+  <title>SilkDesk 轻梭远控 · 在浏览器里操作你的 Mac</title>
+  <style>
+    :root{--ink:#101e3b;--muted:#4c607b;--blue:#244add;--line:#d6dfeb;--pale:#f3f6fb}
+    *{box-sizing:border-box}body{margin:0;font:16px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#fff}a{color:var(--blue);text-underline-offset:4px;text-decoration-thickness:1px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #df8712;outline-offset:5px}
+    .wrap{width:min(1152px,89%);margin:auto}header,nav,.brand,.actions,footer,.taps{display:flex;align-items:center}header{height:86px;justify-content:space-between;border-bottom:1px solid var(--line)}nav{gap:30px}nav a,.brand{color:var(--ink);text-decoration:none}nav a:hover,.brand:hover{color:var(--blue)}.brand{font-weight:750;font-size:23px;letter-spacing:-.7px;gap:11px}.brand img{width:38px}nav{font-size:14px;font-weight:550}
+    .hero{display:grid;grid-template-columns:.99fr 1.05fr;gap:4.8%;align-items:center;padding:83px 0 84px}.eyebrow{font:650 12px/1.5 ui-monospace,monospace;letter-spacing:.1em;color:var(--blue)}h1,h2,h3,p{margin:0}h1{font-size:clamp(36px,4.4vw,60px);letter-spacing:-.045em;line-height:1.2;margin:22px 0}p{color:var(--muted)}.intro{max-width:29em;font-size:17px}.actions{gap:23px;flex-wrap:wrap;margin:30px 0 14px}.download,.taps button{border-radius:10px;display:inline-flex;align-items:center;gap:.7em;font-weight:600}.download{background:var(--blue);padding:14px 21px;color:#fff;text-decoration:none}.download:hover{background:#1735af}.note{font-size:13px}.canvas{background:linear-gradient(145deg,#243562,#0c1633 65%);border-radius:24px;color:white;box-shadow:0 26px 58px -30px #182e6190;overflow:hidden;padding:25px;position:relative}.canvas:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(#8abaff2c .85px, transparent 1px);background-size:18px 18px}.bar,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.bar{font-size:13px;letter-spacing:.04em;color:#c7d8ff}.dot{display:inline-block;width:7px;height:7px;border-radius:100%;background:#84f0d4;vertical-align:2px;margin-right:7px}.row{padding:45px 4px 54px;gap:17px}.monitor{flex:1;position:relative;padding:0;background:#080f23;border:4px solid #0a1229;border-radius:9px;box-shadow:0 14px 20px #02081b55;outline:1px solid #879ac366}.monitor:after{content:"";position:absolute;top:100%;height:18%;left:32%;width:36%;background:linear-gradient(#859aba,#d2def6);clip-path:polygon(30% 0,70% 0,77% 86%,100% 90%,100% 100%,0 100%,0 90%,23% 86%)}.monitor.on{outline:2px solid #83f5d9;outline-offset:4px}.monitor svg{width:100%;display:block;border-radius:5px}.monitor b{position:absolute;left:9%;top:12%;font:600 13px ui-monospace,monospace;color:#fff}.taps{justify-content:center;gap:8px}.taps button{font-size:14px;padding:7px 17px;border:1px solid #8aa1d064;background:#ffffff0a;color:#d6e2ff}.taps [aria-pressed=true]{background:#dbfff7;color:#10393b}.caption{color:#c9d6f3;font-size:13px;text-align:center;margin-top:14px;min-height:22px}
+    .features{background:var(--pale);padding:58px 0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5%}.num{font:600 13px ui-monospace,monospace;color:var(--blue)}h3{margin:11px 0 10px;font-size:21px}.grid p{font-size:15px}.grid a{display:inline-block;font-size:14px;margin-top:14px}.install{display:grid;grid-template-columns:1fr 1.7fr;gap:5%;padding:69px 0}h2{font-size:32px;line-height:1.3;margin-bottom:16px}ol{margin:0;padding:0;list-style:none;counter-reset:steps}li{counter-increment:steps;position:relative;border-bottom:1px solid var(--line);padding:19px 0 19px 46px}li:first-child{padding-top:0}li:before{content:counter(steps, decimal-leading-zero);position:absolute;left:0;color:var(--blue);font:600 14px/2 ui-monospace,monospace}footer{border-top:1px solid var(--line);padding:26px 0 40px;font-size:13px;gap:16px;flex-wrap:wrap}footer p{margin-right:auto}
+    @media(max-width:880px){.hero,.install{grid-template-columns:1fr;gap:38px;padding:46px 0}.hero{max-width:600px;margin:auto}h1{font-size:clamp(36px,7vw,53px)}.grid{grid-template-columns:1fr;gap:31px}.features{padding:40px 0}nav{gap:18px}.brand{font-size:20px}header{height:73px}}
+    @media(max-width:550px){nav a:first-child,nav a:nth-child(2){display:none}.canvas{padding:19px 15px}.row{gap:15px;padding:36px 4px 44px}.taps button{font-size:13px;padding:6px 12px}.bar,.caption{font-size:12px}.intro{font-size:16px}.actions{gap:15px;font-size:15px}.download{padding:13px 15px}footer{gap:12px}.brand img{width:33px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header><a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">SilkDesk</a>
+    <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">English</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
+  </header>
+  <main class="hero">
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.0.0 BETA 1</div>
+      <h1>打开浏览器，<br>回到你的 Mac。</h1>
+      <p class="intro">用熟悉的快捷键在两块屏幕间切换。工作时可以遮住被控 Mac 的显示器，远端画面依然可见。</p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>查看测试版</span></a><a href="#install">首次安装指南</a></div>
+      <p class="note">Apple Silicon · macOS 13+ · 自签名，未经 Apple 公证</p>
+    </section>
+    <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
+      <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
+      <div class="row">
+        <div class="monitor on"><svg viewBox="0 0 220 143" aria-hidden="true"><defs><linearGradient id="o" x2="1" y2="1"><stop stop-color="#80a7ff"/><stop offset="1" stop-color="#2141b5"/></linearGradient></defs><rect width="220" height="143" fill="url(#o)"/><path d="M-10 80Q80 112 138 31T260-4V168H-10Z" fill="#67e3e3"/><path d="M-15 114Q71 138 150 62T246 32V160H-15Z" fill="#337bcb"/><path d="M-15 148Q53 163 167 88T260 97V150H-15Z" fill="#193b92"/></svg><b>01</b></div>
+        <div class="monitor"><svg viewBox="0 0 220 143" aria-hidden="true"><defs><linearGradient id="p" x2=".7" y2="1"><stop stop-color="#9849a7"/><stop offset=".8" stop-color="#ffb594"/></linearGradient></defs><rect width="220" height="143" fill="url(#p)"/><circle cx="142" cy="56" r="29" fill="#ffddaf"/><path d="M-20 40Q37 48 91 94T234 63V150H-20Z" fill="#da6282"/><path d="M-20 68Q43 76 89 113T239 79V150H-20Z" fill="#853d96"/><path d="M-20 100Q12 91 90 133T240 103V150H-20Z" fill="#49318c"/></svg><b>02</b></div>
+      </div>
+      <div class="taps"><button type="button" aria-pressed="true">屏幕 1</button><button type="button" aria-pressed="false">屏幕 2</button></div>
+      <p class="caption" aria-live="polite">切到屏幕 1 &nbsp; · &nbsp; Mac ⌃ ⌥ 1 &nbsp; / &nbsp; Windows Ctrl + Alt + 1</p>
+    </section>
+  </main>
+</div>
+<section class="features" id="features"><div class="wrap grid">
+  <article><span class="num">01 / INPUT</span><h3>用顺手的键位</h3><p>按控制端选择 Mac 或 Windows 预设。可以单独设置左右修饰键、全屏和切屏快捷键。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Chrome-LAN.zh-CN.md">查看键盘设置 ↗</a></article>
+  <article><span class="num">02 / PRIVACY</span><h3>逐屏确认遮挡</h3><p>开启隐私屏后，先看遮挡计数，再从本机确认每块屏幕。系统级弹窗仍可能出现在遮罩上方。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Privacy-Screen.zh-CN.md">了解断线保护 ↗</a></article>
+  <article><span class="num">03 / ACCESS</span><h3>选择自己的网络</h3><p>从 Tailscale 或局域网 HTTPS 接入。给访客发送临时码或一次性邀请，让长期授权码留在自己手里。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/LAN-Gateway.zh-CN.md">配置局域网 HTTPS ↗</a></article>
+</div></section>
+<div class="wrap">
+  <section class="install" id="install"><div><h2>从被控 Mac 开始</h2><p>首次安装请在电脑旁完成。<br>控制端只需浏览器，推荐 Chrome。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md">校验下载与排错 ↗</a></div>
+  <ol><li><strong>退出旧版。</strong> 如装有 TailRemote，先关闭旧的远程解锁和登录启动。核对下载的 SHA-256，将 SilkDesk 拖到「应用程序」。</li><li><strong>给新应用授权。</strong> 允许屏幕录制和辅助功能。使用局域网时检查本地网络权限，按提示重新打开应用。</li><li><strong>从另一台设备连接。</strong> 在可信网络中打开主机给出的地址。使用自动 HTTPS 时先核验根证书指纹，再输入授权码。</li></ol></section>
+  <footer><p>SilkDesk · 基于 <a href="https://github.com/LewisOrton/tailremote">TailRemote</a> 独立维护</p><a href="https://github.com/doulongfei/silkdesk/releases">版本记录</a><a href="https://github.com/doulongfei/silkdesk/blob/main/SECURITY.md">安全说明</a><a href="https://github.com/doulongfei/silkdesk">源代码 · AGPLv3</a></footer>
+</div>
+<script>
+ const monitors = document.querySelectorAll('.monitor');
+ const buttons = document.querySelectorAll('.taps button');
+ buttons.forEach((button,i)=>button.addEventListener('click',()=>{
+   buttons.forEach((b,k)=>{ b.setAttribute('aria-pressed',String(i===k));monitors[k].classList.toggle('on',i===k) });
+   const n=i+1;
+   document.querySelector('.caption').textContent='切到屏幕 '+n+'　·　Mac ⌃ ⌥ '+n+' / Windows Ctrl + Alt + '+n;
+ }));
+</script>
+</body></html>

@@ -1,5 +1,7 @@
 # Third-Party Licenses
 
+SilkDesk derives from [TailRemote](https://github.com/LewisOrton/tailremote), copyright Lewis Orton and contributors. Modified by doulongfei, 2026-12-24. See [the original source](https://github.com/doulongfei/tailremote/tree/245e217c9e733623562e0c662d6f71584590cab5).
+
 SilkDesk is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 
 SilkDesk links against the following third-party open-source library:

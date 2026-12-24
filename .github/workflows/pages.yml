@@ -1,0 +1,42 @@
+name: Project website
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+permissions:
+  contents: read
+concurrency:
+  group: silkdesk-pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check public files
+        run: |
+          set -eu
+          cmp web/icon.svg site/icon.svg
+          test -s site/index.html
+          test -z "$(find site -type l -print)"
+          python3 -m json.tool site/updates/stable.json >/dev/null
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: site
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      pages: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish Pages
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

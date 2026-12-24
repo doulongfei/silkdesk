@@ -1,0 +1,35 @@
+name: Review upstream TailRemote
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/upstream-sync.yml', 'scripts/sync-upstream.sh']
+permissions:
+  contents: read
+concurrency:
+  group: check-tailremote-upstream
+  cancel-in-progress: false
+jobs:
+  detect:
+    if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Compare upstream main and create a draft for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            bash scripts/sync-upstream.sh --check
+          else
+            bash scripts/sync-upstream.sh
+          fi

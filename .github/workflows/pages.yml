@@ -162,14 +162,14 @@ jobs:
             test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskPreview' "$app/Contents/Info.plist")" = 5A
           fi
           bin="$app/Contents/MacOS/SilkDesk"
-          "$bin" --headless >"$RUNNER_TEMP/host.log" 2>&1 &
-          pid=$!
-          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
-          for attempt in {1..20}; do
-            kill -0 "$pid"
-            if "$bin" permissions >/dev/null; then break; fi
-            sleep 1
-          done
+          wait_for_host() {
+            for attempt in {1..30}; do
+              if "$bin" permissions >/dev/null 2>&1; then return 0; fi
+              sleep 1
+            done
+            echo 'SilkDesk did not start.'
+            return 1
+          }
           snapshot() {
             local phase=$1
             sleep 3
@@ -183,6 +183,30 @@ jobs:
               sort > "$RUNNER_TEMP/$phase.records"
             echo "SilkDesk service records ($phase): $(wc -l < "$RUNNER_TEMP/$phase.records")"
           }
+          # A runner child can report the runner's TCC permissions. Compare
+          # two launch contexts without updating only on the fresh machine.
+          if [[ $INSTALL == fresh ]]; then
+            echo "Control: direct runner child, version $(installed)"
+            "$bin" --headless >"$RUNNER_TEMP/control.log" 2>&1 &
+            pid=$!
+            trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+            wait_for_host
+            snapshot control
+            kill -TERM "$pid"
+            for attempt in {1..30}; do
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 0.25
+            done
+            if kill -0 "$pid" 2>/dev/null; then exit 1; fi
+            wait "$pid" || true
+            trap - EXIT
+            test "$(installed)" = "$version"
+          fi
+          # Start through Launch Services on both sides of the upgrade.
+          echo "Launch Services: version $(installed)"
+          /usr/bin/open -n "$app" --args --headless
+          trap '"$bin" stop >/dev/null || true' EXIT
+          wait_for_host
           snapshot before
           if [[ $start != "$version" ]]; then
             "$bin" update | tee "$RUNNER_TEMP/upgrade"
@@ -192,19 +216,19 @@ jobs:
               sleep 1
             done
             if [[ $(installed) != "$version" ]]; then
-              grep -E 'SilkDesk update (install failed|install rejected|failed)' "$RUNNER_TEMP/host.log" || true
+              echo "Update did not reach $version"
               exit 1
             fi
             bash macos/preview-verify.sh "$pin" "$app"
-            trap '"$bin" stop >/dev/null || true' EXIT
+            echo "Launch Services after upgrade: version $(installed)"
             snapshot after
             for key in screen control launchAtLogin remoteUnlock; do
               prior=$(grep "^$key=" "$RUNNER_TEMP/before.status")
               case "$prior" in
-                *=enabled|*=requiresApproval|*=allowed)
-                  grep -Fxq "$prior" "$RUNNER_TEMP/after.status" || { echo "$key changed"; exit 1; } ;;
+                *=enabled|*=requiresApproval|*=allowed) ;;
                 *) echo "$key had no grant or pending approval to test." ;;
               esac
+              grep -Fxq "$prior" "$RUNNER_TEMP/after.status" || { echo "$key changed"; exit 1; }
             done
             cmp "$RUNNER_TEMP/before.records" "$RUNNER_TEMP/after.records"
           fi

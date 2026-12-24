@@ -14,6 +14,7 @@ const BIN_CLIPBOARD_FILE = 0x13;
 const BIN_SAS_RESULT = 0x14;
 const BIN_CLIPBOARD_RICH = 0x15;
 const BIN_HOST_UPDATE = 0x16;
+const BIN_CLIPBOARD_CHANGE = 0x17;
 
 const HOST_UPDATE_STATES = ['idle', 'checking', 'available', 'downloading', 'verifying', 'installing', 'error'];
 const utf8Encoder = new TextEncoder();
@@ -41,6 +42,9 @@ export function decodeHostMessage(data) {
     const slen = bytes[1];
     if (len < 2 + slen) return null;
     return { type: 'cursor-shape', cursor: utf8Decoder.decode(bytes.subarray(2, 2 + slen)) };
+  }
+  if (op === BIN_CLIPBOARD_CHANGE) {
+    return len === 5 ? { type: 'clipboard-change', revision: view.getUint32(1, true) } : null;
   }
   if (op === BIN_CLIPBOARD_TEXT) {
     if (len < 6) return null;

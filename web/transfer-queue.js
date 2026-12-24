@@ -1,4 +1,3 @@
-import { api } from './api.js';
 import { localizeError, t } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -87,7 +86,8 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
         try {
           resolve(JSON.parse(xhr.responseText));
         } catch {
-          resolve({ name: leafName, path: relPath || leafName });
+          if (destination === 'clipboard') reject(new Error(t('transfer.uploadFailed')));
+          else resolve({ name: leafName, path: relPath || leafName });
         }
       } else {
         let message = t('transfer.uploadFailed');
@@ -109,45 +109,6 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
     armStall();
     xhr.send(isDir ? null : file);
   });
-}
-
-export async function uploadPastedFiles(files, { loginID, signal, timeoutMs = 10000, keepAlive } = {}) {
-  const transferId = makeTransferId();
-  const uploadedPaths = [];
-  for (const file of files) {
-    if (signal?.aborted) throw Object.assign(new Error(t('transfer.cancelled')), { aborted: true });
-    keepAlive?.();
-    const res = await sendUploadXhr({
-      loginID,
-      file,
-      relPath: '',
-      destination: 'clipboard',
-      transferId,
-      signal,
-      timeoutMs,
-      onActivity: keepAlive,
-    });
-    if (signal?.aborted) throw Object.assign(new Error(t('transfer.cancelled')), { aborted: true });
-    keepAlive?.();
-    uploadedPaths.push(res?.path || `${transferId}/${res?.name || file.name}`);
-  }
-  if (uploadedPaths.length > 0) {
-    if (signal?.aborted) throw Object.assign(new Error(t('transfer.cancelled')), { aborted: true });
-    const commitCtrl = new AbortController();
-    let timedOut = false;
-    const onParentAbort = () => commitCtrl.abort();
-    if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
-    const timer = setTimeout(() => { timedOut = true; commitCtrl.abort(); }, 5000);
-    try {
-      await api('/api/clipboard', 'POST', { files: uploadedPaths }, { loginID, signal: commitCtrl.signal });
-    } catch (err) {
-      if (timedOut) throw Object.assign(new Error(t('transfer.networkError')), { timedOut: true });
-      throw err;
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onParentAbort);
-    }
-  }
 }
 
 export function createTransferQueue(showTransferToast, commitDroppedFiles) {
@@ -249,6 +210,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       job.showInQueue = true;
     }
     job.status = 'cancelled';
+    job.finish(false);
     job.controller.abort();
     if (!job.showInQueue) removeJob(job);
     for (const item of job.items) {
@@ -426,11 +388,14 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     if (job.status !== 'running') return;
     clearTimeout(job.queueTimer);
 
-    if (job.destination === 'clipboard' && job.failedFiles === 0 && job.clipboardPaths.size > 0) {
+    if (job.destination === 'clipboard' && job.failedFiles === 0) {
       job.status = 'committing';
       if (job.showInQueue) scheduleRenderQueue();
       try {
-        job.pasted = await commitDroppedFiles(Array.from(job.clipboardPaths), job.autoPaste, {
+        const paths = [...new Set(job.items.map(item => item.clipboardPath))];
+        if (!paths.length || paths.some(p => !p)) throw new Error(t('transfer.uploadFailed'));
+        job.keepAlive?.();
+        job.pasted = await commitDroppedFiles(paths, job.autoPaste, {
           signal: job.controller.signal, sessionKey: job.sessionKey, loginID: job.loginID,
         });
       } catch (err) {
@@ -443,18 +408,20 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
 
     if (job.failedFiles > 0) {
       job.status = 'error';
+      job.finish(false);
       job.showInQueue = true;
       scheduleRenderQueue();
       return;
     }
 
     job.status = 'done';
+    job.finish(true);
     job.uploadedBytes = job.totalBytes;
     job.etaSec = 0;
 
     if (!job.showInQueue) {
       removeJob(job);
-      showTransferToast(toastDoneMessage(job), { autoHideMs: 2500 });
+      if (!job.silent) showTransferToast(toastDoneMessage(job), { autoHideMs: 2500 });
     } else {
       scheduleRenderQueue();
       job.dismissTimer = setTimeout(() => removeJob(job), DONE_AUTO_DISMISS_MS);
@@ -498,6 +465,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       let xhrRef = null;
       sendUploadXhr({
         loginID: job.loginID,
+        timeoutMs: job.silent ? 10000 : 0, onActivity: job.keepAlive,
         file: item.file,
         isDir: Boolean(item.isDir),
         name: item.name,
@@ -517,21 +485,23 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       })
         .then((res) => {
           if (job.status !== 'running') return;
+          job.keepAlive?.();
           item.status = 'done';
           item.uploadedBytes = item.size;
           job.completedFiles++;
           if (job.destination === 'clipboard') {
-            if (item.isTopDir) {
-              job.clipboardPaths.add(`${job.transferId}/${item.topLevel}`);
+            const stored = res?.path || (res?.name && `${job.transferId}/${res.name}`);
+            if (item.isTopDir && stored) {
+              const segments = stored.split('/');
+              item.clipboardPath = segments.length >= 2 ? segments.slice(0, 2).join('/') : null;
             } else {
-              const stored = res?.path || `${job.transferId}/${res?.name || item.file.name}`;
-              job.clipboardPaths.add(stored);
+              item.clipboardPath = stored;
             }
           }
           updateJobProgress(job);
         })
         .catch((err) => {
-          if (err?.aborted || job.status !== 'running') return;
+          if (job.status !== 'running') return;
           item.status = 'error';
           job.failedFiles++;
           if (!job.errorMessage) job.errorMessage = err.message;
@@ -548,7 +518,10 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     }
   }
 
-  function enqueueDropJob(items, topLevelNames, destination, { loginID, sessionKey, destPath = '', targetLabel = '', autoPaste = null } = {}) {
+  function enqueueDropJob(items, topLevelNames, destination, { loginID, sessionKey, destPath = '', targetLabel = '', autoPaste = null, signal, keepAlive, silent = false } = {}) {
+    if (!items.length || signal?.aborted) return Promise.resolve(false);
+    let finish;
+    const done = new Promise(resolve => { finish = resolve; });
     const totalBytes = items.reduce((sum, it) => sum + it.size, 0);
     const now = performance.now();
     const isLargeOrMany = totalBytes >= TINY_JOB_MAX_BYTES || items.length >= TINY_JOB_MAX_FILES;
@@ -576,12 +549,14 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       speedBps: 0,
       etaSec: null,
       xhrs: new Set(),
-      clipboardPaths: new Set(),
+      finish, keepAlive, silent,
       showInQueue: isLargeOrMany,
       queueTimer: null,
       dismissTimer: null,
     };
 
+    const cancel = () => cancelJob(job);
+    signal?.addEventListener('abort', cancel, { once: true });
     jobs.push(job);
     if (isLargeOrMany) {
       scheduleRenderQueue();
@@ -594,6 +569,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       }, QUEUE_PROMOTE_MS);
     }
     pumpScheduler();
+    return done.finally(() => signal?.removeEventListener('abort', cancel));
   }
 
   enqueueDropJob.cancelAll = () => {

@@ -19,7 +19,7 @@ globalThis.window = {addEventListener:(type,fn)=>handlers[type]=fn};
 globalThis.document = {getElementById:el,body:stub(),addEventListener:noop};
 globalThis.requestAnimationFrame=noop;
 globalThis.XMLHttpRequest = class {
-  upload={}; status=200; responseText='{}';
+  upload={}; status=200; responseText='{"path":"tx/a","name":"a"}';
   open(method,url){this.url=url}
   setRequestHeader(){}
   send(file){this.name=file?.name; sent.push(this)}

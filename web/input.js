@@ -84,7 +84,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     enqueue(() => transmit(event));
   };
   const activePasteControllers = new Set();
-  function paste(command, payloadPromise, onCancel) {
+  function paste(command, payloadPromise, onCancel, options = {}) {
     flushPendingTapRef?.();
     const generation = inputGeneration;
     const prev = pendingInput;
@@ -100,7 +100,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     let syncPromise;
     try {
       syncPromise = Promise.resolve(
-        onBeforePaste(ready, { signal: controller.signal, keepAlive: () => resetTimer?.() }),
+        onBeforePaste(ready, { ...options, signal: controller.signal, keepAlive: () => resetTimer?.() }),
       ).catch(() => false);
     } catch {
       syncPromise = Promise.resolve(false);
@@ -564,19 +564,27 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         metaChordKeys.add(code);
       }
     }
-    const clipAction = down && !event.repeat ? isClipboardShortcut(code, mods, getHost?.()?.platform) : null;
-    if (clipAction === 'paste' && onBeforePaste) {
+    const plain = code === 'KeyV' && (mods & 15) === 9 && getHost?.()?.platform === 'macos';
+    const clipAction = plain ? 'paste' : isClipboardShortcut(code, mods, getHost?.()?.platform);
+    if (down && clipAction === 'paste' && onBeforePaste) {
+      if (event.repeat) { event.preventDefault(); return; }
+      const pasteKey = () => {
+        const shifts = plain ? [...wireHeld].filter(c => modifierBits[c] === 1) : [];
+        for (const c of shifts) emitKey('up', c);
+        emitKey('down', 'KeyV', plain ? mods & ~1 : mods, false);
+        for (const c of shifts) emitKey('down', c);
+      };
       const isNativePaste = isMacClient
-        ? (event.metaKey && !event.ctrlKey && !event.shiftKey)
+        ? (event.metaKey && !event.ctrlKey)
         : (event.ctrlKey && !event.metaKey);
       held.add(code);
       clearPendingPaste();
       if (!isNativePaste) {
         event.preventDefault();
         paste(
-          () => emitKey('down', 'KeyV', mods, false),
+          pasteKey,
           undefined,
-          () => { held.delete('KeyV'); metaChordKeys.delete('KeyV'); },
+          () => { held.delete('KeyV'); metaChordKeys.delete('KeyV'); }, { plain },
         );
         return;
       }
@@ -597,13 +605,13 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
         pasteCatcher.focus({ preventScroll: true });
       }
       paste(
-        () => emitKey('down', 'KeyV', mods, false),
+        pasteKey,
         payloadPromise,
-        () => { held.delete('KeyV'); metaChordKeys.delete('KeyV'); },
+        () => { held.delete('KeyV'); metaChordKeys.delete('KeyV'); }, { plain },
       );
       return;
     }
-    if (clipAction === 'copy' && onRemoteClipboardAction) {
+    if (down && !event.repeat && clipAction === 'copy' && onRemoteClipboardAction) {
       enqueue(() => onRemoteClipboardAction());
     }
     event.preventDefault();
@@ -801,7 +809,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       const down = emitKey('down', 'Escape');
       return down && emitKey('up', 'Escape');
     },
-    keyCombo(modCode, keyCode) {
+    keyCombo(modCode, keyCode, pasteOptions = {}) {
       const codes = Array.isArray(modCode) ? modCode : [modCode];
       const bit = codes.reduce((mask, c) => mask | (modifierBits[c] || 0), 0);
       const consumed = consumeLatched();
@@ -817,7 +825,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (onBeforePaste && clipboard === 'paste') {
         paste(combo, undefined, () => {
           if (consumed.length) releaseLatchedCodes(consumed, emitKey);
-        });
+        }, pasteOptions);
       }
       else if (onRemoteClipboardAction && clipboard === 'copy') {
         enqueue(() => {

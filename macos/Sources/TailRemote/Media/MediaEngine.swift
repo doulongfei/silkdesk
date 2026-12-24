@@ -86,7 +86,7 @@ final class MediaEngine {
     private var captureRestartTask: Task<Void, Never>?
     var onAllSessionsClosed: (() -> Void)?
     var onCopyShortcut: (() -> Void)?
-    var onSessionClosed: ((String) -> Void)?
+    var onClipboardRevoked: ((String) -> Void)?
     var onSessionCountChanged: ((Int) -> Void)?
 
     deinit {
@@ -334,6 +334,7 @@ final class MediaEngine {
             }
             return true
         }
+        session.revokeClipboard = { [weak self] in self?.onClipboardRevoked?(id) }
         session.onCopyShortcut = onCopyShortcut
         session.manager = sessionManager
         session.wireCallbacks()
@@ -445,6 +446,7 @@ final class MediaEngine {
         }
     }
 
+    func clipboardDisplay(_ id: String) -> CGDirectDisplayID? { sessions[id]?.displayID }
     func clipboardReady(_ id: String) -> Bool { sessions[id]?.clipboardReady == true }
 
     func notifyClipboardChange(_ frame: Data) {
@@ -504,7 +506,7 @@ final class MediaEngine {
     func close(sessionID: String, reason: PrivacyEndReason = .transport) {
         let removed = sessions.removeValue(forKey: sessionID)
         removed?.shutdown()
-        if removed != nil { onSessionClosed?(sessionID) }
+        if removed != nil { onClipboardRevoked?(sessionID) }
         if removed != nil { privacy.disconnected(sessionID, reason: reason) }
         updateActivity()
         if removed != nil && sessions.isEmpty {
@@ -530,6 +532,7 @@ private final class ActiveSession {
     private let controls: PlatformInputSession
 
     var onCopyShortcut: (() -> Void)?
+    var revokeClipboard: (() -> Void)?
     var clipboardReady: Bool {
         guard !closed, connected, !waitingForScreen, capture.privacy?.inputPaused != true else { return false }
         if let auth = directAccess?.authID { return manager?.lease(auth) != nil }
@@ -629,6 +632,7 @@ private final class ActiveSession {
     }
 
     func updatePrivacyGate() {
+        if waitingForScreen || capture.privacy?.inputPaused == true { revokeClipboard?() }
         capture.setPrivacyPaused(!connected || waitingForScreen || capture.privacy?.videoPaused == true)
     }
 

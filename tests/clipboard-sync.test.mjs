@@ -294,3 +294,111 @@ test('an older POST acknowledgment cannot paste over a newer copy, including aft
   }
   assert.deepEqual(writes, ['newer', 'newer']);
 });
+
+test('file markers without handles never degrade into a filename or path', async t => {
+  const { clip, requests } = setup(t);
+  for (const dt of [
+    {types:['Files','text/plain'], files:[]},
+    {items:[{kind:'file',getAsFile:()=>null}]},
+    {items:[{kind:'file',webkitGetAsEntry(){throw Error('unsupported')}}]},
+    {types:['text/uri-list'],getData: type => type === 'text/uri-list' ? 'file:///Users/demo/report.pdf' : 'report.pdf'},
+  ]) {
+    const payload = extractClipboardData({getData:()=> 'report.pdf',...dt});
+    assert.equal(payload.kind,'unavailable-files');
+    assert.equal(await clip.syncClipboardBeforePaste(payload),false);
+  }
+  assert.deepEqual(requests, []);
+  assert.equal(await clip.syncClipboardBeforePaste(text('report.pdf'), {plain:true}),true);
+  assert.equal(JSON.parse(requests[0].body).text,'report.pdf');
+});
+
+test('an entry-only file is retained and a broken directory batch never becomes a partial paste', () => {
+  const entry={isFile:true,name:'file.txt'};
+  const fileItem={kind:'file',webkitGetAsEntry:()=>entry,getAsFile:()=>null};
+  assert.equal(extractClipboardData({items:[fileItem],getData:()=>entry.name}).entries[0],entry);
+  const dir={kind:'file',webkitGetAsEntry:()=>({isDirectory:true,name:'photos'})};
+  assert.equal(extractClipboardData({items:[dir,{kind:'file',getAsFile:()=>null}]}).kind,'unavailable-files');
+});
+
+test('the toolbar stops ambiguous async filename pastes, explicit plain text remains available', async t => {
+  const {clip,cb,requests} = setup(t);
+  cb.readText = async () => '项目计划.xlsx';
+  assert.equal(await clip.send(),false);
+  assert.equal(requests.length,0);
+  assert.ok(await clip.send(true));
+  assert.equal(JSON.parse(requests[0].body).text, '项目计划.xlsx');
+  assert.ok(await clip.syncClipboardBeforePaste(text('计划见 项目计划.xlsx，附件已发。')));
+});
+
+test('a stale file picker cannot cross sessions or send after file sharing is disabled', t => {
+  let picker, clicks = 0;
+  const calls = [];
+  const {clip, next} = setup(t, {onLocalPaste: data => calls.push(data)});
+  document.createElement = () => picker = {click(){ clicks++; }};
+  clip.chooseFiles(true);
+  assert.ok(picker.webkitdirectory);
+  const files = [new File(['x'], 'x.txt')];
+  picker.files = files;
+  next('b');
+  picker.onchange();
+  assert.equal(calls.length, 0);
+  clip.chooseFiles();
+  picker.files = files;
+  picker.onchange();
+  assert.deepEqual(calls, [{kind:'files',files}]);
+  clip.configure({files:false});
+  picker.onchange();
+  clip.chooseFiles();
+  assert.equal(clicks,2);
+  assert.equal(calls.length,1);
+});
+
+test('local file handles take precedence over a previous Finder download after returning', async t => {
+  const uploads = [];
+  const {clip, next} = setup(t, {uploadFiles:async (data, opts) => {
+    uploads.push([data, opts.sendOnly, opts.sessionKey]);
+    return {handled:true};
+  }});
+  next('test');
+  globalThis.fetch = async () => json({kind:'files',revision:9,files:[{name:'old',token:'old'}]});
+  await clip.handleRemoteMessage(notice(9));
+  window.dispatchEvent(new Event('blur'));
+  const data = {kind:'files', files:[new File(['new'], 'new.txt')]};
+  assert.deepEqual(await clip.syncClipboardBeforePaste(data),{handled:true});
+  assert.deepEqual(uploads,[[data,false,'test']]);
+});
+
+test('send-only picker fallback never probes Finder or injects paste',async t=>{
+  let picker;
+  const uploads=[];
+  const {clip,cb,hints,requests}=setup(t,{
+    uploadFiles:async(data,opts)=>{uploads.push([data.files[0].name,opts.sendOnly]);return true;},
+    onLocalPaste:assert.fail,
+  });
+  document.createElement=()=>picker={click(){}};
+  cb.readText=async()=> 'report.pdf';
+  assert.equal(await clip.send(),false);
+  hints.at(-1).opts.onAction();
+  picker.files=[new File(['hello'],'report.pdf')];
+  picker.onchange();
+  await tick();
+  assert.deepEqual(uploads,[['report.pdf',true]]);
+  assert.equal(requests.length,0);
+});
+
+test('immediate remote Finder paste keeps the remote selection despite stale local file handles',async t=>{
+  const {clip}=setup(t,{uploadFiles:assert.fail});
+  globalThis.fetch=async()=>json({kind:'files',revision:21,files:[{name:'new',token:'t'}]});
+  clip.noteRemoteClipboardAction();
+  await clip.handleRemoteMessage(notice(21));
+  assert.equal(await clip.syncClipboardBeforePaste({kind:'files',files:[new File(['old'],'old')]}),true);
+  assert.equal(await clip.syncClipboardBeforePaste({kind:'unavailable-files'}),true);
+});
+
+test('a rich representation of bare filenames must not silently turn into text',async t=>{
+  const {clip,requests}=setup(t);
+  for(const filename of ['main.swift','code.js','report.py']) {
+    assert.equal(await clip.syncClipboardBeforePaste({kind:'html',text:filename,html:'<b>'+filename+'</b>'}),false);
+  }
+  assert.equal(requests.length,0);
+});

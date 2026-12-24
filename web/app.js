@@ -656,6 +656,7 @@ function startViewer() {
   transfer = installTransfer({
     stage,
     zoom, getHost,
+    onLocalPaste: (payload, plain = false) => input.keyCombo('MetaLeft', 'KeyV', { force: true, plain, payload }),
     getLoginID: () => directLock.loginID,
     getCurrent: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
     getDisplay,

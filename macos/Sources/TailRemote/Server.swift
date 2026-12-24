@@ -45,6 +45,7 @@ struct HostResponse: Sendable {
     let headers: [String: String]
     var body = Data()
     var file: HTTPFileBody?
+    var pasteUpload: PasteUpload?
 
     init(status: Int, headers: [String: String], body: Data = Data(), file: HTTPFileBody? = nil) {
         self.status = status
@@ -554,19 +555,35 @@ actor HostHTTPServer {
 
     // MARK: - Shared File & API Handlers
 
-    private nonisolated func handleFileUpload(_ request: HTTPRequest, authorized: @escaping @Sendable () -> Bool) async -> HostResponse {
+    private nonisolated func handleFileUpload(_ request: HTTPRequest, paste: PasteUpload? = nil, authorized: @escaping @Sendable () -> Bool) async -> HostResponse {
         let filename = request.headers["x-filename"] ?? "file"
         let relativePath = request.headers["x-relative-path"]
         let transferId = request.headers["x-transfer-id"]
         let isDirectory = (request.headers["x-entry-type"] ?? "").lowercased() == "directory"
-        let destination = (request.headers["x-destination"] ?? "downloads").lowercased()
-        let destinationPath = request.headers["x-destination-path"]
+        let destination = paste.map { $0.folder == nil ? "clipboard" : "folder" }
+            ?? (request.headers["x-destination"] ?? "downloads").lowercased()
         do {
-            let (targetURL, handle, storedPath, releaseLease) = try await createUpload(filename, destination, relativePath, transferId, isDirectory, destinationPath)
+            guard authorized() else { return .error("Session locked.", status: 401) }
+            let (targetURL, handle, storedPath, releaseLease): (URL, FileHandle?, String, (@Sendable () -> Void)?)
+            if let paste {
+                guard let transferId, PlatformTransfer.isValidTransferId(transferId),
+                      let relativePath, !relativePath.isEmpty else {
+                    return .error("Invalid paste item.", status: 400)
+                }
+                (targetURL, handle, storedPath, releaseLease) = try await HTTPFileIO.run {
+                    try paste.transfer.createUploadFileWithLease(filename: filename, destination: destination,
+                        relativePath: relativePath, transferId: transferId, isDirectory: isDirectory,
+                        baseDirectoryOverride: try paste.directory(), stageForPaste: paste.folder != nil, stagingID: paste.stagingID)
+                }
+            } else {
+                (targetURL, handle, storedPath, releaseLease) = try await createUpload(
+                    filename, destination, relativePath, transferId, isDirectory, request.headers["x-destination-path"])
+            }
             defer { releaseLease?() }
             var bytesWritten: Int64 = 0
             if isDirectory || handle == nil {
                 while (try await request.nextBodyChunk()) != nil { guard authorized() else { throw CancellationError() } }
+                guard authorized() else { throw CancellationError() }
                 return try .json([
                     "name": targetURL.lastPathComponent,
                     "path": storedPath,
@@ -575,6 +592,8 @@ actor HostHTTPServer {
                 ])
             }
             let fileHandle = handle!
+            let identity = try PlatformTransfer.UploadIdentity(fileHandle)
+            let completed: URL
             let writeThreshold = 65536
             var pending = Data()
             do {
@@ -595,24 +614,33 @@ actor HostHTTPServer {
                 }
                 guard authorized() else { throw CancellationError() }
                 let tail = pending
-                try await HTTPFileIO.run {
+                completed = try await HTTPFileIO.run {
                     if !tail.isEmpty { try fileHandle.write(contentsOf: tail) }
                     try fileHandle.close()
+                    guard authorized(), identity.matches(targetURL) else { throw CancellationError() }
+                    if let paste, try paste.directory() != nil {
+                        return try identity.publish(targetURL, name: (storedPath as NSString).lastPathComponent)
+                    }
+                    return targetURL
                 }
                 bytesWritten += Int64(tail.count)
             } catch {
                 try? await HTTPFileIO.run {
                     try? fileHandle.close()
-                    try FileManager.default.removeItem(at: targetURL)
+                    identity.discard(targetURL)
                 }
                 throw error
             }
+            var components = storedPath.split(separator: "/").map(String.init)
+            if !components.isEmpty { components[components.count - 1] = completed.lastPathComponent }
             return try .json([
-                "name": targetURL.lastPathComponent,
-                "path": storedPath,
+                "name": completed.lastPathComponent,
+                "path": components.joined(separator: "/"),
                 "destination": destination,
                 "size": bytesWritten
             ])
+        } catch is CancellationError {
+            return .error("Upload cancelled.", status: 409)
         } catch let error as TailHTTPConnection.FramingError {
             return .error("Invalid HTTP request body.", status: error.status)
         } catch let error as PlatformError {
@@ -711,10 +739,11 @@ actor HostHTTPServer {
                 (request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024))
             let token = direct ? directConfig.token : nil
             do {
+                let streaming = request.path == "/api/clipboard/upload" && request.method == "POST"
                 let input = HostRequest(
                     method: request.method,
                     path: request.path,
-                    body: try await request.readBodyData(maxBytes: maxBytes),
+                    body: streaming ? Data() : try await request.readBodyData(maxBytes: maxBytes),
                     local: local,
                     direct: direct,
                     directToken: token,
@@ -723,7 +752,13 @@ actor HostHTTPServer {
                     directAccess: directAccess,
                     query: request.query
                 )
-                return try await handler(input)
+                let response = try await handler(input)
+                guard streaming, let paste = response.pasteUpload else { return response }
+                let result = await handleFileUpload(request, paste: paste, authorized: { authorized() && paste.active() })
+                if let ticket = request.query["ticket"] {
+                    await paste.transfer.grants.finishUpload(ticket)
+                }
+                return result
             } catch HTTPBodyError.payloadTooLarge {
                 return .error("Request body too large.", status: 413)
             } catch {

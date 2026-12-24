@@ -674,7 +674,7 @@ test('Ctrl+Shift+V uses plain content, sends only one confirmed Command+V, prese
   down('ControlLeft', 2); down('ShiftLeft', 3); down('KeyV', 3);
   down('KeyV', 3, {repeat: true});
   up('KeyV', 3); up('ShiftLeft', 2); up('ControlLeft');
-  await wait(110);
+  await wait(750);
   assert.equal(take().filter(e => e[1] === 'KeyV').length, 0);
   complete(true);
   await wait(10);
@@ -687,6 +687,39 @@ test('a failed paste or held repeat never emits a V key', async t => {
   const { down, up, take } = setup(t, { onBeforePaste: async () => false });
   down('ControlLeft', 2); down('KeyV', 2); down('KeyV', 2, {repeat: true});
   up('KeyV', 2); up('ControlLeft');
-  await wait(110);
+  await wait(750);
   assert.deepEqual(take().filter(e => e[1] === 'KeyV'), []);
+});
+
+test('a delayed native file paste wins over text fallback and consumes V after direct upload', async t => {
+  const received=[];
+  const {down,up,take,stage}=setup(t,{onBeforePaste:async ready=>{
+    received.push(await ready);
+    return {handled:true};
+  }});
+  document.activeElement=stage;
+  down('ControlLeft',2); down('KeyV',2); up('KeyV',2); up('ControlLeft',0);
+  await wait(135);
+  const file=new File(['demo'],'report.txt');
+  window.dispatchEvent(Object.assign(new Event('paste',{cancelable:true}),{clipboardData:{files:[file]}}));
+  await wait(20);
+  assert.equal(received.length,1);
+  assert.equal(received[0]?.files[0],file);
+  assert.equal(take().some(row=>row[1]==='KeyV'),false);
+});
+
+test('a claimed Finder job does not block modifier release or further remote input',async t=>{
+  let finish;
+  const {input,down,up,take}=setup(t,{onBeforePaste:async(ready,{releaseInput})=>{
+    await ready;
+    releaseInput();
+    return new Promise(r=>{finish=r});
+  }});
+  input.keyCombo('MetaLeft','KeyV',{payload:{kind:'files',files:[new File([],'a')]}});
+  down('KeyA',0); up('KeyA',0);
+  await wait(15);
+  assert.deepEqual(take().map(row=>row[1]),['KeyA','KeyA']);
+  finish(true);
+  await wait(10);
+  assert.deepEqual(take(),[]);
 });

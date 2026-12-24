@@ -90,7 +90,7 @@ final class ClipboardGrants {
         let identity: UInt64
         let device: Int32
         let session: String
-        let expiry: TimeInterval
+        var expiry: TimeInterval
 
         func open() throws -> HTTPFileBody {
             let gone = CocoaError(.fileReadUnknown)
@@ -114,6 +114,52 @@ final class ClipboardGrants {
             guard let file else { throw gone }
             return file
         }
+    }
+
+    // A paste has multiple streams. Bind the selected folder to one media
+    // session and keep its identity private, even for direct network clients.
+    private var folders: [String: Entry] = [:]
+    private var activeStreams: [String: Int] = [:]
+    private var staging: [String: UUID] = [:]
+
+    func stagingID(session: String) throws -> UUID {
+        guard let id = staging[session] else { throw ClipboardContent.changed }
+        return id
+    }
+
+    func finishUpload(_ ticket: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let count = activeStreams[ticket] else { return }
+        activeStreams[ticket] = count > 1 ? count - 1 : nil
+        folders[ticket]?.expiry = now + 900
+    }
+
+    func issueFolder(_ url: URL, session: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> String {
+        folders = folders.filter { $0.value.expiry > now || activeStreams[$0.key] != nil }
+        var info = stat()
+        guard folders.count < 256, url.isFileURL, lstat(url.path, &info) == 0,
+              info.st_mode & S_IFMT == S_IFDIR else { throw ClipboardContent.changed }
+        let ticket = UUID().uuidString
+        folders[ticket] = Entry(url: url, name: url.lastPathComponent, folder: true, identity: info.st_ino,
+                                device: info.st_dev, session: session, expiry: now + 900)
+        return ticket
+    }
+
+    func upload(ticket: String?, session: String, transfer: PlatformTransfer,
+                now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> PasteUpload {
+        var folder: Entry?
+        if let ticket {
+            guard let target = folders[ticket], target.session == session, target.expiry > now || activeStreams[ticket] != nil else {
+                throw PlatformError("Paste destination expired.", status: 409)
+            }
+            folder = target
+            folders[ticket]?.expiry = now + 900
+            activeStreams[ticket, default: 0] += 1
+        } else if staging[session] == nil {
+            staging[session] = UUID()
+        }
+        let lease = leases[session] ?? OSAllocatedUnfairLock(initialState: true)
+        leases[session] = lease
+        return PasteUpload(transfer: transfer, folder: folder, stagingID: ticket == nil ? staging[session] : nil, active: { lease.withLock { $0 } })
     }
 
     private var entries: [String: Entry] = [:]
@@ -182,12 +228,18 @@ final class ClipboardGrants {
 
     func revoke(_ session: String) {
         leases.removeValue(forKey: session)?.withLock { $0 = false }
+        staging.removeValue(forKey: session)
+        folders = folders.filter { $0.value.session != session }
+        activeStreams = activeStreams.filter { folders[$0.key] != nil }
         entries = entries.filter { $0.value.session != session }
     }
 
     func revokeAll() {
         for lease in leases.values { lease.withLock { $0 = false } }
         leases.removeAll()
+        staging.removeAll()
+        activeStreams.removeAll()
+        folders.removeAll()
         entries.removeAll()
     }
 }

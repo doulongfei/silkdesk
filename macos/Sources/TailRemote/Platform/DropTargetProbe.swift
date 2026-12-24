@@ -120,6 +120,49 @@ final class DropTargetProbe {
 
     private nonisolated static let axMessagingTimeoutSeconds: Float = 0.15
 
+    // Keyboard paste belongs to the focused window, never to the pointer, a
+    // selected child folder, or a cached result from a previous drag.
+    static func focusedFinderFolder(display: CGDirectDisplayID) async -> URL? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == "com.apple.finder", AXIsProcessTrusted() else { return nil }
+        let pid = app.processIdentifier
+        let folder = await Task.detached(priority: .userInitiated) {
+            focusedDirectory(pid: pid, display: display)
+        }.value
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+        return folder
+    }
+
+    nonisolated static func acceptsPasteFocus(window: String?, role: String?) -> Bool {
+        guard window == "AXStandardWindow", let role else { return false }
+        return ["AXBrowser", "AXList", "AXOutline", "AXTable", "AXScrollArea",
+                "AXGroup", "AXGrid", "AXCollection", "AXRow", "AXCell"].contains(role)
+    }
+
+    private nonisolated static func focusedDirectory(pid: pid_t, display: CGDirectDisplayID) -> URL? {
+        let app = AXUIElementCreateApplication(pid)
+        guard let window = axElementAttribute(app, kAXFocusedWindowAttribute),
+              let focus = axElementAttribute(app, kAXFocusedUIElementAttribute),
+              acceptsPasteFocus(window: axStringAttribute(window, kAXSubroleAttribute),
+                                role: axStringAttribute(focus, kAXRoleAttribute)),
+              let owner = enclosingWindow(for: focus), CFEqual(window, owner),
+              let raw = axAttribute(window, kAXPositionAttribute),
+              let size = axAttribute(window, kAXSizeAttribute),
+              CFGetTypeID(raw as CFTypeRef) == AXValueGetTypeID(),
+              CFGetTypeID(size as CFTypeRef) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero
+        var extent = CGSize.zero
+        guard AXValueGetValue(raw as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &extent),
+              CGDisplayBounds(display).intersects(CGRect(origin: origin, size: extent)),
+              let folder = parseLocalDirectoryURL(attributeValue: axAttribute(window, kAXDocumentAttribute), rejectPackages: true),
+              (try? folder.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == true,
+              let current = axElementAttribute(app, kAXFocusedWindowAttribute), CFEqual(window, current),
+              let active = axElementAttribute(app, kAXFocusedUIElementAttribute), CFEqual(focus, active)
+        else { return nil }
+        return folder
+    }
+
     private enum AXProbeOutcome: Sendable {
         case resolved(DropTargetResult)
         case finderNeedsAppleScriptFallback(windowNumber: Int, bounds: CGRect)

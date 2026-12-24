@@ -97,10 +97,14 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       return payload;
     })();
     let resetTimer = null;
+    // Once a Finder job owns its destination it no longer needs a keyboard
+    // gesture. Let pointer input and modifier releases continue during upload.
+    let releaseInput;
+    const consumed = new Promise(resolve => { releaseInput = () => resolve({ handled: true }); });
     let syncPromise;
     try {
       syncPromise = Promise.resolve(
-        onBeforePaste(ready, { ...options, signal: controller.signal, keepAlive: () => resetTimer?.() }),
+        onBeforePaste(ready, { ...options, signal: controller.signal, releaseInput, keepAlive: () => resetTimer?.() }),
       ).catch(() => false);
     } catch {
       syncPromise = Promise.resolve(false);
@@ -129,9 +133,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
             resetTimer = armTimer;
             armTimer();
           });
-          proceed = await Promise.race([syncPromise.catch(() => false), raceAbort]);
+          proceed = await Promise.race([syncPromise.catch(() => false), raceAbort, consumed]);
         }
-        if (generation === inputGeneration && !controller.signal.aborted && proceed !== false) command();
+        if (generation === inputGeneration && !controller.signal.aborted && proceed !== false && !proceed?.handled) command();
         else if (generation === inputGeneration) onCancel?.();
       } finally {
         resetTimer = null;
@@ -597,7 +601,8 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
           restoreFromPasteCatcher();
           resolvePaste(payload);
         },
-        timer: setTimeout(() => entry.resolve(undefined), 80),
+        // Never race a slow native file event against an async text-only read.
+        timer: setTimeout(() => entry.resolve(undefined), 700),
       };
       pendingPaste = entry;
       if (pasteCatcher && document.activeElement === stage) {
@@ -823,7 +828,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       };
       const clipboard = isClipboardShortcut(keyCode, bit, getHost?.()?.platform);
       if (onBeforePaste && clipboard === 'paste') {
-        paste(combo, undefined, () => {
+        paste(combo, pasteOptions.payload, () => {
           if (consumed.length) releaseLatchedCodes(consumed, emitKey);
         }, pasteOptions);
       }

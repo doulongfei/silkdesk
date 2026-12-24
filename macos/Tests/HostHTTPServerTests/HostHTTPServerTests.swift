@@ -40,8 +40,22 @@ final class HostHTTPServerTests: XCTestCase {
         let directory = uploads!
         let download = root.appendingPathComponent("download.bin")
         let transfer = await MainActor.run { PlatformTransfer() }
+        // The synchronous socket client can block XCTest's main thread.
+        // Prepare its test grant before starting the listener.
+        let paste = try await MainActor.run {
+            let ticket = try transfer.grants.issueFolder(directory.resolvingSymlinksInPath(), session: "test")
+            return try transfer.grants.upload(ticket: ticket, session: "test", transfer: transfer)
+        }
         server = HostHTTPServer(webRoot: webRoot, port: 0, handler: { request in
-            try .json([
+            if request.path == "/api/clipboard/upload" {
+                guard request.body.isEmpty, request.query["session"] == "test" else {
+                    return .error("Denied", status: 409)
+                }
+                var response = HostResponse(status: 200, headers: [:])
+                response.pasteUpload = paste
+                return response
+            }
+            return try .json([
                 "method": request.method, "path": request.path, "size": request.body.count,
                 "sha256": digest(request.body), "local": request.local, "direct": request.direct,
                 "clientIP": request.clientIP ?? "", "host": request.hostHeader ?? "",
@@ -254,6 +268,30 @@ final class HostHTTPServerTests: XCTestCase {
         XCTAssertEqual(response.json["destination"] as? String, "downloads")
         XCTAssertEqual(response.json["size"] as? Int, body.count)
         XCTAssertEqual(try Data(contentsOf: uploads.appendingPathComponent("lowercase.bin")), body)
+    }
+
+    func testScopedPasteStreamsAndIgnoresClientDestination() throws {
+        let body = payload(600 * 1024)
+        var headers = ["host": authority, "origin": origin, "content-length": String(body.count),
+                       "x-transfer-id": "batch-1", "x-relative-path": "report.bin",
+                       "x-destination": "clipboard", "x-destination-path": "/"]
+        for _ in 0..<2 {
+            let response = try request("/api/clipboard/upload?session=test", method: "POST", headers: headers, body: body)
+            XCTAssertEqual(response.status, 200)
+            XCTAssertEqual(response.json["destination"] as? String, "folder")
+            let name = try XCTUnwrap(response.json["path"] as? String)
+            XCTAssertEqual(try Data(contentsOf: uploads.appendingPathComponent(name)), body)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: uploads.path).count, 2)
+        headers["content-length"] = "0"
+        let denied = try request("/api/clipboard/upload?session=other", method: "POST", headers: headers)
+        XCTAssertEqual(denied.status, 409)
+        headers["x-relative-path"] = "..%2Fevil.bin"
+        let invalid = try request("/api/clipboard/upload?session=test", method: "POST", headers: headers)
+        XCTAssertEqual(invalid.status, 400)
+        headers["origin"] = "http://example.com"
+        let foreign = try request("/api/clipboard/upload?session=test", method: "POST", headers: headers)
+        XCTAssertEqual(foreign.status, 403)
     }
 
     func testLargeContentLengthStreamingUpload() async throws {

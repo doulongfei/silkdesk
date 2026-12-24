@@ -33,7 +33,7 @@ function makeTransferId() {
   return `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, destination, destPath = '', transferId, onProgress, onRegister, signal, timeoutMs = 0, onActivity }) {
+function sendUploadXhr({ loginID, uploadURL, file, isDir = false, name = '', relPath, destination, destPath = '', transferId, onProgress, onRegister, signal, timeoutMs = 0, onActivity }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(Object.assign(new Error(t('transfer.cancelled')), { aborted: true }));
@@ -61,7 +61,7 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
     };
     const onAbort = () => xhr.abort();
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    xhr.open('POST', '/api/files/upload');
+    xhr.open('POST', uploadURL || '/api/files/upload');
     if (loginID) xhr.setRequestHeader('X-Login-ID', loginID);
     const leafName = isDir ? (name || 'folder') : (file?.name || name || 'file');
     xhr.setRequestHeader('X-Filename', encodeURIComponent(leafName));
@@ -84,9 +84,13 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
       cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
-          resolve(JSON.parse(xhr.responseText));
+          const result = JSON.parse(xhr.responseText);
+          if (uploadURL && (result?.destination !== destination || typeof result.path !== 'string' ||
+              !result.path || result.size !== (isDir ? 0 : file.size))) throw Error();
+          resolve(result);
         } catch {
-          if (destination === 'clipboard') reject(new Error(t('transfer.uploadFailed')));
+          if (uploadURL) reject(Object.assign(Error(t('clip.unconfirmed')), { unknown: true }));
+          else if (destination === 'clipboard') reject(new Error(t('transfer.uploadFailed')));
           else resolve({ name: leafName, path: relPath || leafName });
         }
       } else {
@@ -95,12 +99,12 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
           const parsed = JSON.parse(xhr.responseText);
           if (parsed?.error) message = localizeError(parsed.error, parsed.code, xhr.status);
         } catch {}
-        reject(new Error(message));
+        reject(Object.assign(Error(message), { retryable: [429, 500, 503, 507].includes(xhr.status) }));
       }
     };
     xhr.onerror = () => {
       cleanup();
-      reject(new Error(t('transfer.networkError')));
+      reject(Object.assign(Error(t('transfer.networkError')), { unknown: true }));
     };
     xhr.onabort = () => {
       cleanup();
@@ -226,6 +230,33 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     pumpScheduler();
   }
 
+  // A failed paste releases the keyboard immediately. Retrying must never
+  // inject a delayed V into a different app or re-upload confirmed siblings.
+  function canRetry(job) {
+    return job.pasteJob && job.status === 'error' && job.failedFiles > 0 &&
+      job.items.filter(item => item.status === 'error' && item.retryable).length === job.failedFiles;
+  }
+
+  function retryJob(job) {
+    if (!jobs.includes(job) || !canRetry(job)) return;
+    try { job.check?.(); } catch { removeJob(job); return; }
+    for (const item of job.items) {
+      if (item.status !== 'error') continue;
+      item.status = 'pending';
+      item.uploadedBytes = 0;
+      item.retryable = false;
+    }
+    job.failedFiles = 0;
+    job.errorMessage = '';
+    job.status = 'running';
+    job.keepAlive = null;
+    job.lastSampleAt = performance.now();
+    job.speedBps = 0;
+    updateJobProgress(job);
+    job.lastSampleBytes = job.uploadedBytes;
+    pumpScheduler();
+  }
+
   function scheduleRenderQueue() {
     if (renderScheduled) return;
     renderScheduled = true;
@@ -250,7 +281,12 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     btn.textContent = '×';
     btn.onclick = () => cancelJob(job);
 
-    top.append(badge, title, btn);
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'tqRetry';
+    retry.textContent = t('clip.retryFiles');
+    retry.onclick = () => retryJob(job);
+    top.append(badge, title, retry, btn);
 
     const track = document.createElement('div');
     track.className = 'tqTrack';
@@ -266,7 +302,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     meta.append(metaLeft, metaRight);
 
     row.append(top, track, meta);
-    return { row, badge, title, btn, fill, metaLeft, metaRight };
+    return { row, badge, title, retry, btn, fill, metaLeft, metaRight };
   }
 
   function updateJobRow(entry, job) {
@@ -278,6 +314,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     const badgeText = destinationBadgeLabel(job);
     if (entry.badge.textContent !== badgeText) entry.badge.textContent = badgeText;
 
+    entry.retry.hidden = !canRetry(job);
     const titleText = jobTitle(job);
     if (entry.title.textContent !== titleText) {
       entry.title.textContent = titleText;
@@ -399,6 +436,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
         job.keepAlive?.();
         job.pasted = await commitDroppedFiles(paths, job.autoPaste, {
           signal: job.controller.signal, sessionKey: job.sessionKey, loginID: job.loginID,
+          scopedPaste: Boolean(job.uploadURL),
         });
       } catch (err) {
         job.failedFiles++;
@@ -410,6 +448,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
 
     if (job.failedFiles > 0) {
       job.status = 'error';
+      if (job.pasteJob && job.items.some(item => item.unknown)) job.errorMessage = t('clip.unconfirmed');
       job.finish(false);
       job.showInQueue = true;
       scheduleRenderQueue();
@@ -467,7 +506,8 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
       let xhrRef = null;
       sendUploadXhr({
         loginID: job.loginID,
-        timeoutMs: job.silent ? 10000 : 0, onActivity: job.keepAlive,
+        uploadURL: job.uploadURL,
+        timeoutMs: job.pasteJob || job.silent ? 10000 : 0, onActivity: job.keepAlive,
         file: item.file,
         isDir: Boolean(item.isDir),
         name: item.name,
@@ -508,6 +548,8 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
         .catch((err) => {
           if (job.status !== 'running') return;
           item.status = 'error';
+          item.retryable = !!err.retryable;
+          item.unknown = err.unknown || err.timedOut;
           job.failedFiles++;
           if (!job.errorMessage) job.errorMessage = err.message;
           updateJobProgress(job);
@@ -523,7 +565,8 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     }
   }
 
-  function enqueueDropJob(items, topLevelNames, destination, { loginID, sessionKey, destPath = '', targetLabel = '', autoPaste = null, signal, keepAlive, silent = false } = {}) {
+  function enqueueDropJob(items, topLevelNames, destination, { loginID, sessionKey, destPath = '', targetLabel = '', autoPaste = null,
+    signal, keepAlive, silent = false, pasteJob = false, uploadURL, check } = {}) {
     if (!items.length || signal?.aborted) return Promise.resolve(false);
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
@@ -554,7 +597,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
       speedBps: 0,
       etaSec: null,
       xhrs: new Set(),
-      finish, keepAlive, silent,
+      finish, keepAlive, silent, pasteJob, uploadURL, check,
       showInQueue: isLargeOrMany,
       queueTimer: null,
       dismissTimer: null,
@@ -577,6 +620,17 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     return done.finally(() => signal?.removeEventListener('abort', cancel));
   }
 
+  enqueueDropJob.cancelPastes = () => {
+    cancelling = true;
+    try {
+      for (const job of [...jobs]) {
+        if (!job.pasteJob) continue;
+        cancelJob(job);
+        if (jobs.includes(job)) removeJob(job);
+      }
+    } finally { cancelling = false; }
+    pumpScheduler();
+  };
   enqueueDropJob.cancelAll = () => {
     cancelling = true;
     try {

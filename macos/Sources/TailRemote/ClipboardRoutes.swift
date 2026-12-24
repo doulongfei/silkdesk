@@ -1,0 +1,63 @@
+import Foundation
+
+extension HostController {
+    func clipboardSession(_ req: HostRequest) throws -> String {
+        if req.local && req.query["session"] == nil { return "local" }
+        guard let id = req.query["session"], !id.isEmpty,
+              media.clipboardReady(id), !media.privacy.inputPaused else {
+            throw PlatformError("Clipboard session unavailable.", status: 409)
+        }
+        try authorizeSessionAccess(req, sessionID: id)
+        return id
+    }
+
+    func clipboardResponse(_ req: HostRequest) async throws -> HostResponse {
+        let session = try clipboardSession(req)
+        let revision = transfer.revision
+        if let expected = req.query["revision"], UInt32(expected) != revision {
+            throw ClipboardContent.changed
+        }
+        switch (req.method, req.path) {
+        case ("GET", "/api/clipboard"):
+            if req.local && req.query["session"] == nil && req.query["types"] == nil {
+                return try .json(["text": transfer.clipboardText()])
+            }
+            let types = Set((req.query["types"] ?? "text").split(separator: ",").map(String.init))
+            return try .json(transfer.snapshot(session: session, types: types))
+        case ("POST", "/api/clipboard"):
+            let result = try await handleClipboardPost(req)
+            _ = try clipboardSession(req)
+            var fields = result as? [String: Any] ?? [:]
+            fields["revision"] = transfer.revision
+            fields["ok"] = true
+            return try .json(fields)
+        case ("GET", "/api/clipboard/png"), ("POST", "/api/clipboard/png"):
+            let upload = req.method == "POST"
+            guard upload || req.query["revision"] != nil else { throw ClipboardContent.changed }
+            guard transfer.processingImages.insert(session).inserted else {
+                throw PlatformError("Image in progress.", status: 409)
+            }
+            defer { transfer.processingImages.remove(session) }
+            let source = try upload ? req.body : transfer.imageSource()
+            let png = try await HTTPFileIO.run { try ClipboardContent.png(source, upload: upload) }
+            _ = try clipboardSession(req)
+            guard revision == transfer.revision else { throw ClipboardContent.changed }
+            if upload {
+                try transfer.setClipboardPNG(png)
+                return try .json(["ok": true, "revision": transfer.revision] as [String: Any])
+            }
+            return HostResponse(status: 200, type: "image/png", body: png)
+        case ("GET", "/api/clipboard/download"):
+            var response = try await transfer.grants.download(req.query["token"] ?? "", session: session)
+            _ = try clipboardSession(req)
+            if let auth = req.directAccess?.authID, let active = response.file?.authorized {
+                response.file?.authorized = { [sessionManager] in
+                    active() && sessionManager?.lease(auth) != nil
+                }
+            }
+            return response
+        default:
+            throw PlatformError("Unknown clipboard request.", status: 404)
+        }
+    }
+}

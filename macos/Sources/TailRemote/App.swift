@@ -125,12 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     )
                 }
             },
-            downloadLookup: { [host] token in
-                await MainActor.run {
-                    guard let entry = host.transfer.download(for: token) else { return nil }
-                    return (entry.url, entry.name)
-                }
-            },
+            // Clipboard downloads are served by the session-aware HostController route.
+            downloadLookup: { _ in nil },
             localKeyURL: uiTestMode ? nil : LocalKeyStore.defaultURL
         )
         host.monitorDirect(server.directSessions)

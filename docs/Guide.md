@@ -4,7 +4,14 @@
 
 ## 从旧版 SilkDesk 升级
 
-旧正式版和 Beta 版可直接更新到 1.2.0。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.2.0`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+旧正式版和 Beta 版可直接更新到 1.3.1。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.3.1`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+
+**使用自动 HTTPS 时**，更新前在「LAN / VPN → 网络与安全 → 证书管理」记下原根证书的 SHA-256 指纹。
+
+- **已完成迁移的网关**会复用本地密钥。[从 v1.3.0 在线升级到 v1.3.1 的实机验证](Permissions-Upgrade.zh-CN.md#实机验证)中，macOS 未再要求访问「SilkDesk LAN」。更新后请用原地址连接，核对指纹，完全退出再打开 SilkDesk 复查。
+- **首次迁移时**，若系统询问是否允许访问「SilkDesk LAN」，先确认请求来自 SilkDesk，再允许读取。若 HTTPS 未就绪，请在「证书管理」点「修复 HTTPS」。请保留原钥匙串项目和根证书。
+
+[迁移验证和排查](Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示)
 
 ## 首次安装
 
@@ -22,8 +29,8 @@
 
 ```sh
 # 只执行与下载文件对应的命令
-shasum -a 256 SilkDesk-1.2.0-arm64.dmg
-shasum -a 256 SilkDesk-1.2.0-x86_64.dmg
+shasum -a 256 SilkDesk-1.3.1-arm64.dmg
+shasum -a 256 SilkDesk-1.3.1-x86_64.dmg
 codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 ```
 

@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "新增 Intel Mac 安装包。双屏切换会等目标画面就绪再恢复输入，手动锁定立即遮挡本页，取消传输会停止后续提交。改进键鼠积压、采集配置失败和音频设备切换时的恢复。保持原应用签名与权限设置。请先保存工作并结束远程会话。",
-  "en": "Now available for Intel Macs. Display switches wait for the new picture, manual locking shields the tab immediately, and cancelling transfers stops pending commits. Improved input, capture and mute recovery. The signing identity is unchanged. Save your work and end remote sessions before updating."
+  "zh-Hans": "本次维护更新沿用 v1.3.0 的功能与签名。已迁移的自动 HTTPS 网关直接复用本地密钥，无需再次授权读取「SilkDesk LAN」。尚未迁移的旧版可能需要允许读取一次。请先结束远程会话，在被控 Mac 旁更新。重启后请用原地址连接并核对原有权限。",
+  "en": "This maintenance release keeps the features and signing identity of v1.3.0. Automatic HTTPS reuses the local key after migration. An older installation may still need one approval to read the SilkDesk LAN keychain item. End remote sessions and update at the host Mac. After restart, reconnect to the same address and check your permissions."
 }

@@ -91,9 +91,9 @@ final class HostController {
             if count > 0 { self?.cancelDisplayRestore() }
             self?.transfer.setWatching(count > 0)
         }
-        transfer.onClipboardEvent = { [weak engine] frame in
-            engine?.broadcastBinary(frame)
-        }
+        engine.onCopyShortcut = { [weak self] in self?.transfer.copyShortcut() }
+        engine.onSessionClosed = { [weak self] id in self?.transfer.grants.revoke(id) }
+        transfer.onClipboardEvent = { [weak engine] frame in engine?.notifyClipboardChange(frame) }
         AppUpdater.shared.onStateChanged = { [weak engine] update in
             if let frame = BinaryControlFrame.encodeHostUpdate(from: update) {
                 engine?.broadcastBinary(frame)
@@ -302,8 +302,11 @@ final class HostController {
                 return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
             }
             if !req.local && media.privacy.inputPaused &&
-                ["/api/clipboard", "/api/drop-target"].contains(req.path) {
+                (req.path.hasPrefix("/api/clipboard") || req.path == "/api/drop-target") {
                 throw PlatformError("Privacy transition in progress.", status: 409)
+            }
+            if req.path == "/api/clipboard" || req.path.hasPrefix("/api/clipboard/") {
+                return try await clipboardResponse(req)
             }
             if let syncPayload = try handleSyncRoute(req) {
                 return try .json(syncPayload)
@@ -364,8 +367,6 @@ final class HostController {
                 response = stats
             case ("GET", "/api/drop-target"), ("POST", "/api/drop-target"):
                 response = try await handleDropTarget(req)
-            case ("POST", "/api/clipboard"):
-                response = try await handleClipboardPost(req)
             case ("POST", "/api/displays"):
                 response = try await handleDisplaysPost(req)
             case ("DELETE", let p) where p.hasPrefix("/api/displays/"):

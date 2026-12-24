@@ -13,6 +13,7 @@ enum BinaryControlFrame: Equatable {
     case clipboardFile([ClipboardFileRecord])
     case sasResult(Bool)
     case clipboardRich
+    case clipboardChange(UInt32)
     case hostUpdate(stateCode: UInt8, progressPct: UInt8, available: String, error: String, notes: String)
 
     static let maxClipboardFileRecords = 32
@@ -102,6 +103,13 @@ enum BinaryControlFrame: Equatable {
 
     static func encodeSASResult(_ ok: Bool) -> Data {
         Data([0x14, ok ? 1 : 0])
+    }
+
+    // Send only a revision. Contents are fetched by an authorized viewer on demand.
+    static func encodeClipboardChange(_ revision: UInt32) -> Data {
+        var data = Data([0x17])
+        appendUInt32LE(revision, to: &data)
+        return data
     }
 
     static func encodeClipboardRich() -> Data {
@@ -223,6 +231,9 @@ enum BinaryControlFrame: Equatable {
                 return .sasResult(base[1] != 0)
             case 0x15:
                 return .clipboardRich
+            case 0x17:
+                guard count == 5 else { return nil }
+                return .clipboardChange(readUInt32LE(base, at: 1))
             case 0x16:
                 guard count >= 9 else { return nil }
                 let stateCode = base[1]

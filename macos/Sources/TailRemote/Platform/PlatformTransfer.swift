@@ -6,11 +6,9 @@ import UniformTypeIdentifiers
 /// Manages bidirectional clipboard sync and tokenized file transfers on macOS.
 @MainActor
 final class PlatformTransfer {
-    struct DownloadEntry {
-        let url: URL
-        let name: String
-        let size: Int64
-    }
+    let grants = ClipboardGrants()
+    var processingImages: Set<String> = []
+    private var fastPoll: Task<Void, Never>?
 
     nonisolated static let maxClipboardTextBytes = 2 * 1024 * 1024
     nonisolated static let maxRelativePathDepth = 32
@@ -25,8 +23,6 @@ final class PlatformTransfer {
         didSet { lastChangeCount = pasteboard.changeCount }
     }
     private var lastChangeCount = NSPasteboard.general.changeCount
-    private var downloads: [String: DownloadEntry] = [:]
-    private var downloadOrder: [String] = []
     private struct DirReservationEntry {
         let resolved: String
         var lastUsed: TimeInterval
@@ -57,12 +53,15 @@ final class PlatformTransfer {
                 Task { @MainActor in self?.pollPasteboard() }
             }
         } else {
+            fastPoll?.cancel()
+            fastPoll = nil
+            grants.revokeAll()
             timer?.invalidate()
             timer = nil
         }
     }
 
-    private func isConcealedPasteboard(_ pb: NSPasteboard) -> Bool {
+    func isConcealedPasteboard(_ pb: NSPasteboard) -> Bool {
         let types = pb.types ?? []
         return types.contains(Self.concealedPasteboardType) || types.contains(Self.transientPasteboardType)
     }
@@ -86,17 +85,31 @@ final class PlatformTransfer {
               textBytes + htmlBytes <= Self.maxClipboardTextBytes else {
             throw PlatformError("Clipboard content exceeds 2 MB limit.", status: 413)
         }
-        let pb = pasteboard
-        pb.clearContents()
+        let item = NSPasteboardItem()
         if let html, !html.isEmpty {
-            pb.setString(html, forType: .html)
+            guard item.setString(html, forType: .html) else { throw Self.writeError }
         }
-        if let text, !text.isEmpty {
-            pb.setString(text, forType: .string)
-        } else if (html == nil || html?.isEmpty == true), let text {
-            pb.setString(text, forType: .string)
+        if let text {
+            guard item.setString(text, forType: .string) else { throw Self.writeError }
         }
-        lastChangeCount = pb.changeCount
+        try writeItems([item])
+    }
+
+    static var writeError: PlatformError {
+        PlatformError("Clipboard write failed.", status: 409)
+    }
+
+    private func writeItems(_ items: [NSPasteboardWriting]) throws {
+        guard !items.isEmpty else { throw Self.writeError }
+        pasteboard.clearContents()
+        defer { lastChangeCount = pasteboard.changeCount }
+        guard pasteboard.writeObjects(items) else { throw Self.writeError }
+    }
+
+    func setClipboardPNG(_ data: Data) throws {
+        let item = NSPasteboardItem()
+        guard item.setData(data, forType: .png) else { throw Self.writeError }
+        try writeItems([item])
     }
 
     nonisolated static func isValidTransferId(_ id: String) -> Bool {
@@ -332,24 +345,21 @@ final class PlatformTransfer {
         return items
     }
 
-    func writeClipboardFiles(_ items: [ResolvedClipboardFile]) {
-        guard !items.isEmpty else { return }
-        let pb = pasteboard
-        pb.clearContents()
-        // For a single PNG/JPEG screenshot, also place image representation so chat/design apps paste inline.
-        if items.count == 1, items[0].isRegularFile,
+    func writeClipboardFiles(_ items: [ResolvedClipboardFile], imageFallback: Bool = false) throws {
+        // Only legacy viewers staged screenshots as files. A Finder image file stays a file.
+        if imageFallback, items.count == 1, items[0].isRegularFile,
            ["png", "jpg", "jpeg", "webp", "gif"].contains(items[0].url.pathExtension.lowercased()),
            let image = NSImage(contentsOf: items[0].url) {
-            pb.writeObjects([image, items[0].url as NSURL])
+            try writeItems([image, items[0].url as NSURL])
         } else {
-            pb.writeObjects(items.map { $0.url as NSURL })
+            try writeItems(items.map { $0.url as NSURL })
         }
-        lastChangeCount = pb.changeCount
     }
 
-    func setClipboardFiles(_ filenames: [String]) throws {
+    func setClipboardFiles(_ filenames: [String], imageFallback: Bool = false) throws {
         let items = try resolveClipboardFiles(filenames)
-        writeClipboardFiles(items)
+        guard items.count == filenames.count else { throw Self.writeError }
+        try writeClipboardFiles(items, imageFallback: imageFallback)
     }
 
     private nonisolated func resolveOrReserveTopDir(
@@ -531,87 +541,27 @@ final class PlatformTransfer {
         }
     }
 
-    func download(for token: String) -> DownloadEntry? {
-        downloads[token]
+    var revision: UInt32 { UInt32(truncatingIfNeeded: pasteboard.changeCount) }
+
+    func copyShortcut() {
+        fastPoll?.cancel()
+        fastPoll = Task { @MainActor [weak self] in
+            for delta in [30, 50, 80] {
+                do { try await Task.sleep(for: .milliseconds(delta)) } catch { return }
+                guard let self, self.timer != nil else { return }
+                if self.pollPasteboard() { return }
+            }
+        }
     }
 
-    static func htmlContainsMedia(_ html: String) -> Bool {
-        html.range(
-            of: #"<(?:img|svg|picture|canvas|video|object)\b|data:image/"#,
-            options: [.regularExpression, .caseInsensitive]
-        ) != nil
-    }
-
-    func pollPasteboard() {
-        let pb = pasteboard
-        let current = pb.changeCount
-        guard current != lastChangeCount else { return }
+    @discardableResult
+    func pollPasteboard() -> Bool {
+        let current = pasteboard.changeCount
+        guard current != lastChangeCount else { return false }
         lastChangeCount = current
-
-        // Check for copied file URLs first (Finder ⌘C).
-        if isConcealedPasteboard(pb) {
-            return
-        }
-        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-           !urls.isEmpty {
-            let maxClipboardExportFiles = 16
-            let maxScanUrls = 64
-            let maxDownloadEntries = 64
-            var exported: [(token: String, entry: DownloadEntry)] = []
-            for url in urls.prefix(maxScanUrls) {
-                if exported.count >= maxClipboardExportFiles { break }
-                var isDir: ObjCBool = false
-                if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
-                   let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-                   let size = attrs[.size] as? Int64, size > 0 {
-                    let token = UUID().uuidString
-                    let entry = DownloadEntry(url: url, name: url.lastPathComponent, size: size)
-                    exported.append((token: token, entry: entry))
-                }
-            }
-            if !exported.isEmpty {
-                for item in exported {
-                    while downloadOrder.count >= maxDownloadEntries {
-                        let oldest = downloadOrder.removeFirst()
-                        downloads.removeValue(forKey: oldest)
-                    }
-                    downloads[item.token] = item.entry
-                    downloadOrder.append(item.token)
-                }
-                let records = exported.map { item in
-                    BinaryControlFrame.ClipboardFileRecord(
-                        size: UInt64(max(0, item.entry.size)),
-                        token: item.token,
-                        name: item.entry.name
-                    )
-                }
-                if let frame = BinaryControlFrame.encodeClipboardFiles(records) {
-                    onClipboardEvent?(frame)
-                }
-                return
-            }
-        }
-
-        let types = pb.types ?? []
-        let hasImageOrAttachment = types.contains { type in
-            type == .png || type == .tiff || type == .pdf || type == .rtfd ||
-            UTType(type.rawValue)?.conforms(to: .image) == true
-        }
-        let htmlHasMedia = !hasImageOrAttachment && (pb.string(forType: .html).map(Self.htmlContainsMedia) == true)
-        let text = pb.string(forType: .string)
-        let hasNonEmptyText = text.map { !$0.isEmpty } ?? false
-        if hasImageOrAttachment || htmlHasMedia || (!types.isEmpty && !hasNonEmptyText) {
-            onClipboardEvent?(BinaryControlFrame.encodeClipboardRich())
-            return
-        }
-
-        if let text, !text.isEmpty, text.utf8.count <= Self.maxClipboardTextBytes {
-            if text.utf8.count <= 64 * 1024 {
-                onClipboardEvent?(BinaryControlFrame.encodeClipboardText(text))
-            } else {
-                onClipboardEvent?(BinaryControlFrame.encodeClipboardTextFetch())
-            }
-        }
+        guard !isConcealedPasteboard(pasteboard) else { return true }
+        onClipboardEvent?(BinaryControlFrame.encodeClipboardChange(UInt32(truncatingIfNeeded: current)))
+        return true
     }
 
     private nonisolated static func pruneOldClipboardFiles() {

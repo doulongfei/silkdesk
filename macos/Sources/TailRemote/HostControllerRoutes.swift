@@ -48,8 +48,6 @@ extension HostController {
             try authorizeSessionAccess(req, sessionID: sessionID)
             media.close(sessionID: sessionID)
             return [:] as [String: String]
-        case ("GET", "/api/clipboard"):
-            return ["text": transfer.clipboardText()]
         default:
             return nil
         }
@@ -383,6 +381,7 @@ extension HostController {
            let normY = JSONObject.double(payload, "y"),
            normX.isFinite, normY.isFinite {
             let resolved = try transfer.resolveClipboardFiles(files)
+            guard resolved.count == files.count else { throw PlatformTransfer.writeError }
             let displayID = (payload["display"] as? String).flatMap { displays.resolve($0) } ?? CGMainDisplayID()
             let result = await nativeFileDrag.performDropWithFallback(
                 urls: resolved.map(\.url),
@@ -391,7 +390,8 @@ extension HostController {
                 displayID: displayID
             ) { [weak self] in
                 guard let self else { return false }
-                self.transfer.writeClipboardFiles(resolved)
+                guard (try? self.clipboardSession(req)) != nil,
+                      (try? self.transfer.writeClipboardFiles(resolved)) != nil else { return false }
                 return await self.pasteAtAction(normX, normY, displayID)
             }
             if result.pending {
@@ -399,7 +399,7 @@ extension HostController {
             }
             return ["pasted": result.pasted, "dropped": result.dropped]
         }
-        try transfer.setClipboardFiles(files)
+        try transfer.setClipboardFiles(files, imageFallback: req.query["session"] == nil)
         return [:] as [String: String]
     }
 

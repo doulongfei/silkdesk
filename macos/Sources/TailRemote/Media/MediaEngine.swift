@@ -85,6 +85,8 @@ final class MediaEngine {
     private nonisolated(unsafe) var displayReconfigRegistered = false
     private var captureRestartTask: Task<Void, Never>?
     var onAllSessionsClosed: (() -> Void)?
+    var onCopyShortcut: (() -> Void)?
+    var onSessionClosed: ((String) -> Void)?
     var onSessionCountChanged: ((Int) -> Void)?
 
     deinit {
@@ -332,6 +334,7 @@ final class MediaEngine {
             }
             return true
         }
+        session.onCopyShortcut = onCopyShortcut
         session.manager = sessionManager
         session.wireCallbacks()
 
@@ -442,6 +445,12 @@ final class MediaEngine {
         }
     }
 
+    func clipboardReady(_ id: String) -> Bool { sessions[id]?.clipboardReady == true }
+
+    func notifyClipboardChange(_ frame: Data) {
+        for session in sessions.values where session.clipboardReady { session.sendBinary(frame) }
+    }
+
     func broadcastBinary(_ data: Data) {
         for session in sessions.values {
             session.sendBinary(data)
@@ -495,6 +504,7 @@ final class MediaEngine {
     func close(sessionID: String, reason: PrivacyEndReason = .transport) {
         let removed = sessions.removeValue(forKey: sessionID)
         removed?.shutdown()
+        if removed != nil { onSessionClosed?(sessionID) }
         if removed != nil { privacy.disconnected(sessionID, reason: reason) }
         updateActivity()
         if removed != nil && sessions.isEmpty {
@@ -518,6 +528,13 @@ private final class ActiveSession {
     let directAccess: DirectAccess?
     let clientID: String?
     private let controls: PlatformInputSession
+
+    var onCopyShortcut: (() -> Void)?
+    var clipboardReady: Bool {
+        guard !closed, connected, !waitingForScreen, capture.privacy?.inputPaused != true else { return false }
+        if let auth = directAccess?.authID { return manager?.lease(auth) != nil }
+        return true
+    }
 
     var privacyConnected: (() -> Bool)?
     var didFinish: (() -> Void)?
@@ -775,6 +792,10 @@ private final class ActiveSession {
                     } else if self.manager?.lease(id) == nil { return }
                 }
                 self.controls.handle(data)
+                if first == 0x05, case let .key(true, mods, false, code)? = BinaryInputFrame.decode(data),
+                   mods & 15 == 8, code == "KeyC" || code == "KeyX" {
+                    self.onCopyShortcut?()
+                }
                 // Acknowledge delivery to the input handler, not a change of frontmost app.
                 if first == 0x05, case let .key(_, mods, false, "Tab")? = BinaryInputFrame.decode(data), mods & 8 != 0 {
                     let suffix = request.map { ":" + String($0.id) } ?? ""

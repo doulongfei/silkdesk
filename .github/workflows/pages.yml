@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        install: [fresh, beta2]
+        install: [fresh, previous, beta2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -140,6 +140,9 @@ jobs:
             start=1.0.0-beta.2
             digest=b46113a0813732e34bf2d5b6528b48de3191572a597757a2b42baf78cf284076
             live_feed "$primary" beta.json
+          elif [[ $INSTALL == previous ]]; then
+            start=1.0.0
+            digest=90739eeaea3de2f9825c9509045ec40f17e851b4891dee5d46c5c600d6d9cbf5
           fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$start"
           dmg="$RUNNER_TEMP/released.dmg"
@@ -147,7 +150,8 @@ jobs:
           test "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" = "$digest"
           mount="$RUNNER_TEMP/image"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
-          app="$RUNNER_TEMP/SilkDesk.app"
+          app=/Applications/SilkDesk.app
+          [[ $RUNNER_ENVIRONMENT == github-hosted && ! -e "$app" && ! -L "$app" ]]
           ditto "$mount/SilkDesk.app" "$app"
           hdiutil detach "$mount"
           pin=$(cat macos/Packaging/PreviewSigning.sha256)
@@ -166,7 +170,20 @@ jobs:
             if "$bin" permissions >/dev/null; then break; fi
             sleep 1
           done
-          "$bin" permissions >/dev/null
+          snapshot() {
+            local phase=$1
+            sleep 3
+            "$bin" permissions | grep -E '^(control|screen|launchAtLogin|remoteUnlock)=' | tee "$RUNNER_TEMP/$phase.status"
+            test "$(wc -l < "$RUNNER_TEMP/$phase.status")" -eq 4
+            # Only retain SilkDesk record IDs on the disposable runner. Never
+            # print the background database or modify user approval settings.
+            sudo -n /usr/bin/sfltool dumpbtm | awk '
+              $1 == "UUID:" {uuid=$2}
+              $1 == "Identifier:" && $2 ~ /^([0-9]+\.)?org\.eu\.doufei\.silkdesk(\.daemon)?$/ {print $2,uuid}' |
+              sort > "$RUNNER_TEMP/$phase.records"
+            echo "SilkDesk service records ($phase): $(wc -l < "$RUNNER_TEMP/$phase.records")"
+          }
+          snapshot before
           if [[ $start != "$version" ]]; then
             "$bin" update | tee "$RUNNER_TEMP/upgrade"
             grep -Fx "Updating $start -> $version..." "$RUNNER_TEMP/upgrade"
@@ -179,8 +196,17 @@ jobs:
               exit 1
             fi
             bash macos/preview-verify.sh "$pin" "$app"
-            "$bin" permissions >/dev/null
             trap '"$bin" stop >/dev/null || true' EXIT
+            snapshot after
+            for key in screen control launchAtLogin remoteUnlock; do
+              prior=$(grep "^$key=" "$RUNNER_TEMP/before.status")
+              case "$prior" in
+                *=enabled|*=requiresApproval|*=allowed)
+                  grep -Fxq "$prior" "$RUNNER_TEMP/after.status" || { echo "$key changed"; exit 1; } ;;
+                *) echo "$key had no grant or pending approval to test." ;;
+              esac
+            done
+            cmp "$RUNNER_TEMP/before.records" "$RUNNER_TEMP/after.records"
           fi
           test "$(installed)" = "$version"
           if /usr/libexec/PlistBuddy -c 'Print :SilkDeskPreview' "$app/Contents/Info.plist" &>/dev/null; then exit 1; fi

@@ -42,11 +42,17 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 发布 macOS 正式版
 
-1. 更新 `brand/product.json` 和 `brand/notes.json`，运行 `python3 scripts/brand.py`。提交版本改动后，确认同一 main 提交的 CI Checks 和 SilkDesk macOS 都成功。需要在 Intel 运行器交叉编译时，在提交消息中加入 `[cross-arm64]`。后续 Verify Apple Silicon installer 会独立检查原生启动与本机权限诊断。若有可用的上一份构建，还会让两套应用互相验证签名要求。
+1. 更新 `brand/product.json` 和 `brand/notes.json`，运行 `python3 scripts/brand.py`。提交版本改动后，确认同一 main 提交的 CI Checks、SilkDesk macOS 和 Verify macOS service continuity 全部成功。需要在 Intel 运行器交叉编译时，在提交消息中加入 `[cross-arm64]`。后续 Verify Apple Silicon installer 会独立检查原生启动与本机权限诊断。发布前把 `verify-arm64.yml` 的对照 ZIP 和 `pages.yml` 的 previous 对照 DMG 更新为上一正式版，固定各自的 SHA-256。原生验证会对比两版的签名要求和后台服务配置。
 2. 从该次构建下载 `SilkDesk-macOS-arm64` 产物。核对运行编号、代码提交和 SHA-256，在解压目录的上一级执行 `EXPECTED_COMMIT=完整提交号 node scripts/sign-feed.mjs verify dist`。签名清单和两个包必须一致。仅测试权限继承时用手动构建的 pair 选项，这组镜像不用于发布。
 3. 等待原生启动与签名兼容检查通过。审查后单独提交 `releases/approved-stable.json`。记录 `version`、40 位 `commit`、数字 `buildRun`、`dmgSHA256` 和以清单文件名为键的 `feedSHA256` 对象。摘要来自同一份 SHA256SUMS。工作流核对主分支、提交、测试及签名，使用原产物发布 GitHub Latest 并回读验证。发布作业没有签名密钥。
-4. 在线确认 Release 的 DMG 和 ZIP 可下载，再把同一构建的 `stable.json`、`beta.json` 原样放入 `site/updates/`，更新首页版本号、下载链接及摘要。Beta 客户端仅接受签名内容标明 Beta 通道的清单。两份清单各自签名并指向同一个正式版 ZIP。Pages 部署前核对公开文件和签名，部署后从新旧域名回读，在临时 Mac 上验证正式版全新安装和从 Beta 2 在线升级。
+4. 在线确认 Release 的 DMG 和 ZIP 可下载，再把同一构建的 `stable.json`、`beta.json` 原样放入 `site/updates/`，更新首页版本号、下载链接及摘要。Beta 客户端仅接受签名内容标明 Beta 通道的清单。两份清单各自签名并指向同一个正式版 ZIP。Pages 部署前核对公开文件和签名，部署后从新旧域名回读，在临时 Mac 上验证正式版全新安装、上一正式版及 Beta 2 的在线升级。
 5. 通过现有设备检查更新。在可现场操作的 Mac 上确认重启后的版本、录屏、辅助功能、HTTPS 和双屏切换，再扩大测试。证书或签名密钥遗失时，先停发更新，明确新的信任方式与人工重装步骤。
+
+## 后台服务升级测试
+
+`tests/macos/test-service-update.sh` 仅在 GitHub 托管的临时 Mac 上运行。它使用单独生成的测试身份和实际安装代码，在 macOS 15 与 26 分别验证登录项已启用、后台服务等待批准两种状态。测试会比较应用目录标识、服务状态、后台记录的标识和数量，并确认新版启动。不会调用重置命令，也不代替管理员批准。
+
+官网部署后的在线测试使用公开安装包。临时账户若没有既有授权，日志会标注该项未覆盖。真实设备还需确认已批准的锁屏输入、登录自启和录屏。请记录重启后的原始状态再处理系统提示，避免覆盖现场。
 
 ## 上游变更的人工审核
 

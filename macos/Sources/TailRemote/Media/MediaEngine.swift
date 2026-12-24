@@ -45,7 +45,6 @@ final class MediaEngine {
     }
 
     func emergencyDisconnect() {
-        sessionManager?.reset()
         for id in Array(sessions.keys) {
             sessions[id]?.sendMessage("privacy-emergency")
             close(sessionID: id, explicit: true)
@@ -686,6 +685,9 @@ private final class ActiveSession {
             let data = request?.key ?? packet
             if let first = data.first, first >= 0x01 && first <= 0x08 {
                 guard self.connected, self.capture.privacy?.inputPaused != true else { return }
+                if first == 0x05, self.capture.privacy?.reservesExit == true,
+                   case let .key(true, modifiers, _, "KeyP")? = BinaryInputFrame.decode(data),
+                   modifiers & 7 == 7 { return }
                 if let id = self.directAccess?.authID {
                     guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
                 }

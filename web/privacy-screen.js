@@ -13,7 +13,7 @@ export function privacyView(data) {
   const ready = state === 'off' || complete;
   return {
     state, complete,
-    toggle: permitted && (state === 'off' || removable) ? (state === 'off' ? 'enable' : 'disable') : null,
+    toggle: permitted && (state === 'off' || (state === 'failed' && data?.automatic) || removable) ? (state === 'off' || (state === 'failed' && data?.automatic) ? 'enable' : 'disable') : null,
     canLock: permitted && ready && sole && data.systemLock !== 'pending',
     audio: permitted && ready && sole && (data.managedMute || (data.muteAvailable && !data.muted))
       ? (data.managedMute ? 'restore' : 'mute') : null,
@@ -60,7 +60,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
   let data, pending, controls;
   function current() {
     const session = getCurrent();
-    return getHost()?.privacyScreen && session?.id && session.pc?.connectionState === 'connected' ? session : null;
+    return navigator.onLine !== false && getHost()?.privacyScreen && session?.id && session.pc?.connectionState === 'connected' ? session : null;
   }
   const monitor = createPrivacyMonitor({
     current,
@@ -79,9 +79,18 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     const session = current();
     if (!session || !action || pending) return;
     if (['disable', 'disconnect'].includes(action) && !window.confirm(t('shield.confirm.' + action))) return;
+    // Retire this viewer synchronously. The peer may close before HTTP returns,
+    // and a lost response must never trigger an automatic reconnection.
+    if (action === 'disconnect') {
+      const result = monitor.request(action);
+      closePanel();
+      disconnect();
+      monitor.bind();
+      await result;
+      return;
+    }
     const result = await monitor.request(action);
     if (current() !== session) return;
-    if (action === 'disconnect' && result?.ok) { closePanel(); disconnect(); return; }
     if (!result) showToast(t('shield.unknown'), 4500);
     else if (['enable', 'disable', 'lock'].includes(action)) setTimeout(tick, 550);
   }
@@ -100,7 +109,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     const { status, toggle, hint, audio, lock, end } = controls;
     status.textContent = text;
     status.dataset.state = view.state;
-    toggle.textContent = t(view.state === 'off' || !data ? 'shield.enable' : 'shield.disable');
+    toggle.textContent = t(view.toggle === 'enable' || view.state === 'off' || !data ? 'shield.enable' : 'shield.disable');
     toggle.disabled = !view.toggle;
     audio.textContent = t(data?.managedMute ? 'shield.restore' : data?.muted ? 'shield.muted' : 'shield.mute');
     audio.disabled = !view.audio;

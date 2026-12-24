@@ -968,7 +968,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     """Use Mac client hints and installed-window CSS with real DOM fullscreen in Chromium."""
     saved = dict(status_state)
     status_state.update(MOCK_STATUS)
-    status_state.update(platform="macos", appSwitchAck=1, directLock=True, displays=[
+    status_state.update(platform="macos", appSwitchAck=1, directLock=True, privacyScreen=True, displays=[
         dict(id=f"mac-{i}", name=f"Mac {i}", width=1920, height=1080, pixelWidth=1920,
              pixelHeight=1080, primary=i == 1, isVirtual=False) for i in (1, 2)
     ])
@@ -990,6 +990,14 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           window.fetch = (path, options) => {
             if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
               return Promise.resolve(Response.json({error:'Temporary failure'},{status:503}));
+            if (path === '/api/sessions/smoke-1/privacy') {
+              const action = JSON.parse(options.body).action;
+              if (action === 'enable') window.coveredDesktops = 2;
+              return Promise.resolve(Response.json({
+                state: window.coveredDesktops ? 'protected' : 'off', total: 2,
+                covered: window.coveredDesktops || 0, allowed: true, sole: true, muteAvailable: true
+              }));
+            }
             if (path === '/api/session-lease') return Promise.resolve(Response.json({seconds:26,warn:true,id:'one'}));
             if (path === '/api/session-lock' && options.method === 'POST') {
               window.lockSent = true;
@@ -1042,6 +1050,15 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.call("Page.navigate", {"url": f"{base_url}/display/mac-1"}, session_id=sid)
         wait_until(lambda: cdp.evaluate("!!window.macOffer", sid), "Mac keyboard mock did not connect")
         cdp.call("Page.bringToFront", session_id=sid)
+        wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.hidden", sid),
+                   "Missing privacy control for a capable Mac host")
+        cdp.evaluate("privacyButton.click(); panelContent.querySelector('button').click()", sid)
+        wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'protected' && privacyButton.textContent.includes('2/2')", sid),
+                   "Mac privacy screen did not confirm both desktops")
+        cdp.evaluate("window.coveredDesktops = 1; window.dispatchEvent(new Event('online'))", sid)
+        wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'unknown' && !privacyButton.textContent.includes('2/2')", sid),
+                   "Partial coverage should cancel the protected status")
+        cdp.evaluate("window.coveredDesktops = 2; privacyButton.click()", sid)
         result = cdp.evaluate("""(() => {
           const byId = id => document.getElementById(id);
           if (byId('full').hidden) throw Error('Installed viewer fullscreen hidden');

@@ -45,8 +45,9 @@ final class PrivacyScreenManager {
         return PrivacyExclusion(pid: child.processIdentifier, windows: Set(report.windows))
     }
     var mayConnect: Bool {
-        .now >= emergencyUntil && state != .locking && state != .lockFailed && state != .ending
+        ContinuousClock.now >= emergencyUntil && state != .locking && state != .lockFailed && state != .ending
     }
+    var reservesExit: Bool { child != nil }
     var inputPaused: Bool { !mayConnect || state == .covering || state == .failed || manualLock != nil }
     var statusTitle: String {
         switch state {
@@ -81,7 +82,10 @@ final class PrivacyScreenManager {
         let hold = child != nil || output.enabled
         peers.disconnect(id, now: .now, grace: hold && !explicit ? IdlePolicy.saved.grace : 0)
         if hold { updateLifetime() }
-        if peers.empty && state == .failed && child == nil { state = .off }
+        if peers.empty {
+            if state == .failed && child == nil { state = .off }
+            manualLockResult = ""
+        }
     }
 
     private func updateLifetime() {
@@ -95,6 +99,9 @@ final class PrivacyScreenManager {
         guard peers.live[session] != nil else { throw PlatformError("Session not connected.", status: 409) }
         let sole = peers.soleOwner(session)
         if action != "state" {
+            guard state == .off || state == .protected || (state == .failed && child == nil) else {
+                throw PlatformError("Wait for the privacy transition.", status: 409)
+            }
             guard prefs.allowed else { throw PlatformError("Disabled on the Mac.", status: 403) }
             guard (sole || action == "enable") && mayConnect else {
                 throw PlatformError("Another session needs protection.", status: 409)
@@ -183,7 +190,7 @@ final class PrivacyScreenManager {
         case "changing": topologyChanged()
         case "ready":
             guard state == .covering || state == .protected else { return }
-            guard message.covers(ShieldReport.desktopIDs()) else { topologyChanged(); return }
+            guard let child, message.onScreen(pid: child.processIdentifier) else { topologyChanged(); return }
             if message != report {
                 topologyChanged()
                 report = message
@@ -238,7 +245,16 @@ final class PrivacyScreenManager {
                 switch self.state {
                 case .protected, .covering:
                     if self.heartbeat.duration(to: .now) > .seconds(5) { self.topologyChanged() }
-                    if self.state == .covering && elapsed > .seconds(12) { self.emergency() }
+                    if self.state == .covering && self.transition.duration(to: .now) > .seconds(12) { self.emergency() }
+                case .ending:
+                    // A manual removal is already authorized. Don't wait forever
+                    // if the child cannot read a clean dismissal.
+                    if elapsed > .seconds(5) { self.child?.terminate() }
+                case .lockFailed:
+                    if MacScreenLock.confirmed {
+                        self.acknowledgedLock = true
+                        self.child?.terminate()
+                    }
                 case .locking:
                     if elapsed >= .seconds(1) && elapsed < .seconds(2) { MacScreenLock.fallback() }
                     if elapsed >= .seconds(5) { self.state = .lockFailed }
@@ -261,6 +277,7 @@ final class PrivacyScreenManager {
     private func emergency() {
         emergencyUntil = .now.advanced(by: .seconds(30))
         stop(lock: true)
+        engine?.sessionManager?.revokePrivacyOwners(peers.owners)
         engine?.emergencyDisconnect()
         output.restore()
         peers.clearGaps()
@@ -281,6 +298,7 @@ final class PrivacyScreenManager {
                 MacScreenLock.request()
                 emergency()
             }
+            if peers.empty { state = .off }
         }
     }
 

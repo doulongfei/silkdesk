@@ -12,6 +12,7 @@ final class Shield: NSObject {
     private var hotKey: EventHotKeyRef?
     private var image: NSImage?
     private var emergency = false
+    private var keyHeld = false
     private var lockStarted: ContinuousClock.Instant?
     private var orphaned = false
     private var showingRecovery = false
@@ -40,11 +41,18 @@ final class Shield: NSObject {
     }
 
     private func registerExit() -> Bool {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let result = InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            Task { @MainActor in Shield.instance.localExit() }
+        var events = [UInt32(kEventHotKeyPressed), UInt32(kEventHotKeyReleased)].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: $0)
+        }
+        let result = InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            DispatchQueue.main.async {
+                let shield = Shield.instance
+                if pressed && !shield.keyHeld { shield.localExit() }
+                shield.keyHeld = pressed
+            }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, 2, &events, nil, nil)
         guard result == noErr else { return false }
         let id = EventHotKeyID(signature: 0x54525348, id: 1)
         return RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey | shiftKey),
@@ -109,6 +117,7 @@ final class Shield: NSObject {
         emergency = true
         send(ShieldReport("emergency"))
         startLock()
+        if showingRecovery { for panel in panels.values { stylePanel(panel) } }
     }
 
     private func makePanel(for screen: NSScreen) -> NSPanel {
@@ -140,7 +149,9 @@ final class Shield: NSObject {
         }
         let title = showingRecovery ? (zh ? "未能确认 Mac 已锁定" : "Mac lock not confirmed") :
             (zh ? "TailRemote 远程控制中" : "TailRemote session in progress")
-        let action = showingRecovery ? (zh ? "本机按 ⇧⌃⌥P 结束保护，桌面可能可见" : "Press ⇧⌃⌥P locally to exit. Desktop may be visible.") :
+        let recovery = emergency ? (zh ? "再次按 ⇧⌃⌥P 将显示桌面" : "Press ⇧⌃⌥P again to reveal desktop") :
+            (zh ? "按 ⇧⌃⌥P 断开连接，再按一次将显示桌面" : "Press ⇧⌃⌥P to disconnect, again to reveal desktop")
+        let action = showingRecovery ? recovery :
             (zh ? "本机按 ⇧⌃⌥P 断开并锁定" : "Press ⇧⌃⌥P here to disconnect and lock")
         let label = NSTextField(labelWithString: title + "   ·   " + action)
         label.textColor = .white

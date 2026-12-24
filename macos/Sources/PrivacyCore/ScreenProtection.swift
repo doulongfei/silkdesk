@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 /// One independent desktop per screen. A mirrored output shows its mirror source.
 public struct ShieldReport: Equatable, Codable, Sendable {
@@ -16,6 +17,23 @@ public struct ShieldReport: Equatable, Codable, Sendable {
         event == "ready" && !ids.isEmpty && ids == Set(displays) &&
             ids.count == displays.count && windows.count == ids.count &&
             Set(windows).count == ids.count && !windows.contains(0)
+    }
+
+    /// Corroborate the child report with the actual WindowServer list. The Mac
+    /// host already has screen recording permission. Never inspect window titles.
+    public func onScreen(pid: pid_t) -> Bool {
+        guard covers(Self.desktopIDs()),
+              let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                      kCGNullWindowID) as? [[String: Any]] else { return false }
+        let ids = Set(rows.compactMap { row -> UInt32? in
+            guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue == 1,
+                  let layer = row[kCGWindowLayer as String] as? NSNumber,
+                  layer.intValue >= Int(CGWindowLevelForKey(.screenSaverWindow))
+            else { return nil }
+            return (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+        })
+        return Set(windows).isSubset(of: ids)
     }
 
     @MainActor public static func screenID(_ screen: NSScreen) -> UInt32? {

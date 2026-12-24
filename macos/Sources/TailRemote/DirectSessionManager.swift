@@ -157,6 +157,10 @@ final class DirectSessionManager: @unchecked Sendable {
         }
     }
 
+    func revokePrivacyOwners(_ owners: Set<PrivacyOwner>) {
+        lock.withLock { sessions = sessions.filter { !owners.contains(.login($0.value.managementID)) } }
+    }
+
     func revoke(_ id: UUID) {
         lock.withLock { sessions = sessions.filter { $0.value.id != id } }
     }

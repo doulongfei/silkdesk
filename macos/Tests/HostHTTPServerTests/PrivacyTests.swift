@@ -63,6 +63,22 @@ final class PrivacyTests: XCTestCase {
         XCTAssertNil(sessions.privacyOwner(id))
     }
 
+    func testEmergencyRevokesParticipatingLoginsAndKeepsUnusedCodes() throws {
+        let sessions = DirectSessionManager()
+        let identity = UUID()
+        let access = DirectAccess(transport: .gateway, address: "192.168.5.1", network: "lan", identity: identity, authID: nil)
+        let peer = "192.168.5.2"
+        let key = try XCTUnwrap(sessions.create(access: access, peer: peer))
+        let other = try XCTUnwrap(sessions.create(access: access, peer: "other"))
+        let id = try XCTUnwrap(sessions.authenticated(key, access: access, peer: peer)?.authID)
+        let owner = try XCTUnwrap(sessions.privacyOwner(id))
+        XCTAssertTrue(sessions.issue("93162122", mode: .single, seconds: 60, identity: identity, revision: sessions.issueRevision))
+        sessions.revokePrivacyOwners([owner])
+        XCTAssertNil(sessions.authenticated(key, access: access, peer: peer))
+        XCTAssertNotNil(sessions.authenticated(other, access: access, peer: "other"))
+        XCTAssertNotNil(sessions.pendingCode())
+    }
+
     func testLockedInvitationCannotHoldProtection() throws {
         let sessions = DirectSessionManager()
         let access = DirectAccess(transport: .gateway, address: "192.168.5.1", network: "lan", identity: UUID(), authID: nil)

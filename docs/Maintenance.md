@@ -2,7 +2,7 @@
 
 ## 仓库与提交
 
-后续开发和升级回归以 [SilkDesk v1.1.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.1.0) 为稳定基线，对应源码提交 [5ab9ada](https://github.com/doulongfei/silkdesk/commit/5ab9adadcc29e52ca38dc64ea67ed24e708fb783)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
+后续开发和升级回归以 [SilkDesk v1.2.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.2.0) 为稳定基线，对应源码提交 [098e5fd](https://github.com/doulongfei/silkdesk/commit/098e5fdea29e6453451aab681ff6e13f5ec62bf6)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
@@ -76,7 +76,16 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
-**2026-12-24，v1.1.0 实机验收通过。** 已授权的 Mac 在线升级后保留了录屏、辅助功能、开机自启和锁屏输入四项授权，未再次要求批准。详见[实机记录和核对方法](Permissions-Upgrade.zh-CN.md#实机验证)。
+**2026-12-24，v1.2.0 四项授权继承实机验收通过。** 已授权的 Apple 芯片 Mac 从 v1.1.0 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入均保持原状态。macOS 另行请求访问登录钥匙串，见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+
+| v1.2.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51580558783) | Apple 芯片和 Intel 均通过原生验证。Apple 芯片版与 v1.1.0 的三个组件签名要求双向兼容，守护进程配置逐字节相同。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51580558609/job/159421391746) | 257 项测试通过，另有 5 项发布测试通过。 |
+| [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51580558642) | macOS 15 和 26 的登录项已启用、后台服务待批准两组场景均通过，包括新进程提前退出时的恢复及目录与服务记录核验。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51582418717/job/159428132108) | 从 v1.1.0 升至 v1.2.0，复查已是最新版本。临时账户升级前后均无 SilkDesk 后台记录，四项授权继承以实机反馈为准。 |
+
+上一基线的测试记录保留用于回归对照。
 
 | v1.1.0 自动化记录 | 覆盖范围和结果 |
 | --- | --- |
@@ -88,6 +97,22 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 [服务测试脚本](../tests/macos/test-service-update.sh)仅在 GitHub 托管的临时 Mac 上使用独立测试身份和正式安装逻辑。上表中的条数只描述测试场景。后续回归应按同一身份比较升级前后的记录标识、数量和服务状态，避免按名称去重或清空系统记录。
 
 在已授权设备上复核时，升级前后都从同一安装位置通过 macOS 打开应用，避免将终端直接启动的进程与系统启动的应用混在一起比较。先记录 `permissions` 的四项状态，再处理系统提示。原先关闭的服务应保持关闭，待批准的服务仍由用户或管理员决定。若有异常，保留版本号和状态变化，避免反复注册或全局重置权限。
+
+## 网关密钥的跨版本访问
+
+**已核实的行为。** v1.1.0 和 v1.2.0 使用相同的[钥匙串读取逻辑](../macos/Sources/TailRemote/GatewayCertificateManager.swift)。自动 HTTPS 通过 `kSecClassGenericPassword` 保存 32 字节的存储密钥，服务名为 `org.eu.doufei.silkdesk.gateway`，账户为网关身份 UUID。缓存只在当前进程内有效。新进程在匹配已批准网络后需要重新读取原项目。[网关协调器](../macos/Sources/TailRemote/GatewayCoordinator.swift)在常规启动时请求无交互读取，失败后暂停该轮自动重试。界面中的「修复 HTTPS」允许交互。`keychain-locked` 对应 `errSecInteractionNotAllowed`，单凭这个状态无法断定钥匙串已锁定。
+
+**正式包对照。** 核对两个正式版的 arm64 更新 ZIP，主程序的签名证书和内嵌签名要求相同，均无 Team ID。主程序 CDHash 前缀从 `ed240435ba75` 变为 `89cddc26a8aa`。这是应用代码的标识，与网关根证书指纹和钥匙串项目编号无关。
+
+**待验证的原因。** 当前实现沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
+
+### 后续优化与验收建议
+
+以下是后续验证计划，v1.2.0 未更改钥匙串策略。
+
+1. 用隔离的 macOS 测试账户、临时项目和同一自签名身份的 A、B 两个构建，分别验证 A 授权后重启 A、A 在线更新至 B、B 授权后重启 B。保持安装位置与网关身份一致。分别记录普通允许、始终允许、拒绝及钥匙串锁定时的结果，核对 HTTPS 实际可用性和原根指纹。只记录触发入口、错误类别与提示次数。
+2. 优先验证当前无交互读取在文件型钥匙串上是否生效。需要用户确认时，显示「等待钥匙串授权」，由用户主动发起一次访问。合并并发请求，覆盖首次启动、唤醒、网络变化和诊断路径。取消后保持原身份并停止重试，避免后台重复打扰。区分用户取消和认证失败，无法判定锁定原因时不误报。
+3. 若证实仅跨构建触发，再评估由代码保持稳定的签名组件执行受限密钥操作。先验证调用方签名和身份、最小接口、旧项目迁移及回退。首次迁移或组件更新仍可能需要确认。不缓存登录密码、不明文落盘、不放宽其他应用访问权限、不自动重建证书。
 
 ## 上游变更的人工审核
 

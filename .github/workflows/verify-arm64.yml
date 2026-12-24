@@ -31,11 +31,19 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "$BUILD_RUN" -n SilkDesk-macOS-arm64 -D dist
-          # The previous public release is the user's baseline. An earlier CI
-          # artifact can be an unpublished rebuild rather than the installed app.
+          # At build time the approved feed still pins the last published ZIP.
+          approval=releases/approved-stable.json
+          feed=site/updates/stable.json
+          prior=$(jq -er '.version' "$approval")
+          [[ $prior =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(shasum -a 256 "$feed" | cut -d' ' -f1)" = "$(jq -er '.feedSHA256["stable.json"]' "$approval")"
+          zip_sha=$(jq -er --arg prior "$prior" '.payload | @base64d | fromjson |
+            select(.version == $prior and .channel == "stable" and .product == "org.eu.doufei.silkdesk") |
+            .platforms["macos-arm64"].sha256' "$feed")
+          [[ $zip_sha =~ ^[0-9a-f]{64}$ ]]
           mkdir -p previous
-          curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0/SilkDesk-1.0.0-arm64.zip" -o previous/stable.zip
-          echo "3e2c77c543ba1ce198fd31478628fdbd34407db1d4f9b75003ddd952898a1d6e  previous/stable.zip" | shasum -a 256 -c -
+          curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$prior/SilkDesk-$prior-arm64.zip" -o previous/stable.zip
+          echo "$zip_sha  previous/stable.zip" | shasum -a 256 -c -
       - name: Verify the image on a native Mac and compare signing requirements
         run: |
           set -euo pipefail

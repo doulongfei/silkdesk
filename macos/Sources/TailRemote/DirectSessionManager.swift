@@ -122,6 +122,28 @@ final class DirectSessionManager: @unchecked Sendable {
         }
     }
 
+    func privacyOwner(_ id: UUID) -> PrivacyOwner? {
+        lock.withLock {
+            expire()
+            guard let entry = sessions.values.first(where: { $0.id == id }), !entry.locked else { return nil }
+            return .login(entry.managementID)
+        }
+    }
+
+    // Read-only. A privacy status check must never extend a lease or the idle timer.
+    func privacyPresence(_ managementID: UUID) -> PrivacySession.Presence {
+        lock.withLock {
+            expire()
+            guard let entry = sessions.values.first(where: { $0.managementID == managementID }) else { return .ended }
+            if entry.locked {
+                guard entry.kind != .invitation else { return .ended }
+                let deadline = entry.seen.advanced(by: .seconds(policy.grace))
+                if deadline > clock() { return .idle(until: deadline) }
+            }
+            return .present
+        }
+    }
+
     func activity(_ id: UUID) -> Bool {
         lock.withLock {
             guard let key = sessions.first(where: { $0.value.id == id })?.key,
@@ -133,6 +155,10 @@ final class DirectSessionManager: @unchecked Sendable {
             sessions[key]?.seen = now
             return true
         }
+    }
+
+    func revokePrivacyOwners(_ owners: Set<PrivacyOwner>) {
+        lock.withLock { sessions = sessions.filter { !owners.contains(.login($0.value.managementID)) } }
     }
 
     func revoke(_ id: UUID) {

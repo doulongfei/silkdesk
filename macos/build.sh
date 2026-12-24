@@ -69,6 +69,7 @@ if [[ "$configuration" == "release" ]]; then
 fi
 export TAILREMOTE_SKIP_WEBRTC=1
 swift build -c "$configuration" --arch "$arch" --product TailRemote "${build_flags[@]}"
+swift build -c "$configuration" --arch "$arch" --product TailRemoteShield "${build_flags[@]}"
 products=$(swift build -c "$configuration" --arch "$arch" --show-bin-path)
 app="$PWD/.build/TailRemote.app"
 
@@ -80,6 +81,9 @@ cp Packaging/TailRemote.icns "$app/Contents/Resources/"
 cp Packaging/com.reddawn.tailremote.daemon.plist "$app/Contents/Library/LaunchDaemons/"
 cp "$products/TailRemote" "$app/Contents/MacOS/"
 mkdir -p "$app/Contents/Helpers"
+shield="$app/Contents/Helpers/TailRemoteShield"
+cp "$products/TailRemoteShield" "$shield"
+test "$(xcrun lipo -archs "$shield")" = "$arch"
 helper="$app/Contents/Helpers/TailRemoteGateway"
 (
     cd ../lan-gateway
@@ -132,6 +136,7 @@ elif [[ "$identity" == "Developer ID Application:"* ]]; then
 else
     sign_flags+=(--timestamp=none)
 fi
+codesign "${sign_flags[@]}" "$shield"
 codesign "${sign_flags[@]}" "$helper"
 codesign "${sign_flags[@]}" "$app"
 codesign --verify --deep --strict "$app"

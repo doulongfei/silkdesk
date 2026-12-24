@@ -424,6 +424,7 @@ export function initSession({
           if (receipt && !shielded()) onAppReceived?.(session, Number(receipt[1]));
           return;
         }
+        if (data === 'privacy-emergency') { directionSwitched(t('shield.disconnected')); return; }
         if (data === 'direct-locked' && getHost()?.directLock) {
           window.dispatchEvent(new Event('tailremote:locked'));
           return;

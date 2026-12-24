@@ -34,6 +34,40 @@ struct MediaTransportSessionSnapshot {
 @MainActor
 final class MediaEngine {
     weak var sessionManager: DirectSessionManager?
+    lazy var privacy: PrivacyScreenManager = {
+        let manager = PrivacyScreenManager()
+        manager.engine = self
+        return manager
+    }()
+
+    func releasePrivacyInput() {
+        for session in sessions.values { session.releaseInput() }
+    }
+
+    func emergencyDisconnect() {
+        for id in Array(sessions.keys) {
+            sessions[id]?.sendMessage("privacy-emergency")
+            close(sessionID: id, explicit: true)
+        }
+    }
+
+    func refreshPrivacyFilters() async -> Bool {
+        for (id, session) in Array(sessions) {
+            guard !Task.isCancelled else { return false }
+            do {
+                try await session.serializedSwitch { [weak self] in
+                    guard let self, self.sessions[id] === session else { return }
+                    try await session.waitUntilPrepared()
+                    guard self.sessions[id] === session else { return }
+                    try await session.capture.refreshPrivacyFilter()
+                }
+            } catch {
+                if sessions[id] === session { return false }
+            }
+        }
+        return true
+    }
+
     var directCount: Int { sessions.values.filter(\.direct).count }
     private let backend: TailRTCBackend
     private var sessions: [String: ActiveSession] = [:]
@@ -110,6 +144,7 @@ final class MediaEngine {
     }
 
     private func scheduleCaptureRestart() {
+        privacy.topologyChanged()
         guard !sessions.isEmpty else { return }
         captureRestartTask?.cancel()
         captureRestartTask = Task { @MainActor [weak self] in
@@ -237,9 +272,11 @@ final class MediaEngine {
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
                 preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false) async throws -> (sessionID: String, sdp: String) {
+        guard privacy.mayConnect else { throw MediaError("Mac privacy protection is ending. Reconnect later.") }
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
+        capture.privacy = privacy
         #if !TAILREMOTE_RELEASE_APP
         if trace, FrameTrace.directory != nil {
             capture.trace = FrameTrace(file: id + ".capture.csv", columns: "ptsMs,callbackMs,returnedMs,status,displayMs")
@@ -259,6 +296,20 @@ final class MediaEngine {
         session.didCaptureStop = { [weak self] in self?.scheduleCaptureRestart() }
         session.didStart = { [weak self] in self?.lastSessionError = nil }
         session.didFail = { [weak self] error in self?.lastSessionError = error.localizedDescription }
+        session.privacyConnected = { [weak self] in
+            guard let self, self.sessions[id] != nil, self.privacy.mayConnect else { return false }
+            let owner: PrivacyOwner
+            if let authID = directAccess?.authID {
+                guard let login = self.sessionManager?.privacyOwner(authID) else { return false }
+                owner = login
+            } else if let viewer {
+                owner = .tailnet(viewer.ID)
+            } else {
+                owner = .legacy(ownerClientIP ?? id, clientID ?? id)
+            }
+            self.privacy.connected(id, owner: owner)
+            return true
+        }
         session.manager = sessionManager
         session.wireCallbacks()
 
@@ -413,9 +464,10 @@ final class MediaEngine {
         }
     }
 
-    func close(sessionID: String) {
+    func close(sessionID: String, explicit: Bool = false) {
         let removed = sessions.removeValue(forKey: sessionID)
         removed?.shutdown()
+        if removed != nil { privacy.disconnected(sessionID, explicit: explicit) }
         updateActivity()
         if removed != nil && sessions.isEmpty {
             onAllSessionsClosed?()
@@ -439,6 +491,7 @@ private final class ActiveSession {
     let clientID: String?
     private let controls: PlatformInputSession
 
+    var privacyConnected: (() -> Bool)?
     var didFinish: (() -> Void)?
     var didCaptureStop: (() -> Void)?
     var didStart: (() -> Void)?
@@ -612,6 +665,7 @@ private final class ActiveSession {
         }
         transport.onConnected = { [weak self] in
             guard let self, !self.closed, !self.connected else { return }
+            guard self.privacyConnected?() == true else { self.didFinish?(); return }
             self.connected = true
             if let id = self.directAccess?.authID {
                 self.manager?.media(id, stream: self.streamID, connected: true)
@@ -630,6 +684,10 @@ private final class ActiveSession {
             let request = packet.first == 0x09 ? BinaryInputFrame.appSwitch(packet) : nil
             let data = request?.key ?? packet
             if let first = data.first, first >= 0x01 && first <= 0x08 {
+                guard self.connected, self.capture.privacy?.inputPaused != true else { return }
+                if first == 0x05, self.capture.privacy?.reservesExit == true,
+                   case let .key(true, modifiers, _, "KeyP")? = BinaryInputFrame.decode(data),
+                   modifiers & 7 == 7 { return }
                 if let id = self.directAccess?.authID {
                     guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
                 }
@@ -658,6 +716,8 @@ private final class ActiveSession {
     func sendBinary(_ data: Data) {
         transport.sendDataChannelBinary(data)
     }
+
+    func releaseInput() { controls.releaseHeld() }
 
     func shutdown() {
         if connected, let id = directAccess?.authID {

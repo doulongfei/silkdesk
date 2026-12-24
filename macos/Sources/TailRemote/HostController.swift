@@ -301,6 +301,10 @@ final class HostController {
             if let id = req.directAccess?.authID, sessionManager?.lease(id) == nil {
                 return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
             }
+            if !req.local && media.privacy.inputPaused &&
+                ["/api/clipboard", "/api/drop-target"].contains(req.path) {
+                throw PlatformError("Privacy transition in progress.", status: 409)
+            }
             if let syncPayload = try handleSyncRoute(req) {
                 return try .json(syncPayload)
             }

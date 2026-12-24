@@ -1,4 +1,4 @@
 {
-  "en": "First SilkDesk Beta for Apple Silicon. Includes multi-display privacy, keyboard presets, a local HTTPS gateway and signed updates. Install separately and grant macOS permissions.",
-  "zh-Hans": "SilkDesk 首个 Apple Silicon 测试版。支持多屏隐私遮挡、键盘预设、局域网 HTTPS 和签名更新。首次安装需独立授权。"
+  "zh-Hans": "SilkDesk 官网和应用内更新迁至 silkdesk.doufei.eu.org。首次安装可直接使用 Beta 2，Beta 1 仍可通过原地址检查更新。沿用签名身份，保留双屏切换、隐私屏、快捷键预设和局域网 HTTPS。",
+  "en": "The SilkDesk website and signed update feed now use silkdesk.doufei.eu.org. Install Beta 2 directly, or update from Beta 1 using its existing feed. The app identity and signing keys are unchanged."
 }

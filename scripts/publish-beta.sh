@@ -48,9 +48,10 @@ url="https://github.com/$GITHUB_REPOSITORY"
 {
   printf '## SilkDesk %s · 轻梭远控\n\n' "$version"
   printf '[下载 %s.dmg](%s/releases/download/v%s/%s.dmg) · [安装指南](%s/blob/main/docs/Guide.md) · [源代码](%s/tree/%s)\n\n' "$base" "$url" "$version" "$base" "$url" "$url" "$sha"
+  printf '[项目官网](https://silkdesk.doufei.eu.org/) · [更新与权限](%s/blob/main/docs/Permissions-Upgrade.zh-CN.md)\n\n' "$url"
   jq -r '."zh-Hans"' brand/notes.json
-  printf '\n适用于 macOS 13 及以上的 Apple Silicon Mac。退出旧版，关闭其远程解锁和登录启动。核对 SHA-256 后从 DMG 拖入应用程序，再授予录屏与辅助功能。局域网 HTTPS 请重新核对新主机的证书。\n\n'
-  printf '固定自签名测试包，未经 Apple 公证。旧版授权和访问凭据不会自动导入。首次使用请在本机旁验证双屏、输入、重连和隐私屏接管。ZIP 和 beta.json 供应用内更新使用。\n\n'
+  printf '\n适用于 macOS 13 及以上的 Apple Silicon Mac。从 TailRemote 切换时，请先关闭它的远程解锁和登录启动并退出。核对 SHA-256 后从 DMG 拖入应用程序，再授予录屏与辅助功能。局域网 HTTPS 请重新核对新主机的证书。\n\n'
+  printf '固定自签名测试包，未经 Apple 公证。TailRemote 的授权和访问凭据不会自动导入。首次使用请在本机旁验证双屏、输入、重连和隐私屏接管。ZIP 和 beta.json 供应用内更新使用。\n\n'
   jq -r '.en' brand/notes.json
   printf '\nSelf-signed, not notarized by Apple. Use the DMG for manual installation on macOS 13+ (arm64).\n\n'
   printf 'DMG SHA-256\n\n    %s\n\n[Verified build](%s/actions/runs/%s) · [AGPL-3.0](%s/blob/%s/LICENSE) · [TailRemote](https://github.com/LewisOrton/tailremote)\n' "$digest" "$url" "$run" "$url" "$sha"

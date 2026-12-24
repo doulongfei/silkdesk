@@ -33,7 +33,7 @@ DriverSpec mergeRemoteDriverManifest(const DriverSpec& pinned, std::string_view 
 DriverSpec pinnedDriverSpec();
 
 // Returns pinned 26.12.3 spec for Windows x64,
-// with approved HTTPS mirror URLs optionally updated from https://git.doufei.eu.org/silkdesk/updates/stable.json.
+// with approved HTTPS mirror URLs optionally updated from https://silkdesk.doufei.eu.org/updates/stable.json.
 DriverSpec resolveDriverSpec();
 
 // Queries the Virtual Display Driver (Root\MttVDD) device state.

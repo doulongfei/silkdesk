@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define TR_UPDATE_DEFAULT_URL "https://git.doufei.eu.org/silkdesk/updates/stable.json"
+#define TR_UPDATE_DEFAULT_URL "https://silkdesk.doufei.eu.org/updates/stable.json"
 
 typedef struct {
     bool available;

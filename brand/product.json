@@ -3,8 +3,8 @@
   "slug": "silkdesk",
   "bundleID": "org.eu.doufei.silkdesk",
   "repository": "doulongfei/silkdesk",
-  "projectURL": "https://git.doufei.eu.org/silkdesk",
-  "version": "1.0.0-beta.1",
+  "projectURL": "https://silkdesk.doufei.eu.org",
+  "version": "1.0.0-beta.2",
   "channel": "beta",
   "updateKey": "xoZgZT2qzcMHs6P/k+ecYDsT4fTWuMtZiKaoQNZo2NA="
 }

@@ -7,7 +7,7 @@
 
 namespace tv::updater {
 
-inline constexpr const wchar_t* kManifestUrl = L"https://git.doufei.eu.org/silkdesk/updates/stable.json";
+inline constexpr const wchar_t* kManifestUrl = L"https://silkdesk.doufei.eu.org/updates/stable.json";
 
 struct UpdateInfo {
     std::string version;
@@ -123,7 +123,7 @@ bool isExecutablePayloadPath(const std::wstring& filePath);
 // Verifies WinVerifyTrust signature and publisher pinning for an update binary.
 bool verifyTrustedUpdateBinary(const std::wstring& filePath, const SignerIdentity& installedSelf);
 
-// Checks https://git.doufei.eu.org/silkdesk/updates/stable.json for an update.
+// Checks https://silkdesk.doufei.eu.org/updates/stable.json for an update.
 CheckResult checkForUpdates(const std::string& resolvedLang, bool manual,
                             const std::string& skippedVersion,
                             const std::wstring& manifestUrlOverride = L"");

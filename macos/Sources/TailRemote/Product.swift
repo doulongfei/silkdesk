@@ -5,8 +5,8 @@ enum Product {
     static let name = "SilkDesk"
     static let bundleID = "org.eu.doufei.silkdesk"
     static let channel = "beta"
-    static let release = "1.0.0-beta.1"
-    static let updates = URL(string: "https://git.doufei.eu.org/silkdesk/updates/beta.json")!
+    static let release = "1.0.0-beta.2"
+    static let updates = URL(string: "https://silkdesk.doufei.eu.org/updates/beta.json")!
     static let downloadBase = "https://github.com/doulongfei/silkdesk/releases/download/"
     static let updateKey = Data(base64Encoded: "xoZgZT2qzcMHs6P/k+ecYDsT4fTWuMtZiKaoQNZo2NA=")!
 }

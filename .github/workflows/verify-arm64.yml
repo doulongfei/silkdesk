@@ -25,24 +25,17 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha }}
-      - name: Retrieve signed build and previous candidate, when available
+      - name: Retrieve signed build and pinned prior release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download "$BUILD_RUN" -n SilkDesk-macOS-arm64 -D dist
-          if [[ "$(jq -r .version brand/product.json)" == 1.0.0 ]]; then
-            # Compare against the actual public Beta 2 even on a rebuild.
-            mkdir -p previous
-            curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.zip" -o previous/beta2.zip
-            echo "82082c12bdc9f1374926a5e1bbcf7fa7913eb2b40f0209aa7dbe7ac915fce3d2  previous/beta2.zip" | shasum -a 256 -c -
-            exit 0
-          fi
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=SilkDesk-macOS-arm64&per_page=20" |
-            jq -r --argjson run "$BUILD_RUN" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.id < $run)] | max_by(.id).workflow_run.id // empty')
-          if [[ -n "$previous" ]]; then
-            gh run download "$previous" -n SilkDesk-macOS-arm64 -D previous
-          fi
+          # The previous public release is the user's baseline. An earlier CI
+          # artifact can be an unpublished rebuild rather than the installed app.
+          mkdir -p previous
+          curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0/SilkDesk-1.0.0-arm64.zip" -o previous/stable.zip
+          echo "3e2c77c543ba1ce198fd31478628fdbd34407db1d4f9b75003ddd952898a1d6e  previous/stable.zip" | shasum -a 256 -c -
       - name: Verify the image on a native Mac and compare signing requirements
         run: |
           set -euo pipefail
@@ -54,12 +47,11 @@ jobs:
           trap 'hdiutil detach "$mount"' EXIT
           app="$RUNNER_TEMP/SilkDesk.app"
           ditto "$mount/SilkDesk.app" "$app"
-          apps=("$app")
-          if [[ -d previous ]]; then
-            ditto -x -k previous/*.zip "$RUNNER_TEMP/previous"
-            apps+=("$RUNNER_TEMP/previous/SilkDesk.app")
-          fi
-          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "${apps[@]}"
+          ditto -x -k previous/stable.zip "$RUNNER_TEMP/previous"
+          prior="$RUNNER_TEMP/previous/SilkDesk.app"
+          plist=Contents/Library/LaunchDaemons/org.eu.doufei.silkdesk.daemon.plist
+          cmp "$prior/$plist" "$app/$plist"
+          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$app" "$prior"
       - name: Start the host and check local diagnostics without granting permissions
         run: |
           set -euo pipefail

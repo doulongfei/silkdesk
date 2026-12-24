@@ -69,7 +69,10 @@ enum UpdateReplacement {
 
         FileHandle.standardOutput.write(Data([1]))
         defer { try? FileManager.default.removeItem(at: stage) }
-        for _ in 0..<300 where getppid() == parent { usleep(100_000) }
+        for _ in 0..<300 {
+            if getppid() != parent { break }
+            usleep(100_000)
+        }
         guard getppid() != parent else { return 1 }
         do {
             try replace(target: installed.bundleURL, incoming: next, expected: args[3],
@@ -93,7 +96,7 @@ enum UpdateReplacement {
     }
 
     private static func verifies(_ app: URL, requirement: String) -> Bool {
-        run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", requirement, app.path])
+        run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", "=" + requirement, app.path])
     }
 
     /// Retain the original .app directory (including its file ID). No visible

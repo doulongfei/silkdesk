@@ -322,7 +322,7 @@ final class HubViewController: NSViewController {
         approvalRow.isHidden = !state.loginApproval && !state.daemonApproval
         if !approvalRow.isHidden {
             if state.loginApproval && state.daemonApproval {
-                approvalText.stringValue = lanText("登录启动和锁屏输入待批准。请在登录项与后台活动中允许 SilkDesk。", "Allow SilkDesk at login and in the background. Lock Screen input needs admin approval.")
+                approvalText.stringValue = lanText("请先允许 SilkDesk 在后台运行以启用锁屏输入，再核对「登录时打开」。", "Approve background activity for Lock Screen input, then check Open at Login.")
             } else if state.daemonApproval {
                 approvalText.stringValue = lanText("锁屏输入待批准。请由管理员允许 SilkDesk 在后台运行。", "Lock Screen input needs admin approval for background activity.")
             } else {

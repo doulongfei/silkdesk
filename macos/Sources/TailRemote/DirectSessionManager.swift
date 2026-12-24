@@ -39,6 +39,18 @@ final class DirectSessionManager: @unchecked Sendable {
         var activity: Instant
         var seen: Instant
         var locked = false
+        var intent: PrivacyIntent = .disabled
+        var lockedAt: Instant?
+        var privacyDeadline: Instant?
+
+        mutating func lock(at now: Instant) {
+            guard !locked else { return }
+            locked = true
+            lockedAt = now
+            // Preserve an existing network gap, including one before first RTC.
+            // Closing a live login for idle lock is not a network outage.
+            streams.removeAll()
+        }
         var streams = Set<UUID>()
         var disconnected: Instant?
     }
@@ -80,18 +92,26 @@ final class DirectSessionManager: @unchecked Sendable {
 
     // A login can have multiple tabs and overlapping peers during renegotiation.
     // Only the last stream closing starts a media gap. HTTP polling cannot erase it.
-    func media(_ id: UUID, stream: UUID, connected: Bool) {
+    @discardableResult
+    func media(_ id: UUID, stream: UUID, connected: Bool) -> Bool {
         lock.withLock {
             expire()
             guard let key = sessions.first(where: { $0.value.id == id })?.key,
-                  var entry = sessions[key], !entry.locked else { return }
+                  var entry = sessions[key] else { return false }
             if connected {
+                guard !entry.locked else { return false }
+                entry.privacyDeadline = nil
                 entry.streams.insert(stream)
                 entry.disconnected = nil
             } else if entry.streams.remove(stream) != nil && entry.streams.isEmpty {
-                entry.disconnected = clock()
+                let now = clock()
+                entry.disconnected = now
+                if entry.intent != .disabled {
+                    entry.privacyDeadline = now.advanced(by: .seconds(policy.grace))
+                }
             }
             sessions[key] = entry
+            return true
         }
     }
 
@@ -102,8 +122,9 @@ final class DirectSessionManager: @unchecked Sendable {
             guard let entry = sessions[key] else { continue }
             if entry.expiry <= now || (entry.kind != .fixed && guestDeadline(entry) <= now) {
                 sessions.removeValue(forKey: key)
-            } else if !entry.locked && remaining(entry, now: now) == 0 {
-                sessions[key]?.locked = true
+            } else if !entry.locked && (remaining(entry, now: now) == 0 ||
+                        (entry.privacyDeadline.map { $0 <= now } ?? false)) {
+                sessions[key]?.lock(at: now)
             }
         }
     }
@@ -115,8 +136,11 @@ final class DirectSessionManager: @unchecked Sendable {
             let left = remaining(entry, now: clock())
             let now = clock()
             let absolute = seconds(until: entry.expiry, now: now)
-            let grace = entry.kind == .fixed ? 0 : policy.grace
-            let recovery = grace == 0 ? left : min(left, seconds(until: guestDeadline(entry), now: now))
+            let grace = entry.kind == .fixed && entry.intent == .disabled ? 0 : policy.grace
+            var recovery = entry.kind == .fixed ? left : min(left, seconds(until: guestDeadline(entry), now: now))
+            if entry.intent != .disabled {
+                recovery = min(recovery, entry.privacyDeadline.map { seconds(until: $0, now: now) } ?? grace)
+            }
             guard recovery > 0 else { return nil }
             return (left, policy.warn, entry.kind, absolute, grace, recovery, !entry.streams.isEmpty)
         }
@@ -130,15 +154,47 @@ final class DirectSessionManager: @unchecked Sendable {
         }
     }
 
+    var reconnectGrace: Int { lock.withLock { policy.grace } }
+
+    func setPrivacyIntent(_ intent: PrivacyIntent, for owners: Set<PrivacyOwner>) {
+        lock.withLock {
+            expire()
+            for key in Array(sessions.keys) {
+                guard var entry = sessions[key], owners.contains(.login(entry.managementID)) else { continue }
+                entry.intent = intent
+                if intent == .disabled { entry.privacyDeadline = nil }
+                else if let gap = entry.disconnected, entry.privacyDeadline == nil {
+                    entry.privacyDeadline = gap.advanced(by: .seconds(policy.grace))
+                }
+                sessions[key] = entry
+            }
+        }
+    }
+
+    func privacyIntent(for owner: PrivacyOwner) -> PrivacyIntent {
+        guard case .login(let id) = owner else { return .disabled }
+        return lock.withLock {
+            expire()
+            return sessions.values.first(where: { $0.managementID == id })?.intent ?? .disabled
+        }
+    }
+
     // Read-only. A privacy status check must never extend a lease or the idle timer.
-    func privacyPresence(_ managementID: UUID) -> PrivacySession.Presence {
+    func privacyPresence(_ managementID: UUID, holdWhileLocked: Bool = true) -> PrivacySession.Presence {
         lock.withLock {
             expire()
             guard let entry = sessions.values.first(where: { $0.managementID == managementID }) else { return .ended }
-            if entry.locked {
-                guard entry.kind != .invitation else { return .ended }
-                let deadline = entry.seen.advanced(by: .seconds(policy.grace))
-                if deadline > clock() { return .idle(until: deadline) }
+            let now = clock()
+            if entry.locked && entry.kind == .invitation { return .ended }
+            // A locked-page poll never moves an already running network deadline.
+            if let end = entry.privacyDeadline {
+                return end > now ? .idle(until: end) : .ended
+            }
+            if entry.locked, let lockedAt = entry.lockedAt {
+                let grace = lockedAt.advanced(by: .seconds(policy.grace))
+                let end = holdWhileLocked ? lockedAt.advanced(by: .seconds(1800)) :
+                    max(grace, entry.seen.advanced(by: .seconds(policy.grace)))
+                return end > now ? .idle(until: min(entry.expiry, end)) : .ended
             }
             return .present
         }
@@ -146,6 +202,7 @@ final class DirectSessionManager: @unchecked Sendable {
 
     func activity(_ id: UUID) -> Bool {
         lock.withLock {
+            expire()
             guard let key = sessions.first(where: { $0.value.id == id })?.key,
                   let entry = sessions[key], !entry.locked else { return false }
             let now = clock()
@@ -171,20 +228,20 @@ final class DirectSessionManager: @unchecked Sendable {
         lock.withLock {
             expire()
             guard let key = sessions.first(where: { $0.value.managementID == id })?.key else { return }
-            if end { sessions.removeValue(forKey: key) } else { sessions[key]?.locked = true }
+            if end { sessions.removeValue(forKey: key) } else { sessions[key]?.lock(at: clock()) }
         }
     }
 
     func lockLogin(_ id: UUID) {
         lock.withLock {
-            if let key = sessions.first(where: { $0.value.id == id })?.key { sessions[key]?.locked = true }
+            if let key = sessions.first(where: { $0.value.id == id })?.key { sessions[key]?.lock(at: clock()) }
         }
     }
 
     func lockAll() {
         lock.withLock {
             expire()
-            for key in Array(sessions.keys) { sessions[key]?.locked = true }
+            for key in Array(sessions.keys) { sessions[key]?.lock(at: clock()) }
             invites.removeAll()
             copies.removeAll()
             temporary.clear()
@@ -311,6 +368,8 @@ final class DirectSessionManager: @unchecked Sendable {
             entry.seen = clock()
             entry.activity = entry.seen
             entry.locked = false
+            entry.lockedAt = nil
+            entry.privacyDeadline = entry.intent == .disabled ? nil : entry.seen.advanced(by: .seconds(policy.grace))
             entry.streams.removeAll()
             entry.disconnected = entry.kind == .fixed ? nil : entry.seen
             sessions.removeValue(forKey: cookie)

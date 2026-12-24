@@ -85,7 +85,27 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     private func contentFilter(_ display: SCDisplay, _ content: SCShareableContent) throws -> SCContentFilter {
         if let exclusion = privacy?.exclusion { return try exclusion.filter(display, content) }
+        guard privacy?.videoPaused != true else { throw MediaError("Waiting for privacy protection.") }
         return SCContentFilter(display: display, excludingWindows: [])
+    }
+
+    @MainActor
+    private func captureSource(_ id: CGDirectDisplayID) async throws -> (SCDisplay, SCContentFilter) {
+        // A content snapshot taken before the guard launched cannot contain
+        // its process. Retry with a new snapshot, never an unfiltered stream.
+        for attempt in 0...12 {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            try Task.checkCancellation()
+            guard let display = content.displays.first(where: { $0.displayID == id }) else {
+                throw MediaError("The selected display is no longer available.")
+            }
+            do { return (display, try contentFilter(display, content)) }
+            catch {
+                guard attempt < 12, privacy?.reservesExit == true else { throw error }
+                try await Task.sleep(for: .milliseconds(150))
+            }
+        }
+        throw MediaError("Privacy filter unavailable.")
     }
 
     @MainActor
@@ -96,7 +116,36 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == displayID }),
               let exclusion = privacy?.exclusion else { throw MediaError("Privacy update interrupted.") }
         try await stream.updateContentFilter(exclusion.filter(display, content))
-        requestKeyframe()
+        guard self.stream === stream, privacy?.exclusion == exclusion,
+              queue.sync(execute: { activeStreamID == ObjectIdentifier(stream) }) else {
+            throw MediaError("Capture changed during privacy update.")
+        }
+        // Do not request a cached pre-filter picture. The next frame must
+        // originate from this stream with the new filter applied.
+        resetFrameStateForRestart()
+    }
+
+    @MainActor var needsFreshPicture: Bool {
+        queue.sync { activeStreamID == nil || lastPixelBuffer == nil }
+    }
+
+    // One gate for initial delivery, live frames, keyframes and retry timers.
+    private var privacyPaused = false
+    @MainActor func setPrivacyPaused(_ paused: Bool) {
+        queue.sync {
+            guard self.privacyPaused != paused else { return }
+            self.privacyPaused = paused
+            self.disarmSettleTimerLocked()
+            self.cancelDropRetryTimerLocked()
+            self.forceNextKeyframe = true
+            if paused {
+                self.firstPictureBuffer = nil
+                self.lastPixelBuffer = nil
+            } else if let image = self.lastPixelBuffer {
+                // A static desktop may never produce a second complete sample.
+                self.pushFrameLocked(image, timestampNs: Self.monotonicHostNs(), forceKeyFrame: true)
+            }
+        }
     }
 
     // Capture-queue state.
@@ -245,6 +294,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func pushFrameLocked(_ image: CVPixelBuffer, timestampNs: Int64, forceKeyFrame: Bool) {
+        guard !privacyPaused else { return }
         let stampNs = max(lastSubmissionNs + 1_000_000, timestampNs)
         lastSubmissionNs = stampNs
         transport.pushVideoFrame(image, timestampNs: stampNs, forceKeyFrame: forceKeyFrame)
@@ -324,12 +374,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         self.showCursor = showCursor
         self.displayID = displayID
         try PlatformPermissions.requireScreenAccess()
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        try Task.checkCancellation()
-        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-            throw MediaError("The selected display is no longer available.")
-        }
-        let filter = try contentFilter(display, content)
+        let (display, filter) = try await captureSource(displayID)
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
         let wideGamut = Self.isWideGamutDisplay(displayID)
         let config = SCStreamConfiguration()
@@ -677,6 +722,10 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             contentFrames += 1
             Self.tagColorSpace(image, wideGamut: queueWideGamut)
             if awaitingFirstPicture { firstPictureBuffer = image }
+            if privacyPaused {
+                lastPixelBuffer = image
+                return
+            }
             handleCapturedFrameLocked(image, timestampNs: stamp.value, forceKeyFrame: false)
         case .idle:
             idleSamples += 1

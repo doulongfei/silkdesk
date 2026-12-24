@@ -277,7 +277,7 @@ function startViewer() {
   function sendControl(data) {
     const current = getCurrent();
     const releasing = data.action === 'up' || data.phase === 'end';
-    const target = !directLock.shielded && (!capture.inGap() || releasing) ? current : null;
+    const target = !directLock.shielded && !current?.waitingForScreen && (!capture.inGap() || releasing) ? current : null;
     if (data.type === 'key' && data.code === 'Tab' && (data.modifiers & 14) === 8 && !data.repeat &&
         data.action === 'down' && host?.platform === 'macos') {
       return delivery.send(target, data, host.appSwitchAck === 1);
@@ -372,7 +372,7 @@ function startViewer() {
     } else {
       video.volume = previousVolume;
     }
-    video.style.visibility = on ? 'hidden' : '';
+    video.style.visibility = on || getCurrent()?.waitingForScreen ? 'hidden' : '';
   }, shutdown() {
     beginSelection();
     panels?.closePanel();
@@ -516,6 +516,7 @@ function startViewer() {
         const mode = streamMode(prefs);
         const switchReq = api('/api/sessions/' + encodeURIComponent(prevSession.id) + '/display', 'POST', {
           displayId: display.id,
+          userInitiated: push === true,
           fps: mode.fps,
           maxBitrateMbps: mode.maxBitrateMbps,
           updateBitrate: true,
@@ -550,6 +551,11 @@ function startViewer() {
         host = status;
         $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
         const next = display ? status.displays.find((d) => d.id === display.id) : null;
+        if (activeSession.waitingForScreen && status.displays.length) {
+          activeSession.waitingForScreen = false;
+          if (!directLock.shielded) video.style.visibility = '';
+          $('connection').hidden = true;
+        }
         if (next) {
           await selectDisplay(next, false, beginSelection(), false);
         } else {
@@ -559,6 +565,14 @@ function startViewer() {
             await selectDisplay(fallback, false, beginSelection(), false);
           } else {
             panels?.closePanel();
+            if (status.platform === 'macos' && status.privacyScreen) {
+              // Preserve the control channel for the next topology event.
+              input.releaseAll();
+              activeSession.waitingForScreen = true;
+              video.style.visibility = 'hidden';
+              overlay.showConnection(t('conn.noDisplay'), true);
+              return;
+            }
             session.stopSession();
             display = null;
             syncCursorBaked();
@@ -595,6 +609,7 @@ function startViewer() {
       }
     },
     onDisplayChange: createDisplayConfigHandler,
+    onMissingDisplay: load,
     bindCapture: capture.bind,
     onAppReceived: delivery.received,
     getLoginID: () => directLock.loginID,
@@ -675,7 +690,7 @@ function startViewer() {
   transfer = installTransfer({
     stage,
     zoom,
-    getCurrent: () => directLock.shielded ? null : getCurrent(),
+    getCurrent: () => directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
     getDisplay,
     getHostName: () => host?.name || 'host',
     restoreStageFocus,
@@ -703,7 +718,7 @@ function startViewer() {
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
-    inputPaused: () => directLock.shielded || capture.inGap(),
+    inputPaused: () => directLock.shielded || getCurrent()?.waitingForScreen || capture.inGap(),
     send: sendControl,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,
@@ -745,13 +760,18 @@ function startViewer() {
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
     disconnect() {
-      beginSelection();
+      const generation = beginSelection();
       session.setSuppressAutoReconnect(true);
       input.releaseAll();
       transfer.cancelTransfers?.();
       void capture.release(true).catch(() => {});
       session.stopSession({ deleteRemote: false });
-      overlay.showConnection(t('shield.disconnected'), true);
+      overlay.showConnection(t('shield.disconnecting'), true);
+      return outcome => {
+        if (isSelectionCurrent(generation) && !getCurrent() && !directLock.locked) {
+          overlay.showConnection(t('shield.end.' + outcome), true);
+        }
+      };
     },
     onHostUpdate: overlay.receiveHostUpdate,
     onCodecChange: session.resetHevcAutoFallback,

@@ -3,7 +3,7 @@ import Carbon
 import PrivacyCore
 
 /// A child with no network listener, capture permission or input tap. The only
-/// parent commands are clean dismissal (D) and lock-before-dismissal (L).
+/// parent commands are heartbeat, promotion, dismissal and lock-before-dismissal.
 /// Parent death closes stdin. The guard requests a system lock independently.
 @main
 @MainActor
@@ -12,6 +12,12 @@ final class Shield: NSObject {
     private var hotKey: EventHotKeyRef?
     private var image: NSImage?
     private var emergency = false
+    private var standby = CommandLine.arguments.contains("--standby")
+    private var promote = false
+    private var parent = ShieldSupervisor(now: 0)
+    private var lockAttempt = MacLockCoordinator()
+    private var revision: UInt64 = 0
+    private var layout: [UInt32: CGRect] = [:]
     private var keyHeld = false
     private var lockStarted: ContinuousClock.Instant?
     private var orphaned = false
@@ -32,7 +38,7 @@ final class Shield: NSObject {
     }
 
     private func send(_ report: ShieldReport) {
-        guard !orphaned, let data = try? JSONEncoder().encode(report) else { return }
+        guard !orphaned, let data = try? JSONEncoder().encode(ShieldNotice(report)) else { return }
         do {
             try FileHandle.standardOutput.write(contentsOf: data + Data([10]))
         } catch {
@@ -54,13 +60,26 @@ final class Shield: NSObject {
             return noErr
         }, 2, &events, nil, nil)
         guard result == noErr else { return false }
-        let id = EventHotKeyID(signature: 0x54525348, id: 1)
-        return RegisterEventHotKey(UInt32(kVK_ANSI_P), UInt32(controlKey | optionKey | shiftKey),
-                                   id, GetApplicationEventTarget(), 0, &hotKey) == noErr
+        return bindShortcut(standby)
+    }
+
+    // Register before releasing the standby key. Even while the previous
+    // helper is being reaped, the new instance has an independent local exit.
+    private func bindShortcut(_ alternate: Bool) -> Bool {
+        let id = EventHotKeyID(signature: 0x54525348, id: alternate ? 2 : 1)
+        var next: EventHotKeyRef?
+        let key = alternate ? kVK_ANSI_R : kVK_ANSI_P
+        guard RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | shiftKey),
+                                  id, GetApplicationEventTarget(), 0, &next) == noErr else { return false }
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = next
+        standby = alternate
+        return true
     }
 
     private func start() {
-        guard registerExit() else {
+        parent = ShieldSupervisor()
+        guard ShieldSupervisor.nonblocking(.standardOutput), registerExit() else {
             send(ShieldReport("shortcutUnavailable"))
             exit(2)
         }
@@ -69,7 +88,7 @@ final class Shield: NSObject {
         }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine() {
-                if line == "D" || line == "L" {
+                if line == "D" || line == "L" || line == "P" || line.hasPrefix("H ") {
                     DispatchQueue.main.async { Shield.instance.command(line) }
                 }
             }
@@ -88,12 +107,14 @@ final class Shield: NSObject {
     }
 
     @objc private func changed() {
+        revision &+= 1
         lastReport = nil
         send(ShieldReport("changing"))
         refresh()
     }
 
     private func parentGone() {
+        guard !orphaned else { return }
         orphaned = true
         startLock()
     }
@@ -105,6 +126,11 @@ final class Shield: NSObject {
     }
 
     private func command(_ command: String) {
+        if command.hasPrefix("H ") {
+            if let stamp = UInt64(command.dropFirst(2)) { parent.receive(stamp) }
+            return
+        }
+        if command == "P" { promote = true; return }
         if command == "D" && !emergency && lockStarted == nil { exit(0) }
         startLock()
     }
@@ -153,7 +179,8 @@ final class Shield: NSObject {
             (zh ? "按 ⇧⌃⌥P 断开连接，再按一次将显示桌面" : "Press ⇧⌃⌥P to disconnect, again to reveal desktop")
         let action = showingRecovery ? recovery :
             (zh ? "本机按 ⇧⌃⌥P 断开并锁定" : "Press ⇧⌃⌥P here to disconnect and lock")
-        let label = NSTextField(labelWithString: title + "   ·   " + action)
+        let keyHint = standby ? action.replacingOccurrences(of: "⇧⌃⌥P", with: "⇧⌃⌥R") : action
+        let label = NSTextField(wrappingLabelWithString: title + "   ·   " + keyHint)
         label.textColor = .white
         label.font = .systemFont(ofSize: style == .notice || showingRecovery ? 18 : 13, weight: .medium)
         label.drawsBackground = true
@@ -171,17 +198,35 @@ final class Shield: NSObject {
     }
 
     private func refresh() {
+        if lockStarted == nil && parent.health() == .lost {
+            send(ShieldReport("emergency"))
+            startLock()
+        }
+        if standby && promote && bindShortcut(false) {
+            for panel in panels.values { stylePanel(panel) }
+            send(ShieldReport("promoted"))
+        }
         if let lockStarted {
-            if MacScreenLock.confirmed {
+            switch lockAttempt.step(elapsed: lockStarted.duration(to: .now), confirmed: MacScreenLock.confirmed) {
+            case .confirmed:
                 send(ShieldReport("locked"))
                 exit(0)
-            }
-            if !showingRecovery && lockStarted.duration(to: .now) >= .seconds(4) {
+            case .fallback: MacScreenLock.fallback()
+            case .unconfirmed where !showingRecovery:
                 showingRecovery = true
                 for panel in panels.values { stylePanel(panel) }
                 send(ShieldReport("lockFailed"))
+            default: break
             }
         }
+        let current = ShieldReport.desktopBounds()
+        if current != layout {
+            layout = current
+            revision &+= 1
+            lastReport = nil
+            send(ShieldReport("changing"))
+        }
+        var scales: [CGFloat] = []
         var displays: [UInt32] = []
         var windows: [UInt32] = []
         let screens = NSScreen.screens
@@ -192,18 +237,21 @@ final class Shield: NSObject {
             if panel.frame != screen.frame { panel.setFrame(screen.frame, display: true) }
             if !panel.isVisible || !panel.isOnActiveSpace || lastReport == nil { panel.orderFrontRegardless() }
             displays.append(id)
-            if panel.isVisible && panel.isOnActiveSpace && panel.frame == screen.frame && panel.windowNumber > 0 {
+            scales.append(screen.backingScaleFactor)
+            if panel.isVisible && panel.isOnActiveSpace && panel.frame == screen.frame &&
+                panel.screen.flatMap(ShieldReport.screenID) == id && panel.windowNumber > 0 {
                 windows.append(UInt32(panel.windowNumber))
             }
         }
-        let report = ShieldReport("ready", displays: displays, windows: windows)
-        let valid = displays.count == screens.count && report.covers(ShieldReport.desktopIDs())
+        let report = ShieldReport("ready", displays: displays, windows: windows, revision: revision, scales: scales)
+        let valid = displays.count == screens.count && layout == ShieldReport.desktopBounds() &&
+            report.covers(Set(layout.keys))
         if valid {
             for id in Array(panels.keys) where !displays.contains(id) {
                 panels.removeValue(forKey: id)?.orderOut(nil)
             }
         }
-        let next = valid ? report : ShieldReport("changing")
+        let next = valid ? report : ShieldReport("changing", revision: revision)
         if next != lastReport || lastSent.duration(to: .now) >= .seconds(2) {
             lastSent = .now
             lastReport = next

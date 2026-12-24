@@ -6,18 +6,22 @@ struct PrivacyPreferences: Equatable {
     var automatic = false
     var lockOnEnd = true
     var style = ShieldStyle.black
+    // The separate idle hold survives a throttled or frozen browser.
+    var holdWhileLocked = true
 
     static func read(_ db: UserDefaults = .standard) -> Self {
         Self(allowed: db.object(forKey: "shield.allowed") as? Bool ?? true,
              automatic: db.bool(forKey: "shield.auto"),
              lockOnEnd: db.object(forKey: "shield.lockOnEnd") as? Bool ?? true,
-             style: ShieldStyle(rawValue: db.string(forKey: "shield.style") ?? "") ?? .black)
+             style: ShieldStyle(rawValue: db.string(forKey: "shield.style") ?? "") ?? .black,
+             holdWhileLocked: db.object(forKey: "shield.holdWhileLocked") as? Bool ?? true)
     }
 
     func save(_ db: UserDefaults = .standard) {
         db.set(allowed, forKey: "shield.allowed")
         db.set(automatic, forKey: "shield.auto")
         db.set(lockOnEnd, forKey: "shield.lockOnEnd")
+        db.set(holdWhileLocked, forKey: "shield.holdWhileLocked")
         db.set(style.rawValue, forKey: "shield.style")
     }
 
@@ -33,6 +37,14 @@ enum PrivacyOwner: Hashable {
     case login(UUID)
     case tailnet(String)
     case legacy(String, String)
+}
+
+enum PrivacyIntent: String { case disabled, manual, automatic }
+
+enum PrivacyEndReason {
+    case transport, replaced, explicit, accessChanged, emergency
+
+    var allowsReconnect: Bool { self == .transport || self == .accessChanged }
 }
 
 struct PrivacySession {
@@ -57,7 +69,10 @@ struct PrivacySession {
             if case .login(let id) = owner {
                 switch presence(id) {
                 case .ended: waiting.removeValue(forKey: owner); continue
-                case .idle(let lastSeen): waiting[owner] = max(deadline, lastSeen); continue
+                case .idle(let until):
+                    if until > now { waiting[owner] = until }
+                    else { waiting.removeValue(forKey: owner) }
+                    continue
                 case .present: break
                 }
             }

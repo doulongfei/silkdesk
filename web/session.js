@@ -1,3 +1,4 @@
+import { requiresCover } from './privacy-screen.js';
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
 import { api, getClientId } from './api.js';
@@ -104,6 +105,7 @@ export function initSession({
   scheduleHide,
   onFirstFrame,
   onDisplayChange,
+  onMissingDisplay,
   getInput,
   bindCapture,
   onAppReceived,
@@ -253,12 +255,14 @@ export function initSession({
 
   function retire(session, { pageExit = false, deleteRemote = true, replacing = false } = {}) {
     if (!session) return;
+    if (session.waitingForScreen && !shielded()) video.style.visibility = '';
     session.detachInputLoss?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
+      window.dispatchEvent(new Event('tailremote:retired'));
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
       pauseResumeAttempts = 0;
@@ -423,6 +427,10 @@ export function initSession({
           const receipt = /^app-switch-received:([1-9][0-9]{0,9})$/.exec(data);
           if (receipt && !shielded()) onAppReceived?.(session, Number(receipt[1]));
           return;
+        }
+        if (data === 'privacy-changed' || data === 'display-configuration-changed') {
+          window.dispatchEvent(new Event('tailremote:privacy'));
+          if (data === 'privacy-changed') return;
         }
         if (data === 'privacy-emergency') { directionSwitched(t('shield.disconnected')); return; }
         if (data === 'direct-locked' && getHost()?.directLock) {
@@ -613,6 +621,7 @@ export function initSession({
       };
       pc.onconnectionstatechange = () => {
         if (current !== session) return;
+        window.dispatchEvent(new Event('tailremote:privacy'));
         lastConnState = pc.connectionState || 'none';
         lastIceState = pc.iceConnectionState || lastIceState;
         if (pc.connectionState === 'connected') {
@@ -679,6 +688,15 @@ export function initSession({
         showCursor: false,
         clientId: getClientId(),
       };
+      if (requiresCover(host)) {
+        if (!host?.privacyScreen) {
+          suppressAutoReconnect = true;
+          stopSession();
+          ov()?.showConnection(t('shield.failed'), true);
+          return;
+        }
+        request.requirePrivacy = true;
+      }
       session.videoCodec = preferred;
       const cap = videoCap(prefs, plan.geometry, preferred);
       if (cap !== null) request.maxBitrateMbps = cap;
@@ -710,6 +728,15 @@ export function initSession({
       ensureVideoPlaying();
     } catch (error) {
       if (generation !== version) return;
+      if (error.status === 404 && getHost()?.privacyScreen && onMissingDisplay) {
+        const selected = getDisplay()?.id;
+        const status = await api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) }).catch(() => null);
+        if (generation !== version) return;
+        if (status?.displays && !status.displays.some(d => d.id === selected)) {
+          await onMissingDisplay();
+          return;
+        }
+      }
       const terminal = error.authRequired || error.code === 'reverse-control' ||
         (error.status >= 400 && error.status < 500);
       const replacing = !terminal && scheduleAutoReconnect(error.detail || error.message);

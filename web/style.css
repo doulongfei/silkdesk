@@ -2147,6 +2147,10 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #privacyButton span:empty { display: none; }
 #toolbar #privacyButton[data-state="protected"] { background: #0f463d; color: #9af3cd; }
 #toolbar #privacyButton:is([data-state="failed"],[data-state="lockFailed"],[data-state="unknown"]) { color: #fdba74; }
+#toolbar #privacyButton:is([data-state="covering"],[data-state="partial"]) { color: #fcd34d; }
+#toolbar #privacyButton[data-state="recovering"] { color: #93c5fd; }
+#toolbar #privacyButton:is([data-state="failed"],[data-state="lockFailed"]) { color: #fda4af; }
+#panel[data-kind="privacy"] small { white-space: pre-line; }
 #panel[data-kind="privacy"] { width: min(320px, calc(100% - 24px)); }
 #panel[data-kind="privacy"] #panelContent { display: grid; gap: 8px; }
 #panel[data-kind="privacy"] [role="status"] { line-height: 1.45; color: #fdba74; }

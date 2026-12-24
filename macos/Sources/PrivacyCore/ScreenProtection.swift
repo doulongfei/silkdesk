@@ -6,8 +6,13 @@ public struct ShieldReport: Equatable, Codable, Sendable {
     public let displays: [UInt32]
     public let windows: [UInt32]
     public let event: String
+    public let revision: UInt64
+    public let scales: [CGFloat]
 
-    public init(_ event: String, displays: [UInt32] = [], windows: [UInt32] = []) {
+    public init(_ event: String, displays: [UInt32] = [], windows: [UInt32] = [],
+                revision: UInt64 = 0, scales: [CGFloat] = []) {
+        self.revision = revision
+        self.scales = scales
         self.event = event
         self.displays = displays
         self.windows = windows
@@ -19,32 +24,64 @@ public struct ShieldReport: Equatable, Codable, Sendable {
             Set(windows).count == ids.count && !windows.contains(0)
     }
 
-    /// Corroborate the child report with the actual WindowServer list. The Mac
-    /// host already has screen recording permission. Never inspect window titles.
-    public func onScreen(pid: pid_t) -> Bool {
-        guard covers(Self.desktopIDs()),
-              let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                      kCGNullWindowID) as? [[String: Any]] else { return false }
-        let ids = Set(rows.compactMap { row -> UInt32? in
+    /// Both CGDisplayBounds and kCGWindowBounds use global, top-left
+    /// coordinates, unlike NSScreen.frame. Never multiply one by the Retina scale.
+    public func verifiedDisplays(desktops: [UInt32: CGRect], visible: [UInt32: CGRect]) -> Set<UInt32> {
+        guard event == "ready", displays.count == windows.count,
+              Set(displays).count == displays.count, Set(windows).count == windows.count,
+              !windows.contains(0) else { return [] }
+        return Set(zip(displays, windows).compactMap { id, window in
+            guard let target = desktops[id], !target.isEmpty, !target.isInfinite,
+                  visible[window] == target else { return nil }
+            return id
+        })
+    }
+
+    public static func desktopBounds() -> [UInt32: CGRect] {
+        Dictionary(uniqueKeysWithValues: desktopIDs().map { ($0, CGDisplayBounds($0)) })
+    }
+
+    public func verifiedDisplays(pid: pid_t, desktops: [UInt32: CGRect]) -> Set<UInt32> {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
+        var visible: [UInt32: CGRect] = [:]
+        for row in rows {
             guard (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
                   (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue == 1,
                   let layer = row[kCGWindowLayer as String] as? NSNumber,
-                  layer.intValue >= Int(CGWindowLevelForKey(.screenSaverWindow))
-            else { return nil }
-            return (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value
-        })
-        return Set(windows).isSubset(of: ids)
+                  layer.intValue >= Int(CGWindowLevelForKey(.screenSaverWindow)),
+                  let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  let bounds = row[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary)
+            else { continue }
+            visible[id] = frame
+        }
+        guard Self.desktopBounds() == desktops else { return [] }
+        return verifiedDisplays(desktops: desktops, visible: visible)
+    }
+
+    public func onScreen(pid: pid_t) -> Bool {
+        let desktops = Self.desktopBounds()
+        return covers(Set(desktops.keys)) && verifiedDisplays(pid: pid, desktops: desktops).count == desktops.count
     }
 
     @MainActor public static func screenID(_ screen: NSScreen) -> UInt32? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
+    public static func captureTarget(current: UInt32, main: UInt32, active: Set<UInt32>) -> UInt32? {
+        if active.contains(current) { return current }
+        return active.contains(main) ? main : active.min()
+    }
+
     public static func desktopIDs() -> Set<UInt32> {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return [] }
+        let capacity = count + 1
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(capacity))
+        var checked: UInt32 = 0
+        guard CGGetActiveDisplayList(capacity, &displays, &count) == .success, count < capacity,
+              CGGetActiveDisplayList(0, nil, &checked) == .success, count == checked else { return [] }
         return Set(displays.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay })
     }
 }

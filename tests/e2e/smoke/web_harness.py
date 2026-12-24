@@ -992,6 +992,9 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               return Promise.resolve(Response.json({error:'Temporary failure'},{status:503}));
             if (path === '/api/sessions/smoke-1/privacy') {
               const action = JSON.parse(options.body).action;
+              if (action === 'state' && window.pausePrivacy) return new Promise(resolve => {
+                window.deliverOldPrivacy = () => resolve(Response.json({state:'protected',total:2,covered:2,sole:true,allowed:true}));
+              });
               if (action === 'enable') window.coveredDesktops = 2;
               return Promise.resolve(Response.json({
                 state: window.coveredDesktops ? 'protected' : 'off', total: 2,
@@ -1058,7 +1061,15 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("delete navigator.onLine; privacyButton.click(); panelContent.querySelector('button').click()", sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'protected' && privacyButton.textContent.includes('2/2')", sid),
                    "Mac privacy screen did not confirm both desktops")
-        cdp.evaluate("window.coveredDesktops = 1; window.dispatchEvent(new Event('online'))", sid)
+        if not cdp.evaluate("""(() => {
+          window.pausePrivacy = true;
+          document.dispatchEvent(new Event('visibilitychange'));
+          return privacyButton.dataset.state !== 'protected' && !privacyButton.textContent.includes('2/2');
+        })()""", sid):
+            raise RuntimeError("Foreground recovery showed cached privacy success")
+        wait_until(lambda: cdp.evaluate("!!window.deliverOldPrivacy", sid), "Missing fresh coverage request")
+        cdp.evaluate("""window.pausePrivacy = false; window.coveredDesktops = 1;
+          macInput.onmessage({data:'privacy-changed'}); window.deliverOldPrivacy()""", sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'unknown' && !privacyButton.textContent.includes('2/2')", sid),
                    "Partial coverage should cancel the protected status")
         cdp.evaluate("window.coveredDesktops = 2; privacyButton.click()", sid)

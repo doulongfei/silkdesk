@@ -86,7 +86,7 @@ extension HostHTTPServer {
         let scope = LoginScope(access: access, peer: peerIP, device: Self.deviceName(headers["user-agent"] ?? ""),
                                cookie: extractDirectCookie(request, secure: secure, session: session))
         if let expected = headers["x-login-id"],
-           request.path.hasPrefix("/api/session-") || request.path == "/api/auth" || request.path == "/api/offer" {
+           request.path.hasPrefix("/api/session-") || request.path.hasPrefix("/api/sessions/") || request.path == "/api/auth" || request.path == "/api/offer" {
             let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
             guard active?.id.uuidString == expected else {
                 return .error("Session changed.", status: 401, code: "direct-ended", authRequired: true)

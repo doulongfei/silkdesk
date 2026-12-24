@@ -407,7 +407,9 @@ final class TailRTCSession {
                 let lastActivityNs = self.lastInboundActivityNs
                 guard nowNs >= lastActivityNs else { continue }
                 let silentNs = nowNs - lastActivityNs
-                if sawPeerRTCP && silentNs >= Self.connectedInactivityTimeoutNs {
+                // A client can disappear before its first receiver report.
+                let timeout = sawPeerRTCP ? Self.connectedInactivityTimeoutNs : 30_000_000_000
+                if silentNs >= timeout {
                     self.handleDisconnectedFromC()
                     return
                 }

@@ -1,13 +1,13 @@
-name: Publish approved macOS Beta
+name: Publish approved macOS release
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['releases/approved-beta.json']
+    paths: ['releases/approved-*.json']
 permissions:
   contents: read
 concurrency:
-  group: silkdesk-publish-beta
+  group: silkdesk-publish-release
   cancel-in-progress: false
 jobs:
   publish:
@@ -25,4 +25,4 @@ jobs:
       - name: Check candidate and publish previously signed outputs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-beta.sh
+        run: bash scripts/publish-release.sh

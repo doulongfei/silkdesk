@@ -1,4 +1,4 @@
-name: SilkDesk macOS Beta
+name: SilkDesk macOS
 on:
   workflow_dispatch:
     inputs:
@@ -37,10 +37,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify beta identity
+      - name: Verify product identity and release channel
         run: |
           python3 scripts/brand.py --check
-          test "$(node -p "require('./brand/product.json').channel")" = beta
+          echo "CHANNEL=$(node -p "require('./brand/product.json').channel")" >> "$GITHUB_ENV"
           echo "VERSION=$(node -p "require('./brand/product.json').version")" >> "$GITHUB_ENV"
       - name: Locate OpenSSL before using any credentials
         run: |
@@ -77,7 +77,7 @@ jobs:
         run: |
           node --test tests/*.test.mjs
           python3 scripts/minify-web.py --check web
-      - name: Compile Apple Silicon previews before loading signing material
+      - name: Compile Apple Silicon builds before loading signing material
         env:
           TAILREMOTE_PREVIEW_STAGE: '1'
           ARCH: arm64
@@ -98,10 +98,12 @@ jobs:
           revision=0
           for label in "${labels[@]}"; do
             revision=$((revision+1))
-            echo "Compiling preview $GITHUB_RUN_NUMBER$label"
+            echo "Compiling build $GITHUB_RUN_NUMBER$label"
             /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1.$GITHUB_RUN_NUMBER.$revision" macos/Packaging/Info.plist
             /usr/libexec/PlistBuddy -c "Delete :SilkDeskPreview" macos/Packaging/Info.plist 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :SilkDeskPreview string $GITHUB_RUN_NUMBER$label" macos/Packaging/Info.plist
+            if [[ "$CHANNEL" == beta || "$PAIR" == true ]]; then
+              /usr/libexec/PlistBuddy -c "Add :SilkDeskPreview string $GITHUB_RUN_NUMBER$label" macos/Packaging/Info.plist
+            fi
             if [[ $label == B ]]; then rm -rf macos/.build; fi
             ./macos/build.sh --release
             ditto macos/.build/SilkDesk.app "$RUNNER_TEMP/preview-$label/SilkDesk.app"
@@ -177,7 +179,7 @@ jobs:
           bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$RUNNER_TEMP/ota/SilkDesk.app"
           diff -qr "$RUNNER_TEMP/preview-A/SilkDesk.app" "$RUNNER_TEMP/ota/SilkDesk.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$RUNNER_TEMP/ota/SilkDesk.app/Contents/Info.plist")" = "$VERSION"
-      - name: Sign and verify Beta metadata
+      - name: Sign and verify update metadata
         if: env.PAIR != 'true'
         env:
           SILKDESK_UPDATE_KEY: ${{ secrets.SILKDESK_UPDATE_KEY }}
@@ -185,7 +187,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.ref == 'refs/heads/main'
         with:
-          name: ${{ env.PAIR == 'true' && 'SilkDesk-Verification-Pair' || 'SilkDesk-Beta-arm64' }}
+          name: ${{ env.PAIR == 'true' && 'SilkDesk-Verification-Pair' || 'SilkDesk-macOS-arm64' }}
           path: dist/*
           if-no-files-found: error
           compression-level: 0

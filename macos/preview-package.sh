@@ -27,7 +27,14 @@ for label in "$@"; do
     mounts+=("$mount")
     [[ $(readlink "$mount/Applications") == /Applications ]] || exit 1
     app="$mount/SilkDesk.app"
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :SilkDeskPreview' "$app/Contents/Info.plist") == "$GITHUB_RUN_NUMBER$label" ]] || exit 1
+    plist="$app/Contents/Info.plist"
+    if [[ "${CHANNEL:-}" == stable && "$#" == 1 ]]; then
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$plist") == "$VERSION" ]] || exit 1
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist") == "1.$GITHUB_RUN_NUMBER.1" ]] || exit 1
+        if /usr/libexec/PlistBuddy -c 'Print :SilkDeskPreview' "$plist" &>/dev/null; then exit 1; fi
+    else
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :SilkDeskPreview' "$plist") == "$GITHUB_RUN_NUMBER$label" ]] || exit 1
+    fi
     installed+=("$app")
     (cd dist && shasum -a 256 "${dmg##*/}") | tee "$dmg.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
 done

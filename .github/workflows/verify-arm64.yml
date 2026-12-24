@@ -1,7 +1,7 @@
 name: Verify Apple Silicon installer
 on:
   workflow_run:
-    workflows: ['SilkDesk macOS Beta']
+    workflows: ['SilkDesk macOS']
     branches: [main]
     types: [completed]
 permissions:
@@ -30,11 +30,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download "$BUILD_RUN" -n SilkDesk-Beta-arm64 -D dist
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=SilkDesk-Beta-arm64&per_page=20" |
+          gh run download "$BUILD_RUN" -n SilkDesk-macOS-arm64 -D dist
+          if [[ "$(jq -r .version brand/product.json)" == 1.0.0 ]]; then
+            # Compare against the actual public Beta 2 even on a rebuild.
+            mkdir -p previous
+            curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.zip" -o previous/beta2.zip
+            echo "82082c12bdc9f1374926a5e1bbcf7fa7913eb2b40f0209aa7dbe7ac915fce3d2  previous/beta2.zip" | shasum -a 256 -c -
+            exit 0
+          fi
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=SilkDesk-macOS-arm64&per_page=20" |
             jq -r --argjson run "$BUILD_RUN" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.id < $run)] | max_by(.id).workflow_run.id // empty')
           if [[ -n "$previous" ]]; then
-            gh run download "$previous" -n SilkDesk-Beta-arm64 -D previous
+            gh run download "$previous" -n SilkDesk-macOS-arm64 -D previous
           fi
       - name: Verify the image on a native Mac and compare signing requirements
         run: |

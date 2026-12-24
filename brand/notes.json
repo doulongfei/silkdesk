@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "SilkDesk 官网和应用内更新迁至 silkdesk.doufei.eu.org。首次安装可直接使用 Beta 2，Beta 1 仍可通过原地址检查更新。沿用签名身份，保留双屏切换、隐私屏、快捷键预设和局域网 HTTPS。",
-  "en": "The SilkDesk website and signed update feed now use silkdesk.doufei.eu.org. Install Beta 2 directly, or update from Beta 1 using its existing feed. The app identity and signing keys are unchanged."
+  "zh-Hans": "SilkDesk 1.0.0 是首个正式版。Beta 用户可直接在线升级，升级后仅接收正式版更新。沿用原有应用标识和固定签名证书。升级会重启 SilkDesk 并断开当前远程会话，请先保存工作。",
+  "en": "SilkDesk 1.0.0 is the first stable release. Beta users can update in place and will receive stable updates going forward. The app identity and signing certificate are unchanged. Save your work first. SilkDesk will restart and disconnect active sessions."
 }

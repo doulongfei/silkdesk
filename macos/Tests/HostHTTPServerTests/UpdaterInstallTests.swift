@@ -18,6 +18,21 @@ extension UpdaterMenuTests {
         XCTAssertThrowsError(try SignedUpdate.verify(envelope.payload, key: key, channel: "beta"))
     }
 
+    func testBetaToStableHandoff() throws {
+        let key = fixtureSigner.publicKey.rawRepresentation
+        let bridge = manifestJSON(version: "1.0.0", channel: "beta")
+        let stable = manifestJSON(version: "1.0.0", channel: "stable")
+        let offeredVersion = try XCTUnwrap(SignedUpdate.verify(bridge, key: key, channel: "beta").version)
+        XCTAssertTrue(SemVer.isNewer(offeredVersion, than: "1.0.0-beta.2"))
+        let stableVersion = try XCTUnwrap(SignedUpdate.verify(stable, key: key, channel: "stable").version)
+        XCTAssertEqual(stableVersion, offeredVersion)
+        XCTAssertFalse(SemVer.isNewer(stableVersion, than: offeredVersion))
+        XCTAssertThrowsError(try SignedUpdate.verify(bridge, key: key, channel: "stable"))
+        XCTAssertThrowsError(try SignedUpdate.verify(stable, key: key, channel: "beta"))
+        let prerelease = manifestJSON(version: "1.1.0-beta.1", channel: "stable")
+        XCTAssertThrowsError(try SignedUpdate.verify(prerelease, key: key, channel: "stable"))
+    }
+
     func testSemVerStrictness() {
         XCTAssertTrue(SemVer.isNewer("1.0.0-beta.10", than: "1.0.0-beta.2"))
         XCTAssertTrue(SemVer.isNewer("1.0.0", than: "1.0.0-beta.10"))

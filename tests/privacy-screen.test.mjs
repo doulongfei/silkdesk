@@ -68,3 +68,102 @@ test('macOS login window has a separate state without a coverage claim', () => {
   assert.equal(v.toggle, null);
   assert.equal(v.canLock, false);
 });
+
+import { disconnectViewer, disconnectOutcome } from '../web/privacy-screen.js';
+
+test('duplicate windows, partial verification and handover cannot claim full protection', () => {
+  const a = { id: 1, verified: true }, b = { id: 2, verified: true };
+  for (const desktops of [[a, a], [a], [a, { ...b, verified: false }], null, [null, b]]) {
+    assert.equal(privacyView({ ...full, desktops }).complete, false);
+  }
+  assert.equal(privacyView({ ...full, desktops: [a, b] }).complete, true);
+  assert.equal(privacyView({ ...full, recovering: true }).complete, false);
+});
+
+test('foreground invalidation clears counts synchronously and ignores stale HTTP success', async () => {
+  const session = {}, responses = [];
+  let result;
+  const monitor = createPrivacyMonitor({ current: () => session,
+    read: () => new Promise(resolve => responses.push(resolve)), change: next => { result = next; } });
+  const first = monitor.request();
+  responses.shift()(full);
+  await first;
+  assert.equal(result, full);
+  const background = monitor.request();
+  monitor.invalidate();
+  assert.equal(result, null);
+  const foreground = monitor.request();
+  responses.shift()(full);
+  await background;
+  assert.equal(result, null);
+  responses.shift()({ state: 'covering' });
+  await foreground;
+  assert.equal(result.state, 'covering');
+});
+
+test('clock jump or a stalled status request expires a previous confirmation', async () => {
+  let now = 1, value, finish;
+  const session = {};
+  const monitor = createPrivacyMonitor({ current: () => session, now: () => now,
+    read: () => new Promise(resolve => { finish = resolve; }), change: v => { value = v; } });
+  let read = monitor.request();
+  finish(full);
+  await read;
+  now += 2500;
+  read = monitor.request();
+  now += 6000;
+  monitor.expire();
+  assert.equal(value, null);
+  finish(full);
+  await read;
+  assert.equal(value, null);
+});
+
+test('an invalidated write cannot authorize a second mutation or restore old counts', async () => {
+  let finish, value, sending;
+  const session = {}, operations = [];
+  const monitor = createPrivacyMonitor({ current: () => session, change: (v, busy) => { value = v; sending = busy; },
+    read: (_, action) => new Promise(resolve => { operations.push(action); finish = resolve; }) });
+  monitor.bind();
+  const enable = monitor.request('enable');
+  monitor.invalidate();
+  await monitor.request('disable');
+  assert.equal(sending, true);
+  finish(full);
+  await enable;
+  assert.deepEqual(operations, ['enable']);
+  assert.equal(sending, false);
+  assert.equal(value, null);
+});
+
+test('disconnect stops locally before the response, including request and response loss', async () => {
+  const session = { id: 'original' };
+  for (const outcome of ['locked', 'shared', 'unconfirmed', 'ended', 'localOnly']) {
+    const events = [];
+    let finish;
+    const done = disconnectViewer(session, () => new Promise((resolve, reject) => {
+      finish = () => outcome === 'localOnly' ? reject(new Error('offline')) : resolve({ ok: true, outcome, session: session.id });
+    }), () => { events.push('stop'); return status => events.push(status); });
+    assert.deepEqual(events, ['stop']);
+    finish();
+    await done;
+    assert.deepEqual(events, ['stop', outcome]);
+  }
+  for (const data of [null, { ok: true }, { ok: true, outcome: 'locked', session: 'other' }]) {
+    assert.equal(disconnectOutcome(data, session.id), 'localOnly');
+  }
+});
+
+test('a missing helper cannot silently erase the protection required by a Tailnet tab', async t => {
+  const { requiresCover } = await import('../web/privacy-screen.js');
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'sessionStorage', original);
+    else delete globalThis.sessionStorage;
+  });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true,
+    value: { getItem: key => key === 'tailremote.cover' ? '1' : null } });
+  assert.equal(requiresCover({ privacyScreen: false }), true);
+  assert.equal(requiresCover({ privacyScreen: true }), true);
+  assert.equal(requiresCover({ directLoginID: 'another-login' }), false);
+});

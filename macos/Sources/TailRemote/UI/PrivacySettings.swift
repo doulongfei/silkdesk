@@ -11,6 +11,7 @@ final class PrivacySettings: NSObject {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let allowed = NSButton(checkboxWithTitle: lanText("允许远程使用隐私屏", "Allow remote privacy screens"), target: nil, action: nil)
     private let auto = NSButton(checkboxWithTitle: lanText("连接成功后自动遮挡所有显示器", "Automatically cover all displays on connection"), target: nil, action: nil)
+    private let idleHold = NSButton(checkboxWithTitle: lanText("远程登录锁定后保留遮罩 30 分钟", "Keep the cover for 30 minutes after viewer lock"), target: nil, action: nil)
     private let lock = NSButton(checkboxWithTitle: lanText("受保护的会话结束后先锁定 Mac", "Lock Mac before removing protection at session end"), target: nil, action: nil)
     private var imageData: Data?
 
@@ -27,6 +28,7 @@ final class PrivacySettings: NSObject {
             "Press Control + Option + Shift + P on this Mac to disconnect all viewers and lock. Local input stays enabled. System windows may appear above the cover.")
         allowed.state = saved.allowed ? .on : .off
         auto.state = saved.automatic ? .on : .off
+        idleHold.state = saved.holdWhileLocked ? .on : .off
         lock.state = saved.lockOnEnd ? .on : .off
         allowed.target = self
         allowed.action = #selector(update)
@@ -42,11 +44,11 @@ final class PrivacySettings: NSObject {
         detail.widthAnchor.constraint(equalToConstant: 366).isActive = true
         let row = NSStackView(views: [style, choose])
         row.orientation = .horizontal
-        let stack = NSStackView(views: [allowed, auto, lock, row, detail])
+        let stack = NSStackView(views: [allowed, auto, lock, idleHold, row, detail])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
-        stack.frame = NSRect(x: 0, y: 0, width: 376, height: 188)
+        stack.frame = NSRect(x: 0, y: 0, width: 376, height: 220)
         alert.accessoryView = stack
         alert.addButton(withTitle: lanText("保存", "Save"))
         alert.addButton(withTitle: lanText("取消", "Cancel"))
@@ -67,7 +69,7 @@ final class PrivacySettings: NSObject {
                 }
             }
             manager.configure(PrivacyPreferences(allowed: allowed.state == .on, automatic: auto.state == .on,
-                                                 lockOnEnd: lock.state == .on, style: selected))
+                                                 lockOnEnd: lock.state == .on, style: selected, holdWhileLocked: idleHold.state == .on))
             break
         }
     }
@@ -75,6 +77,7 @@ final class PrivacySettings: NSObject {
     @objc private func update() {
         let enabled = allowed.state == .on
         auto.isEnabled = enabled
+        idleHold.isEnabled = enabled
         lock.isEnabled = enabled
         style.isEnabled = enabled
         choose.isEnabled = enabled && style.indexOfSelectedItem == 2

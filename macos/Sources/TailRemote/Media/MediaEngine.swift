@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import PrivacyCore
 
 struct MediaTransportOfferOptions {
     var sdp: String
@@ -44,10 +45,17 @@ final class MediaEngine {
         for session in sessions.values { session.releaseInput() }
     }
 
+    func privacyChanged() {
+        for session in sessions.values {
+            session.updatePrivacyGate()
+            session.sendMessage("privacy-changed")
+        }
+    }
+
     func emergencyDisconnect() {
         for id in Array(sessions.keys) {
             sessions[id]?.sendMessage("privacy-emergency")
-            close(sessionID: id, explicit: true)
+            close(sessionID: id, reason: .emergency)
         }
     }
 
@@ -59,7 +67,8 @@ final class MediaEngine {
                     guard let self, self.sessions[id] === session else { return }
                     try await session.waitUntilPrepared()
                     guard self.sessions[id] === session else { return }
-                    try await session.capture.refreshPrivacyFilter()
+                    guard session.preparedOrPreparing else { return }
+                    try await session.refreshPrivacyCapture()
                 }
             } catch {
                 if sessions[id] === session { return false }
@@ -100,7 +109,7 @@ final class MediaEngine {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.scheduleCaptureRestart()
+                    self?.scheduleCaptureRestart(waking: true)
                 }
             }
         }
@@ -134,7 +143,8 @@ final class MediaEngine {
     private nonisolated static let displayReconfigurationCallback: CGDisplayReconfigurationCallBack = { _, flags, userInfo in
         guard let userInfo, !flags.contains(.beginConfigurationFlag) else { return }
         let relevant: CGDisplayChangeSummaryFlags = [
-            .addFlag, .removeFlag, .enabledFlag, .disabledFlag, .mirrorFlag, .unMirrorFlag
+            .addFlag, .removeFlag, .enabledFlag, .disabledFlag, .mirrorFlag, .unMirrorFlag,
+            .movedFlag, .setMainFlag, .setModeFlag, .desktopShapeChangedFlag
         ]
         guard !flags.intersection(relevant).isEmpty else { return }
         let engine = Unmanaged<MediaEngine>.fromOpaque(userInfo).takeUnretainedValue()
@@ -143,13 +153,19 @@ final class MediaEngine {
         }
     }
 
-    private func scheduleCaptureRestart() {
-        privacy.topologyChanged()
+    private func scheduleCaptureRestart(waking: Bool = false) {
+        privacy.topologyChanged(waking: waking)
         guard !sessions.isEmpty else { return }
         captureRestartTask?.cancel()
         captureRestartTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled, !self.sessions.isEmpty else { return }
+            let ids = ShieldReport.desktopIDs()
+            if ids.isEmpty {
+                for session in self.sessions.values { session.waitForScreen() }
+            }
+            self.broadcast("display-configuration-changed")
+            guard !ids.isEmpty else { return }
             await self.restartActiveCaptures()
         }
     }
@@ -232,7 +248,7 @@ final class MediaEngine {
         }
         for id in revoked {
             sessions[id]?.sendMessage("direct-locked")
-            close(sessionID: id)
+            close(sessionID: id, reason: .accessChanged)
         }
     }
 
@@ -241,7 +257,7 @@ final class MediaEngine {
         for (id, session) in sessions where session.direct { ids.append(id) }
         for id in ids {
             sessions[id]?.sendMessage("direct-locked")
-            close(sessionID: id)
+            close(sessionID: id, reason: .accessChanged)
         }
     }
 
@@ -271,12 +287,13 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false, requirePrivacy: Bool = false) async throws -> (sessionID: String, sdp: String) {
         guard privacy.mayConnect else { throw MediaError("Mac privacy protection is ending. Reconnect later.") }
         let id = UUID().uuidString
         let transport = try backend.makeSession()
         let capture = MediaCapture(transport: transport)
         capture.privacy = privacy
+        capture.setPrivacyPaused(true)
         #if !TAILREMOTE_RELEASE_APP
         if trace, FrameTrace.directory != nil {
             capture.trace = FrameTrace(file: id + ".capture.csv", columns: "ptsMs,callbackMs,returnedMs,status,displayMs")
@@ -307,7 +324,12 @@ final class MediaEngine {
             } else {
                 owner = .legacy(ownerClientIP ?? id, clientID ?? id)
             }
-            self.privacy.connected(id, owner: owner)
+            guard self.privacy.connected(id, owner: owner, requirePrivacy: requirePrivacy) else { return false }
+            // Transfer ownership only after the incoming connection has been
+            // admitted. No empty interval, no grace for a displaced client.
+            if self.privacy.reservesExit, let clientID, !clientID.isEmpty {
+                self.closeOtherClients(keeping: clientID, excluding: id)
+            }
             return true
         }
         session.manager = sessionManager
@@ -349,7 +371,7 @@ final class MediaEngine {
                 session.startPreparing(displayID: displayID, fps: fps, limits: limits, maxSize: maxCaptureSize, showCursor: showCursor)
             }
             guard sessions[id] != nil else { throw MediaError("Session closed.") }
-            if let clientID, !clientID.isEmpty {
+            if let clientID, !clientID.isEmpty, !privacy.reservesExit {
                 closeOtherClients(keeping: clientID, excluding: id)
             }
             return (id, result.sdp)
@@ -460,14 +482,14 @@ final class MediaEngine {
         }
         for (sessionID, session) in displaced {
             session.sendMessage("session-replaced")
-            close(sessionID: sessionID)
+            close(sessionID: sessionID, reason: .replaced)
         }
     }
 
-    func close(sessionID: String, explicit: Bool = false) {
+    func close(sessionID: String, reason: PrivacyEndReason = .transport) {
         let removed = sessions.removeValue(forKey: sessionID)
         removed?.shutdown()
-        if removed != nil { privacy.disconnected(sessionID, explicit: explicit) }
+        if removed != nil { privacy.disconnected(sessionID, reason: reason) }
         updateActivity()
         if removed != nil && sessions.isEmpty {
             onAllSessionsClosed?()
@@ -500,6 +522,7 @@ private final class ActiveSession {
     private let streamID = UUID()
     private var connected = false
     private var captureStarted = false
+    private var waitingForScreen = false
     private var closed = false
     private var prepareTask: Task<Void, Error>?
     private var lastSwitchTask: Task<Void, Never>?
@@ -569,8 +592,35 @@ private final class ActiveSession {
         }
     }
 
+    var preparedOrPreparing: Bool { prepareTask != nil }
+
+    func waitForScreen() {
+        waitingForScreen = true
+        releaseInput()
+        updatePrivacyGate()
+    }
+
+    func updatePrivacyGate() {
+        capture.setPrivacyPaused(!connected || waitingForScreen || capture.privacy?.videoPaused == true)
+    }
+
     func waitUntilPrepared() async throws {
         try await prepareTask?.value
+    }
+
+    func refreshPrivacyCapture() async throws {
+        try await capture.refreshPrivacyFilter()
+        // On an unchanged desktop there may be only idle samples after an
+        // in-place filter change. A new filtered stream guarantees a first
+        // picture without recycling anything captured before the filter ACK.
+        try await Task.sleep(for: .milliseconds(200))
+        guard !closed else { throw CancellationError() }
+        if capture.privacy?.state == .systemLocked { return }
+        guard capture.privacy?.state == .covering else { throw CancellationError() }
+        if capture.needsFreshPicture {
+            try await recreateCaptureStream()
+            guard !closed, captureStarted, capture.stream != nil else { throw MediaError("Capture unavailable.") }
+        }
     }
 
     func restartCapture() async {
@@ -618,6 +668,8 @@ private final class ActiveSession {
     }
 
     private func recreateCaptureStream() async throws {
+        guard let target = ShieldReport.captureTarget(current: displayID, main: CGMainDisplayID(),
+                                                       active: ShieldReport.desktopIDs()) else { return }
         if let oldStream = capture.detachStream() {
             if captureStarted {
                 captureStarted = false
@@ -636,7 +688,15 @@ private final class ActiveSession {
             }
             guard !closed else { return }
             do {
-                try await createAndStartStream(displayID: displayID)
+                try await createAndStartStream(displayID: target)
+                if !closed && waitingForScreen {
+                    waitingForScreen = false
+                    updatePrivacyGate()
+                }
+                if !closed && displayID != target {
+                    setDisplay(target)
+                    sendMessage("display-configuration-changed")
+                }
                 return
             } catch {
                 lastError = error
@@ -665,11 +725,19 @@ private final class ActiveSession {
         }
         transport.onConnected = { [weak self] in
             guard let self, !self.closed, !self.connected else { return }
-            guard self.privacyConnected?() == true else { self.didFinish?(); return }
-            self.connected = true
-            if let id = self.directAccess?.authID {
-                self.manager?.media(id, stream: self.streamID, connected: true)
+            if let id = self.directAccess?.authID,
+               self.manager?.media(id, stream: self.streamID, connected: true) != true {
+                self.didFinish?()
+                return
             }
+            self.connected = true
+            guard self.privacyConnected?() == true, !self.closed else {
+                self.connected = false
+                if let id = self.directAccess?.authID { self.manager?.media(id, stream: self.streamID, connected: false) }
+                self.didFinish?()
+                return
+            }
+            self.updatePrivacyGate()
             self.startCursorPolling()
             if self.captureStarted {
                 self.capture.requestKeyframe()
@@ -677,19 +745,25 @@ private final class ActiveSession {
             }
         }
         transport.onDisconnected = { [weak self] in
-            self?.didFinish?()
+            guard let self else { return }
+            self.capture.setPrivacyPaused(true)
+            self.didFinish?()
         }
         transport.onDataChannelMessage = { [weak self] packet in
             guard let self, !self.closed else { return }
             let request = packet.first == 0x09 ? BinaryInputFrame.appSwitch(packet) : nil
             let data = request?.key ?? packet
             if let first = data.first, first >= 0x01 && first <= 0x08 {
-                guard self.connected, self.capture.privacy?.inputPaused != true else { return }
+                guard self.connected, !self.waitingForScreen, self.capture.privacy?.inputPaused != true else { return }
                 if first == 0x05, self.capture.privacy?.reservesExit == true,
-                   case let .key(true, modifiers, _, "KeyP")? = BinaryInputFrame.decode(data),
-                   modifiers & 7 == 7 { return }
+                   case let .key(true, modifiers, _, code)? = BinaryInputFrame.decode(data),
+                   modifiers & 7 == 7,
+                   code == "KeyP" || (code == "KeyR" && self.capture.privacy?.reservesStandbyExit == true) { return }
                 if let id = self.directAccess?.authID {
-                    guard BinaryInputFrame.decode(data) != nil, self.manager?.activity(id) == true else { return }
+                    guard let frame = BinaryInputFrame.decode(data) else { return }
+                    if frame.renewsIdleDeadline {
+                        guard self.manager?.activity(id) == true else { return }
+                    } else if self.manager?.lease(id) == nil { return }
                 }
                 self.controls.handle(data)
                 // Acknowledge delivery to the input handler, not a change of frontmost app.
@@ -758,6 +832,17 @@ private final class ActiveSession {
                 }
                 try? await Task.sleep(for: .milliseconds(25))
             }
+        }
+    }
+}
+
+extension BinaryInputFrame {
+    var renewsIdleDeadline: Bool {
+        switch self {
+        case .key(false, _, _, _), .mouseButton(false, _, _, _, _, _): return false
+        case .wheel(_, _, _, _, _, let dx, let dy): return dx != 0 || dy != 0
+        case .magnify(_, _, _, _, let amount): return amount != 0
+        default: return true
         }
     }
 }

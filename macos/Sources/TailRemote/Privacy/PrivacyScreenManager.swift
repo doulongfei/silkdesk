@@ -2,22 +2,6 @@ import AppKit
 import PrivacyCore
 import ScreenCaptureKit
 
-struct PrivacyExclusion: Equatable {
-    let pid: pid_t
-    let windows: Set<CGWindowID>
-
-    func filter(_ display: SCDisplay, _ content: SCShareableContent) throws -> SCContentFilter {
-        // Prefer the dedicated helper process. The filter then follows its new
-        // windows across Space and topology changes, without hiding TailRemote.
-        if let app = content.applications.first(where: { $0.processID == pid }) {
-            return SCContentFilter(display: display, excludingApplications: [app], exceptingWindows: [])
-        }
-        let matches = content.windows.filter { windows.contains($0.windowID) && $0.owningApplication?.processID == pid }
-        guard matches.count == windows.count else { throw MediaError("Privacy windows are not yet available.") }
-        return SCContentFilter(display: display, excludingWindows: matches)
-    }
-}
-
 @MainActor
 final class PrivacyScreenManager {
     enum State: String {
@@ -31,43 +15,68 @@ final class PrivacyScreenManager {
             }
         }
     }
-    private(set) var state: State = .off
+    private(set) var state: State = .off {
+        didSet {
+            guard oldValue != state else { return }
+            engine?.privacyChanged()
+        }
+    }
     private var prefs = PrivacyPreferences.read()
     private var peers = PrivacySession()
-    private var report: ShieldReport?
-    private var heartbeat = ContinuousClock.now
-    private var transition = ContinuousClock.now
+    private var child: ShieldProcess?
+    private var previous: ShieldProcess?
+    private var guards: [ShieldProcess] { [child, previous].compactMap { $0 } }
+    private var attempts = 0
+    private var transition = SuspendingClock.now
     private var generation: UInt64 = 0
-    private var child: Process?
-    private var commands: FileHandle?
     private var refresh: Task<Void, Never>?
     private var watcher: Task<Void, Never>?
-    private var acknowledgedLock = false
-    private var forcedRelease = false
+    private var lockAttempt = MacLockCoordinator()
     private var emergencyUntil = ContinuousClock.now
     private var manualLock: Task<Void, Never>?
     private var manualLockResult = ""
+    private var lastVerified: Date?
+    private var verifiedLayout: [UInt32: CGRect] = [:]
+    private var nextCheck = SuspendingClock.now
+    private var lastEnd = "ended"
+    private var noDisplay = false
+    private var lockedFiltersReady = false
     private let output = OutputMute()
+    private let recovery = LocalShieldRecovery()
     weak var engine: MediaEngine?
     private let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteShield")
     var installed: Bool { FileManager.default.isExecutableFile(atPath: executable.path) }
+
     var exclusion: PrivacyExclusion? {
-        guard let child, let report, report.event == "ready" else { return nil }
-        return PrivacyExclusion(pid: child.processIdentifier, windows: Set(report.windows))
+        guard !guards.isEmpty else { return nil }
+        var targets: [pid_t: Set<CGWindowID>] = [:]
+        for helper in guards {
+            targets[helper.pid] = helper === previous ? helper.lastWindows : Set(helper.report?.windows ?? [])
+        }
+        return PrivacyExclusion(targets: targets)
     }
+
     var mayConnect: Bool {
-        ContinuousClock.now >= emergencyUntil && state != .locking && state != .lockFailed && state != .ending
+        ContinuousClock.now >= emergencyUntil && [.off, .covering, .protected, .systemLocked].contains(state)
     }
-    var reservesExit: Bool { child != nil }
+    var reservesExit: Bool { child != nil || previous != nil }
+    var reservesStandbyExit: Bool { child?.standby == true || previous?.standby == true }
+    var videoPaused: Bool {
+        if state == .systemLocked { return !lockedFiltersReady || previous != nil }
+        return state != .off && state != .protected
+    }
     var inputPaused: Bool {
-        if state == .systemLocked && !MacScreenLock.confirmed { syncSystemLock() }
-        return !mayConnect || state == .covering || state == .failed || manualLock != nil
+        if reservesExit && SuspendingClock.now >= nextCheck {
+            nextCheck = .now.advanced(by: .milliseconds(250))
+            validateCoverage()
+        } else if state == .systemLocked && !MacScreenLock.confirmed { syncSystemLock() }
+        return !mayConnect || videoPaused || manualLock != nil
     }
     var statusTitle: String {
         switch state {
         case .systemLocked: return lanText("Mac 已锁定", "Mac locked")
         case .off: return lanText("隐私屏", "Privacy")
-        case .protected: return lanText("已遮挡", "Covered") + " · " + String(report?.displays.count ?? 0)
+        case .protected: return lanText("已遮挡", "Covered") + " · " + String(verifiedLayout.count)
         case .covering: return lanText("遮挡中", "Covering")
         case .locking, .ending: return lanText("正在结束", "Ending")
         case .failed, .lockFailed: return lanText("请检查隐私屏", "Check shield")
@@ -79,43 +88,68 @@ final class PrivacyScreenManager {
         next.save()
         if !next.allowed {
             output.restore()
-            if child != nil { emergency() }
-            else if state == .failed { state = .off }
+            if reservesExit { emergency() }
         } else if next.automatic && !peers.live.isEmpty && state == .off {
-            start()
+            start(.automatic)
         }
     }
 
-    func connected(_ id: String, owner: PrivacyOwner) {
-        let wasEmpty = peers.empty
+    func connected(_ id: String, owner: PrivacyOwner, requirePrivacy: Bool) -> Bool {
+        guard mayConnect else { return false }
+        let intent = engine?.sessionManager?.privacyIntent(for: owner) ?? .disabled
+        let required = requirePrivacy || intent == .manual
+        guard !required || prefs.allowed else { return false }
         peers.connect(id, owner: owner)
-        if wasEmpty && prefs.automatic && prefs.allowed && state == .off { start() }
-        if child != nil || output.enabled { watch() }
+        if state == .off && prefs.allowed && (required || prefs.automatic || intent == .automatic) {
+            start(required ? .manual : .automatic)
+        } else if child != nil {
+            remember(intent == .manual || required || !prefs.automatic ? .manual : .automatic, owners: [owner])
+            // A new stream may have been prepared before protection was requested.
+            if state == .systemLocked { recheckLockedFilters() } else { topologyChanged() }
+        }
+        if reservesExit || output.enabled { watch() }
+        return mayConnect && peers.live[id] != nil
     }
 
-    func disconnected(_ id: String, explicit: Bool = false) {
-        let hold = child != nil || output.enabled
-        peers.disconnect(id, now: .now, grace: hold && !explicit ? IdlePolicy.saved.grace : 0)
+    private func remember(_ value: PrivacyIntent, owners: Set<PrivacyOwner>) {
+        engine?.sessionManager?.setPrivacyIntent(value, for: owners)
+    }
+
+    func disconnected(_ id: String, reason: PrivacyEndReason) {
+        let hold = reservesExit || output.enabled
+        let grace = engine?.sessionManager?.reconnectGrace ?? IdlePolicy.saved.grace
+        peers.disconnect(id, now: .now, grace: hold && reason.allowsReconnect ? grace : 0)
         if hold { updateLifetime() }
-        if peers.empty {
-            if state == .failed && child == nil { state = .off }
-            manualLockResult = ""
-        }
+        if peers.empty { manualLockResult = "" }
     }
 
     private func updateLifetime() {
-        peers.expire(now: .now) { engine?.sessionManager?.privacyPresence($0) ?? .ended }
+        let hold = prefs.holdWhileLocked
+        let sessions = engine?.sessionManager
+        peers.expire(now: .now) { sessions?.privacyPresence($0, holdWhileLocked: hold) ?? .ended }
         guard peers.empty else { return }
         output.restore()
-        if child != nil { stop(lock: prefs.lockOnEnd) }
+        if reservesExit && state != .ending { stop(lock: prefs.lockOnEnd) }
+    }
+
+    func disconnectResult() async -> String {
+        if !peers.empty { return "shared" }
+        guard reservesExit || state == .locking || state == .lockFailed else { return "ended" }
+        for _ in 0..<28 {
+            if !peers.empty { return "shared" }
+            if state == .lockFailed { return "unconfirmed" }
+            if !reservesExit && state == .off { return lastEnd }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { break }
+        }
+        return "unconfirmed"
     }
 
     func action(_ action: String, session: String) throws -> [String: Any] {
         guard peers.live[session] != nil else { throw PlatformError("Session not connected.", status: 409) }
-        syncSystemLock()
+        validateCoverage()
         let sole = peers.soleOwner(session)
         if action != "state" {
-            guard state == .off || state == .protected || (state == .failed && child == nil) else {
+            guard (state == .off || state == .protected) && manualLock == nil else {
                 throw PlatformError("Wait for the privacy transition.", status: 409)
             }
             guard prefs.allowed else { throw PlatformError("Disabled on the Mac.", status: 403) }
@@ -126,10 +160,12 @@ final class PrivacyScreenManager {
         switch action {
         case "state": break
         case "enable":
-            if child == nil { start() }
+            if child == nil { start(.manual) }
+            else { remember(.manual, owners: peers.owners) }
         case "disable":
             guard !prefs.automatic else { throw PlatformError("Automatic protection is enabled.", status: 409) }
-            if child == nil { state = .off } else { stop(lock: false) }
+            remember(.disabled, owners: peers.owners)
+            if reservesExit { stop(lock: false) }
         case "mute":
             if !output.enabled { try output.begin(); watch() }
         case "restore": output.restore()
@@ -137,108 +173,165 @@ final class PrivacyScreenManager {
             if manualLock == nil {
                 engine?.releasePrivacyInput()
                 manualLockResult = "pending"
-                MacScreenLock.request()
                 manualLock = Task { @MainActor [weak self] in
-                    for tick in 1...16 {
-                        if MacScreenLock.confirmed { break }
-                        if tick == 4 { MacScreenLock.fallback() }
-                        try? await Task.sleep(for: .milliseconds(250))
-                    }
-                    self?.manualLockResult = MacScreenLock.confirmed ? "locked" : "unconfirmed"
+                    let locked = await MacLockCoordinator.requestAndVerify()
+                    self?.manualLockResult = locked ? "locked" : "unconfirmed"
+                    self?.syncSystemLock()
                     self?.manualLock = nil
                 }
             }
         default: throw PlatformError("Invalid privacy action.", status: 400)
         }
-        let count = report?.displays.count ?? 0
-        let total = ShieldReport.desktopIDs()
-        if state == .protected && report?.covers(total) != true { topologyChanged() }
+        let layout = ShieldReport.desktopBounds()
+        let report = child?.report
+        let checked: Set<UInt32>
+        if let child, child.running, child.health == .live, let report, [.covering, .protected].contains(state) {
+            checked = report.verifiedDisplays(pid: child.pid, desktops: layout)
+        } else { checked = [] }
+        if state == .protected && (layout != verifiedLayout || checked.isEmpty || checked != Set(layout.keys)) {
+            topologyChanged()
+        }
+        let details: [[String: Any]] = layout.keys.sorted().map { id in
+            let bounds = layout[id]!
+            let index = report?.displays.firstIndex(of: id)
+            let scale = index.flatMap { i in report.flatMap { $0.scales.indices.contains(i) ? $0.scales[i] : nil } }
+            return ["id": id, "primary": id == CGMainDisplayID(), "width": bounds.width, "height": bounds.height,
+                    "scale": scale ?? 0, "verified": checked.contains(id)]
+        }
         return ["state": state.rawValue, "allowed": prefs.allowed && installed, "automatic": prefs.automatic,
-                "covered": state == .protected ? count : 0, "total": total.count, "sole": sole,
+                "covered": state == .protected ? checked.count : 0, "total": layout.count, "sole": sole,
+                "desktops": details, "recovering": previous != nil, "revision": generation,
+                "lastVerified": lastVerified?.timeIntervalSince1970 ?? 0, "restarts": attempts,
                 "muteAvailable": output.available, "muted": output.muted, "managedMute": output.enabled,
                 "systemLock": manualLockResult, "lockOnEnd": prefs.lockOnEnd]
     }
 
-    private func start() {
-        guard child == nil, prefs.allowed, mayConnect else { return }
+    private func launch(standby: Bool) throws -> ShieldProcess {
+        let helper = try ShieldProcess(executable: executable, prefs: prefs, standby: standby)
+        helper.observe { [weak self] source, message in
+            guard let self, source === self.child || source === self.previous else { return }
+            if let message { self.receive(message, from: source) }
+            else { self.finished(source) }
+        }
+        helper.ping()
+        return helper
+    }
+
+    private func start(_ intent: PrivacyIntent) {
+        guard !reservesExit, prefs.allowed, mayConnect else { return }
+        remember(intent, owners: peers.owners)
         state = .covering
-        engine?.releasePrivacyInput()
-        heartbeat = .now
         transition = .now
-        acknowledgedLock = false
-        forcedRelease = false
-        let task = Process(), input = Pipe(), notices = Pipe()
-        task.executableURL = executable
-        var arguments = [prefs.style.rawValue, "--guard", PrivacyPreferences.picture.path]
-        if AppLanguage.shared.resolvedCode.hasPrefix("zh") { arguments.append("--zh") }
-        task.arguments = arguments
-        task.standardInput = input
-        task.standardOutput = notices
-        do { try task.run() } catch {
-            state = .failed
+        attempts = 0
+        lastVerified = nil
+        noDisplay = false
+        lastEnd = "ended"
+        engine?.releasePrivacyInput()
+        do {
+            child = try launch(standby: false)
+            watch()
+        } catch {
             NSLog("Unable to launch privacy helper: %@", error.localizedDescription)
+            unguardedFailure()
+        }
+    }
+
+    private func replaceStalledHelper() {
+        guard let old = child, previous == nil, !old.standby, attempts < 3 else {
+            emergency()
             return
         }
-        commands = input.fileHandleForWriting
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        child = task
-        watch()
-        Task { @MainActor [weak self] in
-            do {
-                for try await line in notices.fileHandleForReading.bytes.lines {
-                    guard let self, self.child === task else { return }
-                    let message = try JSONDecoder().decode(ShieldReport.self, from: Data(line.utf8))
-                    self.receive(message)
-                }
-            } catch { NSLog("Privacy helper connection lost.") }
-            guard let self, self.child === task else { return }
-            self.finished()
+        topologyChanged()
+        do {
+            let replacement = try launch(standby: true)
+            previous = old
+            child = replacement
+            attempts += 1
+            transition = .now
+            engine?.privacyChanged()
+        } catch {
+            NSLog("Cannot start standby privacy helper: %@", error.localizedDescription)
+            emergency()
         }
     }
 
-    private func receive(_ message: ShieldReport) {
-        heartbeat = .now
-        syncSystemLock()
+    private func receive(_ message: ShieldReport, from source: ShieldProcess) {
         switch message.event {
-        case "emergency": emergency()
-        case "locked": acknowledgedLock = true
-        case "lockFailed": state = .lockFailed
+        case "emergency":
+            // Local takeover always wins, even if a viewer just sent D.
+            emergency()
+        case "shortcutUnavailable", "pipeLost":
+            if !source.retiring && ![.ending, .locking, .lockFailed].contains(state) { emergency() }
+        case "locked":
+            if ![.locking, .lockFailed].contains(state) { emergency() }
+            if MacScreenLock.confirmed { confirmedLock() }
+        case "lockFailed":
+            if state != .locking && state != .lockFailed { emergency() }
+            state = .lockFailed
         case "forced":
-            forcedRelease = true
-            emergencyUntil = .now.advanced(by: .seconds(30))
-        case "shortcutUnavailable": state = .failed
-        case "changing": topologyChanged()
-        case "ready":
-            guard state == .covering || state == .protected else { return }
-            guard let child, message.onScreen(pid: child.processIdentifier) else { topologyChanged(); return }
-            if message != report {
-                topologyChanged()
-                report = message
+            forceLocalExit()
+        default:
+            guard source === child else { return }
+            syncSystemLock()
+            if message.event == "changing" { topologyChanged(); return }
+            guard message.event == "ready", state == .covering || state == .protected else { return }
+            if source.report != message { topologyChanged(); source.report = message }
+            guard source.running, message.onScreen(pid: source.pid) else {
+                if state == .protected { topologyChanged() }
+                return
             }
-            if state == .covering && refresh == nil { updateFilters() }
-        default: break
+            if state == .covering && refresh == nil && previous?.retiring != true { updateFilters() }
         }
     }
 
-    // The login window owns a different desktop. Do not report covered
-    // desktops there, wait for normal windows or interrupt the unlock daemon.
-    // The first input after unlock must wait for a fresh coverage check.
     private func syncSystemLock() {
-        guard child != nil else { return }
+        guard reservesExit else { return }
         let next = state.observingSystemLock(MacScreenLock.confirmed)
         guard next != state else { return }
-        state = next
-        report = nil
+        let retain = state == .protected && previous == nil && child?.health == .live
         transition = .now
         invalidateFilters()
+        lockedFiltersReady = next == .systemLocked && retain
+        state = next
         engine?.releasePrivacyInput()
+        if next == .systemLocked && !retain { recheckLockedFilters() }
     }
 
-    func topologyChanged() {
+    // The login window is a separate desktop. Keep existing verified filters
+    // or wait for PID exclusion, never claim that user desktops are covered.
+    private func recheckLockedFilters() {
+        guard state == .systemLocked, previous == nil, let child else { return }
+        lockedFiltersReady = false
+        invalidateFilters()
+        engine?.privacyChanged()
+        let epoch = generation
+        refresh = Task { @MainActor [weak self] in
+            guard let self, let engine = self.engine else { return }
+            let success = await engine.refreshPrivacyFilters()
+            guard self.generation == epoch, self.state == .systemLocked, !Task.isCancelled else { return }
+            self.refresh = nil
+            guard success, child.running, child.health == .live, MacScreenLock.confirmed else { return }
+            self.lockedFiltersReady = true
+            engine.privacyChanged()
+        }
+    }
+
+    private func validateCoverage() {
+        syncSystemLock()
+        guard state == .protected else { return }
+        guard let child, child.running, child.health == .live,
+              verifiedLayout == ShieldReport.desktopBounds(),
+              child.report?.onScreen(pid: child.pid) == true else {
+            topologyChanged()
+            return
+        }
+        lastVerified = Date()
+    }
+
+    func topologyChanged(waking: Bool = false) {
         guard child != nil, state == .protected || state == .covering else { return }
-        if state == .protected { transition = .now }
+        if state == .protected || waking { transition = .now }
         state = .covering
-        report = nil
         engine?.releasePrivacyInput()
         invalidateFilters()
     }
@@ -247,18 +340,33 @@ final class PrivacyScreenManager {
         generation &+= 1
         refresh?.cancel()
         refresh = nil
+        child?.report = nil
+        verifiedLayout = [:]
     }
 
     private func updateFilters() {
+        guard let child, let report = child.report else { return }
         let epoch = generation
+        let layout = ShieldReport.desktopBounds()
         refresh = Task { @MainActor [weak self] in
             guard let self, let engine = self.engine else { return }
             let success = await engine.refreshPrivacyFilters()
-            guard epoch == self.generation, !Task.isCancelled, self.state == .covering else { return }
+            guard epoch == self.generation, !Task.isCancelled, self.state == .covering,
+                  self.child === child else { return }
             self.refresh = nil
-            if success && self.report?.covers(ShieldReport.desktopIDs()) == true {
-                self.state = .protected
+            self.syncSystemLock()
+            guard success, self.state == .covering, child.running, child.health == .live,
+                  self.child?.report == report, layout == ShieldReport.desktopBounds(),
+                  report.onScreen(pid: child.pid) else { return }
+            if let previous = self.previous {
+                // Replace only once both the backup cover and the two-process
+                // exclusion are verified. Keep input paused through promotion.
+                previous.retire()
+                return
             }
+            self.verifiedLayout = layout
+            self.lastVerified = Date()
+            self.state = .protected
         }
     }
 
@@ -270,43 +378,76 @@ final class PrivacyScreenManager {
                 guard let self else { return }
                 self.updateLifetime()
                 self.output.reconcile()
-                if self.child == nil && !self.output.enabled {
+                if !self.reservesExit && !self.output.enabled {
                     self.peers.clearGaps()
                     self.watcher = nil
                     return
                 }
-                self.syncSystemLock()
-                let elapsed = self.transition.duration(to: .now)
-                switch self.state {
-                case .protected, .covering:
-                    if self.heartbeat.duration(to: .now) > .seconds(5) { self.topologyChanged() }
-                    if self.state == .covering && self.transition.duration(to: .now) > .seconds(12) { self.emergency() }
-                case .ending:
-                    // A manual removal is already authorized. Don't wait forever
-                    // if the child cannot read a clean dismissal.
-                    if elapsed > .seconds(5) { self.child?.terminate() }
-                case .lockFailed:
-                    if MacScreenLock.confirmed {
-                        self.acknowledgedLock = true
-                        self.child?.terminate()
-                    }
-                case .locking:
-                    if elapsed >= .seconds(1) && elapsed < .seconds(2) { MacScreenLock.fallback() }
-                    if elapsed >= .seconds(5) { self.state = .lockFailed }
-                default: break
-                }
+                for helper in self.guards where !helper.retiring { helper.ping() }
+                self.validateCoverage()
+                self.supervise()
             }
         }
     }
 
+    private func supervise() {
+        let elapsed = transition.duration(to: .now)
+        switch state {
+        case .protected, .covering:
+            if child?.health == .lost { replaceStalledHelper(); return }
+            if child?.health == .stale { topologyChanged() }
+            let empty = ShieldReport.desktopIDs().isEmpty
+            if empty != noDisplay { noDisplay = empty; topologyChanged(waking: true); return }
+            if !empty && state == .covering && elapsed >= .seconds(15) { emergency() }
+        case .systemLocked:
+            if child?.health == .lost || previous != nil { emergency() }
+            else if child?.health == .stale && lockedFiltersReady { recheckLockedFilters() }
+            else if !lockedFiltersReady && refresh == nil { recheckLockedFilters() }
+        case .ending:
+            if elapsed > .seconds(5) { for helper in guards { helper.retire() } }
+        case .locking, .lockFailed:
+            switch lockAttempt.step(elapsed: elapsed, confirmed: MacScreenLock.confirmed) {
+            case .confirmed: confirmedLock()
+            case .fallback: MacScreenLock.fallback()
+            case .unconfirmed:
+                state = .lockFailed
+                if guards.contains(where: { $0.health == .lost }) {
+                    recovery.show { [weak self] in self?.forceLocalExit() }
+                }
+                // A suspended process cannot handle the local shortcut.
+                for helper in guards where helper.running && helper.health == .lost {
+                    _ = Darwin.kill(helper.pid, SIGCONT)
+                }
+            case .wait: break
+            }
+        default: break
+        }
+    }
+
+    private func confirmedLock() {
+        recovery.hide()
+        lastEnd = "locked"
+        for helper in guards { helper.retire() }
+    }
+
+    private func forceLocalExit() {
+        emergency()
+        lastEnd = "unconfirmed"
+        recovery.hide()
+        for helper in guards { helper.retire() }
+    }
+
     private func stop(lock: Bool) {
-        guard child != nil, state != .locking, state != .lockFailed, state != .ending else { return }
+        guard reservesExit, ![.locking, .lockFailed].contains(state),
+              state != .ending || lock else { return }
         state = lock ? .locking : .ending
+        lastEnd = lock ? "unconfirmed" : "ended"
         transition = .now
+        lockAttempt = MacLockCoordinator()
         invalidateFilters()
         engine?.releasePrivacyInput()
+        for helper in guards { helper.command(lock ? "L" : "D") }
         if lock { MacScreenLock.request() }
-        try? commands?.write(contentsOf: Data((lock ? "L\n" : "D\n").utf8))
     }
 
     private func emergency() {
@@ -318,42 +459,46 @@ final class PrivacyScreenManager {
         peers.clearGaps()
     }
 
-    private func finished() {
-        let expected = state == .ending || acknowledgedLock || forcedRelease
-        let shortcutFailed = state == .failed
-        child = nil
-        commands = nil
-        report = nil
-        invalidateFilters()
-        if expected {
-            state = .off
-        } else {
-            state = .failed
-            if !shortcutFailed {
-                emergency()
-                // No helper remains to confirm the lock. Keep the emergency
-                // disconnect in force while the host attempts both methods.
-                MacScreenLock.request()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !MacScreenLock.confirmed else { return }
-                    MacScreenLock.fallback()
-                    try? await Task.sleep(for: .seconds(2))
-                    if !MacScreenLock.confirmed {
-                        NSLog("Privacy helper exited unexpectedly and Mac lock was not confirmed.")
-                        let alert = NSAlert()
-                        alert.messageText = lanText("隐私屏意外退出", "Privacy screen stopped")
-                        alert.informativeText = lanText("远程连接已断开，无法确认 Mac 已锁定。请在本机检查。", "Viewers were disconnected. Check the Mac as its lock could not be confirmed.")
-                        NonModalAlert.present(alert, tag: "shield-unconfirmed")
-                    }
-                }
+    private func finished(_ helper: ShieldProcess) {
+        let replacing = previous === helper && helper.retiring && state == .covering
+        if previous === helper { previous = nil } else { child = nil }
+        if !reservesExit { recovery.hide() }
+        if replacing {
+            child?.command("P")
+            topologyChanged(waking: true)
+            return
+        }
+        if state == .ending || lastEnd == "locked" || helper.retiring {
+            if !reservesExit {
+                invalidateFilters()
+                state = .off
             }
-            if peers.empty { state = .off }
+            return
+        }
+        if reservesExit { emergency() } else { unguardedFailure() }
+    }
+
+    private func unguardedFailure() {
+        invalidateFilters()
+        state = .failed
+        emergency()
+        lastEnd = "unconfirmed"
+        Task { @MainActor [weak self] in
+            let locked = await MacLockCoordinator.requestAndVerify()
+            guard let self else { return }
+            self.lastEnd = locked ? "locked" : "unconfirmed"
+            self.state = .off
+            if !locked {
+                let alert = NSAlert()
+                alert.messageText = lanText("隐私屏意外退出", "Privacy screen stopped")
+                alert.informativeText = lanText("远程连接已断开，无法确认 Mac 已锁定。请在本机检查。", "Viewers were disconnected. Check the Mac as its lock could not be confirmed.")
+                NonModalAlert.present(alert, tag: "shield-unconfirmed")
+            }
         }
     }
 
     func shutdown() {
         output.restore()
-        if child != nil { stop(lock: true) }
+        if reservesExit { stop(lock: true) }
     }
 }

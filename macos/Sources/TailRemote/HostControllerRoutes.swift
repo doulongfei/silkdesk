@@ -158,6 +158,7 @@ extension HostController {
         let preferredCodec: String?
         let hevcLevel: Int?
         let maxCaptureSize: (width: Int, height: Int)?
+        let requirePrivacy: Bool
         let lanPerformance: Bool
         let trace: Bool
         let switchDirection: Bool
@@ -206,7 +207,8 @@ extension HostController {
             sdp: sdp, display: display, fps: fps, audio: audio,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hevcLevel: hevcLevel,
-            maxCaptureSize: maxCaptureSize, lanPerformance: lan, trace: trace, switchDirection: switchDirection,
+            maxCaptureSize: maxCaptureSize, requirePrivacy: try JSONObject.optBool(o, "requirePrivacy") == true,
+            lanPerformance: lan, trace: trace, switchDirection: switchDirection,
             clientID: clientID
         )
     }
@@ -251,7 +253,8 @@ extension HostController {
                 maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 ownerClientIP: Self.normalizeClientIP(req.clientIP), directAccess: req.directAccess,
-                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, lanPerformance: parsed.lanPerformance
+                switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, lanPerformance: parsed.lanPerformance,
+                requirePrivacy: parsed.requirePrivacy
             )
             return ["sessionID": result.sessionID, "sdp": result.sdp]
         } catch {
@@ -276,8 +279,9 @@ extension HostController {
             guard let command = body["action"] as? String else { throw PlatformError("Missing action.", status: 400) }
             if command == "disconnect" {
                 _ = try media.privacy.action("state", session: sessionID)
-                media.close(sessionID: sessionID, explicit: true)
-                return ["ok": true]
+                media.close(sessionID: sessionID, reason: .explicit)
+                let outcome = await media.privacy.disconnectResult()
+                return ["ok": true, "outcome": outcome, "session": sessionID] as [String: Any]
             }
             return try media.privacy.action(command, session: sessionID)
         }
@@ -285,9 +289,6 @@ extension HostController {
             throw PlatformError("Unknown endpoint.", status: 404)
         }
         try authorizeSessionAccess(req, sessionID: sessionID)
-        if action == "display", let id = req.directAccess?.authID, sessionManager?.activity(id) != true {
-            throw PlatformError("Session expired.", status: 401)
-        }
         let body = try JSONObject.decode(req.body)
         if action == "audio" {
             guard let sdp = body["sdp"] as? String else {
@@ -320,6 +321,10 @@ extension HostController {
             }
             let ok: Bool
             if let targetDisplay {
+                if try JSONObject.optBool(body, "userInitiated") != false,
+                   let id = req.directAccess?.authID, sessionManager?.activity(id) != true {
+                    throw PlatformError("Session expired.", status: 401)
+                }
                 ok = try await media.switchDisplay(
                     sessionID: sessionID, displayID: targetDisplay,
                     maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,

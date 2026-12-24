@@ -2,6 +2,10 @@ name: Mac Immersive preview
 on:
   workflow_dispatch:
     inputs:
+      pair:
+        description: Build consecutive A and B installers for a TCC upgrade test
+        type: boolean
+        default: false
       cross:
         description: Cross-compile arm64 on an Intel runner (no launch test)
         type: boolean
@@ -19,13 +23,24 @@ permissions:
   contents: read
 jobs:
   package:
-    if: github.ref_name == 'main' || github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[ci-only]')
+    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]'))
+    environment: ${{ github.ref == 'refs/heads/main' && 'mac-preview-signing' || 'mac-preview-fixture' }}
+    env:
+      PAIR: ${{ inputs.pair || contains(github.event.head_commit.message, '[permission-pair]') }}
     runs-on: ${{ (inputs.cross || contains(github.event.head_commit.message, '[cross-arm64]')) && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Locate OpenSSL before using any credentials
+        run: |
+          tool="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$tool"
+          echo "PREVIEW_OPENSSL=$tool" >> "$GITHUB_ENV"
+      - name: Test signing, mounted upgrades and negative cases with disposable keys
+        if: github.ref == 'refs/heads/lan-https'
+        run: bash tests/macos/preview_fixture.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12'
@@ -56,9 +71,9 @@ jobs:
         run: |
           node --test tests/*.test.mjs
           python3 scripts/minify-web.py --check web
-      - name: Build Apple Silicon release with an ad hoc signature
+      - name: Compile Apple Silicon previews before loading signing material
         env:
-          SIGN_IDENTITY: '-'
+          TAILREMOTE_PREVIEW_STAGE: '1'
           ARCH: arm64
           GOMAXPROCS: "3"
           GOMEMLIMIT: 3GiB
@@ -73,73 +88,76 @@ jobs:
           export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/.bin/esbuild"
           ./tailrtc/scripts/build_mbedtls_min.sh
           /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.4.0' macos/Packaging/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.3.$GITHUB_RUN_NUMBER" macos/Packaging/Info.plist
-          ./macos/build.sh --release
+          labels=(A)
+          if [[ "$PAIR" == true ]]; then labels+=(B); fi
+          revision=0
+          for label in "${labels[@]}"; do
+            revision=$((revision+1))
+            echo "Compiling preview $GITHUB_RUN_NUMBER$label"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.$GITHUB_RUN_NUMBER.$revision" macos/Packaging/Info.plist
+            /usr/libexec/PlistBuddy -c "Delete :TailRemotePreview" macos/Packaging/Info.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :TailRemotePreview string $GITHUB_RUN_NUMBER$label" macos/Packaging/Info.plist
+            if [[ $label == B ]]; then rm -rf macos/.build; fi
+            ./macos/build.sh --release
+            ditto macos/.build/TailRemote.app "$RUNNER_TEMP/preview-$label/TailRemote.app"
+          done
+      - name: Seal all three executables and discard temporary keychain
+        env:
+          PREVIEW_P12: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12 || '' }}
+          PREVIEW_P12_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12_PASSWORD || '' }}
+        run: |
+          apps=("$RUNNER_TEMP/preview-A/TailRemote.app")
+          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/TailRemote.app"); fi
+          bash macos/preview-sign.sh "${apps[@]}"
+      - name: Check signatures without access to signing credentials
+        run: |
+          apps=("$RUNNER_TEMP/preview-A/TailRemote.app")
+          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/TailRemote.app"); fi
+          bash macos/preview-verify.sh "$(cat "$RUNNER_TEMP/expected-leaf")" "${apps[@]}"
       - name: Verify LAN and keyboard assets, executable and launch
         run: |
           set -euo pipefail
-          app=macos/.build/TailRemote.app
-          bin="$app/Contents/MacOS/TailRemote"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          test "$(xcrun lipo -archs "$bin")" = arm64
-          grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'lockedScreen' "$app/Contents/Resources/Web/index.html"
-          grep -F -q '/api/session-lease' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'remoteEsc' "$app/Contents/Resources/Web/index.html"
-          grep -F -q 'keyboardButton' "$app/Contents/Resources/Web/index.html"
-          grep -F -q 'symmetricKeys' "$app/Contents/Resources/Web/"*.js
-          test -s "$app/Contents/Resources/Web/icon-512.png"
-          grep -F -q 'tailremote.desktopKeys.v2' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'temporaryCapture' "$app/Contents/Resources/Web/"*.js
-          grep -F -q 'onceControl' "$app/Contents/Resources/Web/"*.js
-          helper="$app/Contents/Helpers/TailRemoteGateway"
-          test -x "$helper"
-          test "$(xcrun lipo -archs "$helper")" = arm64
-          codesign --verify --strict "$helper"
-          grep -F -q 'github.com/caddyserver/caddy/v2@v2.11.9' "$app/Contents/Resources/Gateway-Licenses.txt"
-          file "$bin" "$helper"
-          if [[ "$(uname -m)" = arm64 ]]; then
-            "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
-            pid=$!
-            sleep 4
-            if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
-            kill -TERM "$pid"
-          else
-            echo "Cross-compiled for Apple Silicon. Launch test requires arm64." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          mkdir -p dist
-          ditto "$app" "dist/TailRemote.app"
-          codesign --verify --deep --strict "dist/TailRemote.app"
-          ditto -c -k --keepParent "dist/TailRemote.app" TailRemote-Immersive-arm64.zip
-      - name: Create and verify disk image
-        id: disk
+          for app in "$RUNNER_TEMP"/preview-*/TailRemote.app; do
+            bin="$app/Contents/MacOS/TailRemote"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            test "$(xcrun lipo -archs "$bin")" = arm64
+            grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'lockedScreen' "$app/Contents/Resources/Web/index.html"
+            grep -F -q '/api/session-lease' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'remoteEsc' "$app/Contents/Resources/Web/index.html"
+            grep -F -q 'keyboardButton' "$app/Contents/Resources/Web/index.html"
+            grep -F -q 'symmetricKeys' "$app/Contents/Resources/Web/"*.js
+            test -s "$app/Contents/Resources/Web/icon-512.png"
+            grep -F -q 'tailremote.desktopKeys.v2' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'temporaryCapture' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'onceControl' "$app/Contents/Resources/Web/"*.js
+            helper="$app/Contents/Helpers/TailRemoteGateway"
+            test -x "$helper"
+            test "$(xcrun lipo -archs "$helper")" = arm64
+            codesign --verify --strict "$helper"
+            grep -F -q 'github.com/caddyserver/caddy/v2@v2.11.9' "$app/Contents/Resources/Gateway-Licenses.txt"
+            file "$bin" "$helper"
+            if [[ "$(uname -m)" = arm64 ]]; then
+              "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
+              pid=$!
+              sleep 4
+              if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
+              kill -TERM "$pid"
+            else
+              echo "Cross-compiled for Apple Silicon. Launch test requires arm64." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Mount and verify the signed images and both upgrade directions
         run: |
-          set -euo pipefail
-          ln -s /Applications dist/Applications
-          dmg=TailRemote-Immersive-arm64.dmg
-          hdiutil create -volname 'TailRemote' -srcfolder dist -format UDZO "$dmg"
-          hdiutil verify "$dmg"
-          mount="$RUNNER_TEMP/verify-image"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
-          installed="$mount/TailRemote.app"
-          test -x "$installed/Contents/MacOS/TailRemote"
-          test -x "$installed/Contents/Helpers/TailRemoteGateway"
-          test "$(readlink "$mount/Applications")" = /Applications
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$installed/Contents/Info.plist")" = com.reddawn.tailremote
-          codesign --verify --deep --strict --verbose=2 "$installed"
-          hdiutil detach "$mount"
-          shasum -a 256 "$dmg" | tee "$dmg.sha256" "$GITHUB_STEP_SUMMARY"
-      - name: Preserve verified app if disk image creation fails
-        if: failure() && steps.disk.outcome == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: TailRemote-Immersive-app
-          path: TailRemote-Immersive-arm64.zip
+          labels=(A)
+          if [[ "$PAIR" == true ]]; then labels+=(B); fi
+          bash macos/preview-package.sh "${labels[@]}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main'
         with:
-          name: TailRemote-Immersive-arm64
-          path: TailRemote-Immersive-arm64.dmg*
+          name: TailRemote-Permissions-arm64
+          path: dist/*.dmg*
           if-no-files-found: error
           compression-level: 0

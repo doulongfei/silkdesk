@@ -237,6 +237,15 @@ extension AppUpdater {
             ])
         }
 
+        // Privately signed previews have no Apple Team ID. Preserve their
+        // identity across in-app upgrades too. A deliberate distribution
+        // channel change remains possible by installing the other DMG locally.
+        if Bundle.main.object(forInfoDictionaryKey: "TailRemotePreview") != nil,
+           !PermissionIdentity.acceptsUpgrade(at: newApp) {
+            throw NSError(domain: "TailRemoteUpdater", code: 8, userInfo: [
+                NSLocalizedDescriptionKey: "This update does not match the installed preview signature."
+            ])
+        }
         // If the running app has a real Apple Team ID, require the downloaded update to match it.
         if let currentTeam = codeSigningTeamID(for: installedApp.bundleURL), !currentTeam.isEmpty {
             let nextTeam = codeSigningTeamID(for: newApp)

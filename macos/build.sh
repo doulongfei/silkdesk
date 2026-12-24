@@ -106,6 +106,12 @@ if [[ "$configuration" == "release" ]]; then
     strip -N "$app/Contents/MacOS/TailRemote"
 fi
 
+# Only the preview workflow stages unsealed apps. Certificates are loaded
+# after compilation and the packaging step independently checks each signature.
+if [[ "${TAILREMOTE_PREVIEW_STAGE:-0}" == 1 ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == true && "$configuration" == release && "${HARDENED_RUNTIME:-0}" != 1 ]] || exit 2
+    exit 0
+fi
 if [[ -n "${SIGN_IDENTITY:-}" ]]; then
     identity=$SIGN_IDENTITY
 else

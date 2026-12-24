@@ -2,7 +2,7 @@
 
 ## 仓库与提交
 
-后续开发和升级回归以 [SilkDesk v1.2.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.2.0) 为稳定基线，对应源码提交 [098e5fd](https://github.com/doulongfei/silkdesk/commit/098e5fdea29e6453451aab681ff6e13f5ec62bf6)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
+后续开发和升级回归以 [SilkDesk v1.3.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.3.0) 为稳定基线，对应源码提交 [f1b7606](https://github.com/doulongfei/silkdesk/commit/f1b760614ffa2b4ec008fd3c5d043fd79a569a85)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
@@ -76,7 +76,18 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
-**2026-12-24，v1.2.0 四项授权继承实机验收通过。** 已授权的 Apple 芯片 Mac 从 v1.1.0 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入均保持原状态。macOS 另行请求访问登录钥匙串，见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+**2026-12-24，v1.3.0 通过已授权 Mac 的实机验收。** Apple 芯片 Mac 从 v1.2.0 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，自动 HTTPS 存储密钥迁移成功，重启后未再出现钥匙串提示。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+
+| v1.3.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51595988577) | Apple 芯片和 Intel 均通过原生安装与启动检查。与各自的 v1.2.0 对比，三个组件的签名要求双向兼容，守护进程配置一致。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51595988575/job/159472836496) | 266 项测试和 5 项发布测试通过。覆盖临时钥匙串项目迁移、保留旧项目、校验证书和备份、只读诊断及恢复。 |
+| [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51595988719) | macOS 15 和 26 上分别检查登录项已启用、后台服务待批准两种场景，四组均通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51597734717/job/159479325787) | 在临时账户从 v1.2.0 升至 v1.3.0 后再次检查，显示已是最新版本。该账户没有预先授予四项权限，授权继承结论来自上述实机反馈。 |
+
+### 历史回归记录
+
+v1.2.0 已验证四项授权继承。该版本升级时另有登录钥匙串提示，后续在 v1.3.0 完成存储密钥迁移。
 
 | v1.2.0 自动化记录 | 覆盖范围和结果 |
 | --- | --- |
@@ -84,8 +95,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51580558609/job/159421391746) | 257 项测试通过，另有 5 项发布测试通过。 |
 | [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51580558642) | macOS 15 和 26 的登录项已启用、后台服务待批准两组场景均通过，包括新进程提前退出时的恢复及目录与服务记录核验。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51582418717/job/159428132108) | 从 v1.1.0 升至 v1.2.0，复查已是最新版本。临时账户升级前后均无 SilkDesk 后台记录，四项授权继承以实机反馈为准。 |
-
-上一基线的测试记录保留用于回归对照。
 
 | v1.1.0 自动化记录 | 覆盖范围和结果 |
 | --- | --- |
@@ -100,11 +109,11 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 网关密钥的跨版本访问
 
-**已核实的行为。** v1.1.0 和 v1.2.0 使用相同的[钥匙串读取逻辑](https://github.com/doulongfei/silkdesk/blob/v1.2.0/macos/Sources/TailRemote/GatewayCertificateManager.swift)。自动 HTTPS 通过 `kSecClassGenericPassword` 保存 32 字节的存储密钥，服务名为 `org.eu.doufei.silkdesk.gateway`，账户为网关身份 UUID。缓存只在当前进程内有效。新进程在匹配已批准网络后需要重新读取原项目。[网关协调器](../macos/Sources/TailRemote/GatewayCoordinator.swift)在常规启动时请求无交互读取，失败后暂停该轮自动重试。界面中的「修复 HTTPS」允许交互。`keychain-locked` 对应 `errSecInteractionNotAllowed`，单凭这个状态无法断定钥匙串已锁定。
+**迁移前的行为。** v1.1.0 和 v1.2.0 使用相同的[钥匙串读取逻辑](https://github.com/doulongfei/silkdesk/blob/v1.2.0/macos/Sources/TailRemote/GatewayCertificateManager.swift)。自动 HTTPS 通过 `kSecClassGenericPassword` 保存 32 字节的存储密钥，服务名为 `org.eu.doufei.silkdesk.gateway`，账户为网关身份 UUID。缓存只在当前进程内有效。新进程在匹配已批准网络后需要重新读取原项目。[网关协调器](../macos/Sources/TailRemote/GatewayCoordinator.swift)在常规启动时请求无交互读取，失败后暂停该轮自动重试。界面中的「修复 HTTPS」允许交互。`keychain-locked` 对应 `errSecInteractionNotAllowed`，单凭这个状态无法断定钥匙串已锁定。
 
 **正式包对照。** 核对两个正式版的 arm64 更新 ZIP，主程序的签名证书和内嵌签名要求相同，均无 Team ID。主程序 CDHash 前缀从 `ed240435ba75` 变为 `89cddc26a8aa`。这是应用代码的标识，与网关根证书指纹和钥匙串项目编号无关。
 
-**待验证的原因。** v1.2.0 沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
+**v1.2.0 弹窗的可能原因。** v1.2.0 沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
 
 ### v1.3.0 自动 HTTPS 存储密钥迁移
 
@@ -112,7 +121,12 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 旧身份可在授权后继续使用原钥匙串密钥。网关核对原 CA、HTTPS 监听和备份后才提交迁移，保留旧项目用于回退。只读诊断不提交迁移。已迁移的密钥丢失、文件不安全或内容错误时，保留原数据，禁止自动生成替代密钥或更换根证书。
 
-回归测试见 [GatewayKeyFileTests](../macos/Tests/HostHTTPServerTests/GatewayKeyFileTests.swift) 和 [Caddy 集成测试](../macos/Tests/HostHTTPServerTests/DirectShortTokenTests.swift)。实机升级应在被控 Mac 旁进行，核对迁移前后根指纹和控制端信任状态。完全退出后重新启动，确认自动 HTTPS 可用且不再请求旧密钥。不要上传密钥或含有密钥的备份。
+回归测试见 [GatewayKeyFileTests](../macos/Tests/HostHTTPServerTests/GatewayKeyFileTests.swift) 和 [Caddy 集成测试](../macos/Tests/HostHTTPServerTests/DirectShortTokenTests.swift)。实机回归分两次记录。
+
+1. **首次迁移**。在被控 Mac 旁从 v1.2.0 在线更新，核对原根证书指纹和控制端信任状态。完成迁移后，完全退出再启动，确认自动 HTTPS 可用且不再请求旧密钥。
+2. **迁移后跨版本升级**。保留网关身份、本地密钥和旧钥匙串项目，在同一台 Mac 上再次在线更新。核对四项权限、原 HTTPS 地址和指纹。升级后的第一次启动和完全退出再启动都应复用本地密钥。将此次结果单独记录，避免把同版本重启当作跨版本验证。
+
+排查时仅记录状态和故障码，不要上传密钥或含有密钥的备份。
 
 ## 上游变更的人工审核
 

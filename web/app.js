@@ -744,6 +744,15 @@ function startViewer() {
     getLatestRtcStats: overlay.getLatestRtcStats,
     scheduleHide,
     clearHideTimer: () => clearTimeout(hideTimer),
+    disconnect() {
+      beginSelection();
+      session.setSuppressAutoReconnect(true);
+      input.releaseAll();
+      transfer.cancelTransfers?.();
+      void capture.release(true).catch(() => {});
+      session.stopSession({ deleteRemote: false });
+      overlay.showConnection(t('shield.disconnected'), true);
+    },
     onHostUpdate: overlay.receiveHostUpdate,
     onCodecChange: session.resetHevcAutoFallback,
     showToast: (msg, ms) => transfer.showToast(msg, ms),

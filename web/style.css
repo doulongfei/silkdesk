@@ -2140,3 +2140,22 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #lockSubmit { margin-top: 14px; background: #107bfa; font-size: 14px; font-weight: 600; cursor: pointer; }
 #lockError { color: #ffac91; margin-top: 10px; }
 #lockLeave { background: transparent; color: #70baff; margin-top: 8px; border: 0; cursor: pointer; }
+
+/* Host privacy is independent of browser keyboard capture and the login lock. */
+#toolbar #privacyButton { padding-inline: 8px; gap: 3px; }
+#privacyButton span { font-variant-numeric: tabular-nums; font-size: 11px; }
+#privacyButton span:empty { display: none; }
+#toolbar #privacyButton[data-state="protected"] { background: #0f463d; color: #9af3cd; }
+#toolbar #privacyButton:is([data-state="failed"],[data-state="lockFailed"],[data-state="unknown"]) { color: #fdba74; }
+#panel[data-kind="privacy"] { width: min(320px, calc(100% - 24px)); }
+#panel[data-kind="privacy"] #panelContent { display: grid; gap: 8px; }
+#panel[data-kind="privacy"] [role="status"] { line-height: 1.45; color: #fdba74; }
+#panel[data-kind="privacy"] [data-state="protected"] { color: #9af3cd; }
+#panel[data-kind="privacy"] button { text-align: start; background: rgba(255,255,255,.075); border-radius: 9px; padding: 10px 12px; }
+#panel[data-kind="privacy"] button:enabled:hover { background: rgba(255,255,255,.15); }
+#panel[data-kind="privacy"] button:disabled { opacity: .48; }
+#panel[data-kind="privacy"] small { line-height: 1.55; color: #bebec7; }
+#panel[data-kind="privacy"] button:last-child { color: #fda4af; }
+@media(max-width: 720px) {
+  #toolbar #privacyButton span { display: none; }
+}

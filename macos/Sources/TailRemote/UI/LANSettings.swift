@@ -24,6 +24,7 @@ final class LANNetworkCard {
     let view = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
     private let manage = ModernButton(variant: .secondary, compact: true)
     private let mode = ModernButton(variant: .secondary, compact: true)
+    private let privacy = ModernButton(variant: .secondary, compact: true)
     private let certificate = ModernButton(variant: .secondary, compact: true)
     private let retry = ModernButton(variant: .secondary, compact: true)
     private let rows = NSStackView()
@@ -37,7 +38,7 @@ final class LANNetworkCard {
         let top = HubTheme.makeStack([HubTheme.makeSymbolView("checkmark.shield", size: 17, tint: .systemBlue),
                                      mode, HubTheme.makeSpacer(), retry], orientation: .horizontal, alignment: .centerY, spacing: 8)
         let cert = HubTheme.makeStack([HubTheme.makeSymbolView("doc.badge.gearshape", size: 17, tint: .systemBlue),
-                                      certificate, HubTheme.makeSpacer()], orientation: .horizontal, alignment: .centerY, spacing: 8)
+                                      certificate, HubTheme.makeSpacer(), privacy], orientation: .horizontal, alignment: .centerY, spacing: 8)
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 10
@@ -49,10 +50,20 @@ final class LANNetworkCard {
         manage.onClick = { [weak self] in self?.host?.lanMenu?.configureGateway() }
         mode.onClick = manage.onClick
         retry.onClick = { [weak self] in self?.host?.lanMenu?.coordinator.restart() }
+        privacy.onClick = { [weak self] in
+            guard let host = self?.host else { return }
+            PrivacySettings(host.media.privacy).present()
+            self?.updatePrivacy(host)
+        }
         certificate.onClick = { [weak self] in self?.host?.lanMenu?.showCertificate() }
     }
 
+    private func updatePrivacy(_ host: HostController) {
+        privacy.configure(title: host.media.privacy.statusTitle, leadingSymbol: "eye.slash", trailingSymbol: "chevron.right")
+    }
+
     func update(_ state: HubState, host: HostController) {
+        updatePrivacy(host)
         self.host = host
         let options = state.gatewayOptions
         let gateway = host.lanMenu?.coordinator

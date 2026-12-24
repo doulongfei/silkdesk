@@ -80,6 +80,24 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     var trace: FrameTrace?
     #endif
     var didStop: (() -> Void)?
+    @MainActor weak var privacy: PrivacyScreenManager?
+
+    @MainActor
+    private func contentFilter(_ display: SCDisplay, _ content: SCShareableContent) throws -> SCContentFilter {
+        if let exclusion = privacy?.exclusion { return try exclusion.filter(display, content) }
+        return SCContentFilter(display: display, excludingWindows: [])
+    }
+
+    @MainActor
+    func refreshPrivacyFilter() async throws {
+        guard let stream else { throw MediaError("Capture unavailable.") }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        try Task.checkCancellation()
+        guard let display = content.displays.first(where: { $0.displayID == displayID }),
+              let exclusion = privacy?.exclusion else { throw MediaError("Privacy update interrupted.") }
+        try await stream.updateContentFilter(exclusion.filter(display, content))
+        requestKeyframe()
+    }
 
     // Capture-queue state.
     private static let frameStatusKey: CFString = SCStreamFrameInfo.status.rawValue as CFString
@@ -311,7 +329,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw MediaError("The selected display is no longer available.")
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = try contentFilter(display, content)
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
         let wideGamut = Self.isWideGamutDisplay(displayID)
         let config = SCStreamConfiguration()
@@ -446,7 +464,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         try Task.checkCancellation()
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { return }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = try contentFilter(display, content)
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: displayID)
         let wideGamut = Self.isWideGamutDisplay(displayID)
         let prevColorSpaceName = config.colorSpaceName
@@ -487,7 +505,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == newDisplayID }) else {
             throw MediaError("Display not found.")
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let filter = try contentFilter(display, content)
         let (pixelWidth, pixelHeight) = Self.pixelSize(for: display, filter: filter, displayID: newDisplayID)
         let wideGamut = Self.isWideGamutDisplay(newDisplayID)
         let prevDisplayID = self.displayID

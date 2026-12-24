@@ -1,5 +1,6 @@
 import { renderKeyboardPanel } from './panel-keyboard.js';
 import { api } from './api.js';
+import { installPrivacy } from './privacy-screen.js';
 import { displayModeControls, getDisplayModeVersion, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
 import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
@@ -66,6 +67,7 @@ export function installPanels({
   onCodecChange,
   showToast,
   restoreStageFocus,
+  disconnect,
 }) {
   const content = $('panelContent');
   let activeTrigger = null;
@@ -498,6 +500,8 @@ export function installPanels({
   function setDataSaver(enabled) {
     setStreamProfile({ dataSaver: Boolean(enabled), lan: false });
   }
+
+  installPrivacy({ button: $('privacyButton'), openPanel, closePanel, content, getHost, getCurrent, api, showToast, disconnect });
 
   $('keyboardButton').onclick = () => {
     if (!openPanel(t('keys.title'), $('keyboardButton'), 'keyboard')) return;

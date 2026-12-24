@@ -62,6 +62,7 @@ extension HostController {
             "name": deviceName,
             "platform": "macos",
             "appSwitchAck": 1,
+            "privacyScreen": media.privacy.installed,
             "url": access?.url.absoluteString as Any,
             "sameDevice": isSameDeviceRequest(req),
             "networkError": networkError as Any, "displayError": displayError as Any,
@@ -265,6 +266,21 @@ extension HostController {
         guard parts.count == 4 else { throw PlatformError("Unknown endpoint.", status: 404) }
         let sessionID = String(parts[2])
         let action = parts[3]
+        if action == "privacy" {
+            // Never authorize a missing stream, a different login or another host.
+            guard media.sessionAccess(sessionID: sessionID, callerIP: Self.normalizeClientIP(req.clientIP),
+                                      direct: req.direct, access: req.directAccess) == .allowed else {
+                throw PlatformError("Session access denied.", status: 403)
+            }
+            let body = try JSONObject.decode(req.body)
+            guard let command = body["action"] as? String else { throw PlatformError("Missing action.", status: 400) }
+            if command == "disconnect" {
+                _ = try media.privacy.action("state", session: sessionID)
+                media.close(sessionID: sessionID, explicit: true)
+                return ["ok": true]
+            }
+            return try media.privacy.action(command, session: sessionID)
+        }
         guard action == "audio" || action == "stream" || action == "display" else {
             throw PlatformError("Unknown endpoint.", status: 404)
         }

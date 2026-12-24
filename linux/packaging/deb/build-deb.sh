@@ -173,7 +173,7 @@ Section: net
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: SilkDesk <doulongfei@users.noreply.github.com>
-Homepage: https://doulongfei.github.io/silkdesk
+Homepage: https://git.doufei.eu.org/silkdesk
 Installed-Size: ${INSTALLED_SIZE}
 Depends: ${DEPENDS}
 Recommends: ${RECOMMENDS}

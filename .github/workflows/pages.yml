@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       feed: ${{ steps.validate.outputs.feed }}
+      stable: ${{ steps.validate.outputs.stable }}
       page: ${{ steps.validate.outputs.page }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -27,7 +28,9 @@ jobs:
           cmp web/icon.svg site/icon.svg
           test -s site/index.html
           test -z "$(find site -type l -print)"
+          test "$(jq -er '.projectURL' brand/product.json)" = https://git.doufei.eu.org/silkdesk
           python3 -m json.tool site/updates/stable.json >/dev/null
+          echo "stable=$(sha256sum site/updates/stable.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "page=$(sha256sum site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           if [[ -f site/updates/beta.json ]]; then
             version=$(jq -r '.payload | @base64d | fromjson | .version' site/updates/beta.json)
@@ -64,13 +67,14 @@ jobs:
         env:
           EXPECTED_PAGE: ${{ needs.prepare.outputs.page }}
           EXPECTED_FEED: ${{ needs.prepare.outputs.feed }}
+          EXPECTED_STABLE: ${{ needs.prepare.outputs.stable }}
         run: |
           set -euo pipefail
           verify() {
             local file=$1 expected=$2
             for delay in 0 5 10 20 30 45 60; do
               sleep "$delay"
-              if curl -fsSL --proto '=https' --max-time 25 -o "$RUNNER_TEMP/download" "https://doulongfei.github.io/silkdesk/$file?deploy=$GITHUB_SHA" &&
+              if curl -fsSL -w 'HTTPS status %{http_code}, redirects %{num_redirects}, size %{size_download}\n' --proto '=https' --max-time 25 -o "$RUNNER_TEMP/download" "https://git.doufei.eu.org/silkdesk/$file?deploy=$GITHUB_SHA" &&
                 [[ $(sha256sum "$RUNNER_TEMP/download" | cut -d' ' -f1) == "$expected" ]]; then
                 echo "Matched published /$file"
                 return
@@ -78,5 +82,6 @@ jobs:
             done
             return 1
           }
+          verify updates/stable.json "$EXPECTED_STABLE"
           verify '' "$EXPECTED_PAGE"
           if [[ -n "$EXPECTED_FEED" ]]; then verify updates/beta.json "$EXPECTED_FEED"; fi

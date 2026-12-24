@@ -21,7 +21,7 @@ body:
     id: version
     attributes:
       label: SilkDesk Version
-      placeholder: "e.g. 2.1.0 (from menu bar / tray / silkdesk --version)"
+      placeholder: "e.g. 1.0.0-beta.1 (from the application menu)"
     validations:
       required: true
   - type: dropdown

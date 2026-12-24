@@ -61,7 +61,7 @@ url="https://github.com/$GITHUB_REPOSITORY"
   printf '[下载 %s.dmg](%s/releases/download/v%s/%s.dmg) · [安装指南](%s/blob/main/docs/Guide.md) · [源代码](%s/tree/%s)\n\n' "$base" "$url" "$version" "$base" "$url" "$url" "$sha"
   printf '[项目官网](https://silkdesk.doufei.eu.org/) · [更新与权限](%s/blob/main/docs/Permissions-Upgrade.zh-CN.md)\n\n' "$url"
   jq -r '."zh-Hans"' brand/notes.json
-  printf '\n**已安装 SilkDesk**\n\n在 Mac 上从 SilkDesk 菜单选择“检查更新”，确认版本后安装。升级前请保存工作并结束远程会话。升级后请检查录屏、键盘输入、登录启动和锁屏输入。\n\n'
+  printf '\n**已安装 SilkDesk**\n\n先保存工作并结束远程会话。点击 Mac 主窗口左下角的版本号或向上箭头，核对版本后选择「立即更新」。后台会定期检查，安装前需确认。升级后请检查录屏、键盘输入、登录启动和锁屏输入。\n\n'
   printf '**首次安装**\n\n适用于 macOS 13 及以上的 Apple 芯片 Mac。核对 SHA-256 后从 DMG 拖入“应用程序”，再授予录屏与辅助功能权限。从 TailRemote 切换时请先关闭原应用的远程解锁和登录启动并退出。旧授权和访问凭据不会自动导入。\n\n'
   printf '使用固定自签名证书，未经 Apple 公证。ZIP 和签名清单供应用内更新使用。\n\n'
   jq -r '.en' brand/notes.json

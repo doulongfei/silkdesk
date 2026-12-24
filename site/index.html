@@ -30,11 +30,11 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">英文版</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
   </header>
   <main class="hero">
-    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.3.0 正式版</div>
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.3.1 正式版</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
       <p class="intro">用熟悉的快捷键在两块屏幕间切换。工作时可以遮住被控 Mac 的显示器，远端画面依然可见。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.0/SilkDesk-1.3.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.0/SilkDesk-1.3.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
-      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.3.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.1/SilkDesk-1.3.1-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.1/SilkDesk-1.3.1-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
+      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.3.1">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -60,15 +60,15 @@
     <details open>
       <summary>怎样核对下载的 DMG？</summary>
       <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和对应机型的校验值。</p>
-      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.0/SilkDesk-1.3.0-arm64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint"><code>31da7aca05c34b18e845914e0d8dea977e6f29a3ed9b014a4de7366f51a829a1</code></p>
-      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.0/SilkDesk-1.3.0-x86_64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint intel"><code>2922ed5966f2916684671d383676681129fdb814bc0bdc75d761910e806509ab</code></p>
+      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.1/SilkDesk-1.3.1-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>aea88833aa537986ed3a95c087210704b38fe6aa06a4e02e7f6c60d6441fd863</code></p>
+      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.3.1/SilkDesk-1.3.1-x86_64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint intel"><code>8b572c8fcac7259c9c15c22cc48a1989ac3f3ff9dab095b83fbc410bf4251560</code></p>
     </details>
     <details open id="migration">
-      <summary>升级后为什么会提示允许访问「SilkDesk LAN」？</summary>
-      <p>从 1.3.0 起，自动 HTTPS 改用本地密钥文件。升级时可能需要允许 SilkDesk 读取一次原钥匙串项目。迁移保留原根证书，完成后重启应用会直接读取本地文件。</p>
-      <p>请在被控 Mac 旁更新。若 HTTPS 未就绪，在「网络与安全 → 证书管理」点「修复 HTTPS」，核对原指纹并用原地址连接。请勿更换根证书或删除原钥匙串项目。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示">核对迁移结果 ↗</a></p>
+      <summary>升级后还需要授权访问「SilkDesk LAN」吗？</summary>
+      <p>如果已在 1.3.0 完成迁移，后续升级会复用本地密钥，无需再次授权。更新后请用原地址连接，核对根证书指纹，完全退出再打开 SilkDesk，确认没有新的钥匙串提示。</p>
+      <p>首次从旧版迁移时，macOS 可能要求允许读取一次原钥匙串项目。若 HTTPS 未就绪，请在被控 Mac 的「网络与安全 → 证书管理」点「修复 HTTPS」。请勿更换根证书或删除原钥匙串项目。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示">核对迁移结果 ↗</a></p>
     </details>
     <details>
       <summary>如何选择 Apple 芯片版和 Intel 版？</summary>
@@ -84,7 +84,7 @@
     </details>
     <details>
       <summary>已经安装 SilkDesk，怎样在线升级？</summary>
-      <p>旧正式版和 Beta 版均可直接升级。先保存工作，结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.3.0 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
+      <p>旧正式版和 Beta 版均可直接升级。先保存工作，结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.3.1 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
     </details>
     <details>
       <summary>原来的 TailRemote 可以直接升级吗？</summary>

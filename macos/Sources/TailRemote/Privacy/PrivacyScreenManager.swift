@@ -60,6 +60,7 @@ final class PrivacyScreenManager {
         ContinuousClock.now >= emergencyUntil && [.off, .covering, .protected, .systemLocked].contains(state)
     }
     var reservesExit: Bool { child != nil || previous != nil }
+    var reservesStandbyExit: Bool { child?.standby == true || previous?.standby == true }
     var videoPaused: Bool {
         if state == .systemLocked { return !lockedFiltersReady || previous != nil }
         return state != .off && state != .protected

@@ -757,7 +757,8 @@ private final class ActiveSession {
                 guard self.connected, !self.waitingForScreen, self.capture.privacy?.inputPaused != true else { return }
                 if first == 0x05, self.capture.privacy?.reservesExit == true,
                    case let .key(true, modifiers, _, code)? = BinaryInputFrame.decode(data),
-                   (code == "KeyP" || code == "KeyR"), modifiers & 7 == 7 { return }
+                   modifiers & 7 == 7,
+                   code == "KeyP" || (code == "KeyR" && self.capture.privacy?.reservesStandbyExit == true) { return }
                 if let id = self.directAccess?.authID {
                     guard let frame = BinaryInputFrame.decode(data) else { return }
                     if frame.renewsIdleDeadline {

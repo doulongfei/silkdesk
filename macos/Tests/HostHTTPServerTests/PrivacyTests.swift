@@ -280,3 +280,62 @@ final class PrivacyContinuityTests: XCTestCase {
         XCTAssertThrowsError(try pipe.fileHandleForWriting.write(contentsOf: Data("H 1\n".utf8)))
     }
 }
+
+/// Exercise Foundation.Process, both real pipes, the notice decoder and
+/// shutdown without creating a window or attempting to lock the CI runner.
+final class ShieldProcessTests: XCTestCase {
+    @MainActor func testStandbyRoundTripAndExitNotification() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("shield-fixture-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let script = #"""
+        #!/bin/sh
+        while read -r verb stamp; do
+          case "$verb" in
+            H)
+              last=$stamp
+              printf '{"stamp":%s,"report":{"event":"ready","displays":[1,2],"windows":[10,11],"revision":1,"scales":[2,1]}}\n' "$stamp"
+              ;;
+            P)
+              printf '{"stamp":%s,"report":{"event":"promoted","displays":[],"windows":[],"revision":0,"scales":[]}}\n' "$last"
+              ;;
+            D) exit 0 ;;
+          esac
+        done
+        """#
+        try Data(script.utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        let helper = try ShieldProcess(executable: url, prefs: PrivacyPreferences(), standby: true)
+        defer { if helper.running { helper.retire() } }
+        var events: [String] = []
+        helper.observe { source, report in
+            guard let report else { events.append("exit"); return }
+            switch report.event {
+            case "ready":
+                events.append("ready")
+                XCTAssertTrue(source.standby)
+                XCTAssertTrue(report.covers([1, 2]))
+                source.report = report
+                source.report = nil
+                XCTAssertEqual(source.lastWindows, [10, 11])
+                source.command("P")
+            case "promoted":
+                events.append("promoted")
+                XCTAssertFalse(source.standby)
+                source.command("D")
+            default: break
+            }
+        }
+        helper.ping()
+        for _ in 0..<200 {
+            if events.last == "exit" { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(events, ["ready", "promoted", "exit"])
+        XCTAssertFalse(helper.running)
+    }
+
+    @MainActor func testMissingHelperFailsBeforeReportingCoverage() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertThrowsError(try ShieldProcess(executable: missing, prefs: PrivacyPreferences(), standby: false))
+    }
+}

@@ -20,7 +20,17 @@ struct PrivacyExclusion: Equatable {
 
 @MainActor
 final class PrivacyScreenManager {
-    enum State: String { case off, covering, protected, ending, locking, lockFailed, failed }
+    enum State: String {
+        case off, covering, protected, systemLocked, ending, locking, lockFailed, failed
+
+        func observingSystemLock(_ locked: Bool) -> State {
+            switch self {
+            case .protected, .covering: return locked ? .systemLocked : self
+            case .systemLocked: return locked ? self : .covering
+            case .off, .ending, .locking, .lockFailed, .failed: return self
+            }
+        }
+    }
     private(set) var state: State = .off
     private var prefs = PrivacyPreferences.read()
     private var peers = PrivacySession()
@@ -33,6 +43,7 @@ final class PrivacyScreenManager {
     private var refresh: Task<Void, Never>?
     private var watcher: Task<Void, Never>?
     private var acknowledgedLock = false
+    private var forcedRelease = false
     private var emergencyUntil = ContinuousClock.now
     private var manualLock: Task<Void, Never>?
     private var manualLockResult = ""
@@ -48,9 +59,13 @@ final class PrivacyScreenManager {
         ContinuousClock.now >= emergencyUntil && state != .locking && state != .lockFailed && state != .ending
     }
     var reservesExit: Bool { child != nil }
-    var inputPaused: Bool { !mayConnect || state == .covering || state == .failed || manualLock != nil }
+    var inputPaused: Bool {
+        if state == .systemLocked && !MacScreenLock.confirmed { syncSystemLock() }
+        return !mayConnect || state == .covering || state == .failed || manualLock != nil
+    }
     var statusTitle: String {
         switch state {
+        case .systemLocked: return lanText("Mac 已锁定", "Mac locked")
         case .off: return lanText("隐私屏", "Privacy")
         case .protected: return lanText("已遮挡", "Covered") + " · " + String(report?.displays.count ?? 0)
         case .covering: return lanText("遮挡中", "Covering")
@@ -97,6 +112,7 @@ final class PrivacyScreenManager {
 
     func action(_ action: String, session: String) throws -> [String: Any] {
         guard peers.live[session] != nil else { throw PlatformError("Session not connected.", status: 409) }
+        syncSystemLock()
         let sole = peers.soleOwner(session)
         if action != "state" {
             guard state == .off || state == .protected || (state == .failed && child == nil) else {
@@ -150,6 +166,7 @@ final class PrivacyScreenManager {
         heartbeat = .now
         transition = .now
         acknowledgedLock = false
+        forcedRelease = false
         let task = Process(), input = Pipe(), notices = Pipe()
         task.executableURL = executable
         var arguments = [prefs.style.rawValue, "--guard", PrivacyPreferences.picture.path]
@@ -181,11 +198,14 @@ final class PrivacyScreenManager {
 
     private func receive(_ message: ShieldReport) {
         heartbeat = .now
+        syncSystemLock()
         switch message.event {
         case "emergency": emergency()
         case "locked": acknowledgedLock = true
         case "lockFailed": state = .lockFailed
-        case "forced": emergencyUntil = .now.advanced(by: .seconds(30))
+        case "forced":
+            forcedRelease = true
+            emergencyUntil = .now.advanced(by: .seconds(30))
         case "shortcutUnavailable": state = .failed
         case "changing": topologyChanged()
         case "ready":
@@ -198,6 +218,20 @@ final class PrivacyScreenManager {
             if state == .covering && refresh == nil { updateFilters() }
         default: break
         }
+    }
+
+    // The login window owns a different desktop. Do not report covered
+    // desktops there, wait for normal windows or interrupt the unlock daemon.
+    // The first input after unlock must wait for a fresh coverage check.
+    private func syncSystemLock() {
+        guard child != nil else { return }
+        let next = state.observingSystemLock(MacScreenLock.confirmed)
+        guard next != state else { return }
+        state = next
+        report = nil
+        transition = .now
+        invalidateFilters()
+        engine?.releasePrivacyInput()
     }
 
     func topologyChanged() {
@@ -241,6 +275,7 @@ final class PrivacyScreenManager {
                     self.watcher = nil
                     return
                 }
+                self.syncSystemLock()
                 let elapsed = self.transition.duration(to: .now)
                 switch self.state {
                 case .protected, .covering:
@@ -284,7 +319,7 @@ final class PrivacyScreenManager {
     }
 
     private func finished() {
-        let expected = state == .ending || acknowledgedLock
+        let expected = state == .ending || acknowledgedLock || forcedRelease
         let shortcutFailed = state == .failed
         child = nil
         commands = nil
@@ -295,8 +330,23 @@ final class PrivacyScreenManager {
         } else {
             state = .failed
             if !shortcutFailed {
-                MacScreenLock.request()
                 emergency()
+                // No helper remains to confirm the lock. Keep the emergency
+                // disconnect in force while the host attempts both methods.
+                MacScreenLock.request()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    guard !MacScreenLock.confirmed else { return }
+                    MacScreenLock.fallback()
+                    try? await Task.sleep(for: .seconds(2))
+                    if !MacScreenLock.confirmed {
+                        NSLog("Privacy helper exited unexpectedly and Mac lock was not confirmed.")
+                        let alert = NSAlert()
+                        alert.messageText = lanText("隐私屏意外退出", "Privacy screen stopped")
+                        alert.informativeText = lanText("远程连接已断开，无法确认 Mac 已锁定。请在本机检查。", "Viewers were disconnected. Check the Mac as its lock could not be confirmed.")
+                        NonModalAlert.present(alert, tag: "shield-unconfirmed")
+                    }
+                }
             }
             if peers.empty { state = .off }
         }

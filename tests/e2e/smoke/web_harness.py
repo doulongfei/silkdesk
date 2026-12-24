@@ -1052,7 +1052,10 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.call("Page.bringToFront", session_id=sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.hidden", sid),
                    "Missing privacy control for a capable Mac host")
-        cdp.evaluate("privacyButton.click(); panelContent.querySelector('button').click()", sid)
+        cdp.evaluate("Object.defineProperty(navigator, 'onLine', {configurable:true,value:false}); window.dispatchEvent(new Event('offline'))", sid)
+        wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.disabled", sid),
+                   "Working LAN session was disabled by OS Internet checks")
+        cdp.evaluate("delete navigator.onLine; privacyButton.click(); panelContent.querySelector('button').click()", sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'protected' && privacyButton.textContent.includes('2/2')", sid),
                    "Mac privacy screen did not confirm both desktops")
         cdp.evaluate("window.coveredDesktops = 1; window.dispatchEvent(new Event('online'))", sid)

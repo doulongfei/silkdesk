@@ -14,6 +14,17 @@ final class PrivacyTests: XCTestCase {
         XCTAssertFalse(ShieldReport("changing", displays: [1, 2], windows: [10, 11]).covers(both))
     }
 
+    func testMacLockIsDistinctFromShutdownAndRequiresNewCoverage() {
+        typealias State = PrivacyScreenManager.State
+        XCTAssertEqual(State.protected.observingSystemLock(true), .systemLocked)
+        XCTAssertEqual(State.covering.observingSystemLock(true), .systemLocked)
+        XCTAssertEqual(State.systemLocked.observingSystemLock(false), .covering)
+        for state in [State.locking, .lockFailed, .ending, .off] {
+            XCTAssertEqual(state.observingSystemLock(true), state)
+            XCTAssertEqual(state.observingSystemLock(false), state)
+        }
+    }
+
     func testOwnershipSurvivesRTCOverlapAndDisconnectGrace() {
         var peers = PrivacySession()
         let a = PrivacyOwner.login(UUID()), b = PrivacyOwner.login(UUID())

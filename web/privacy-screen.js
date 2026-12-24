@@ -6,7 +6,7 @@ export function privacyView(data) {
   const complete = data?.state === 'protected' && Number.isSafeInteger(data.total)
     && data.total > 0 && data.covered === data.total;
   const state = complete ? 'protected'
-    : ['off', 'covering', 'ending', 'locking', 'failed', 'lockFailed'].includes(data?.state) ? data.state : 'unknown';
+    : ['off', 'covering', 'systemLocked', 'ending', 'locking', 'failed', 'lockFailed'].includes(data?.state) ? data.state : 'unknown';
   const permitted = data?.allowed === true;
   const sole = data?.sole === true;
   const removable = !data?.automatic && sole && ['protected', 'failed'].includes(state);
@@ -60,14 +60,15 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
   let data, pending, controls;
   function current() {
     const session = getCurrent();
-    return navigator.onLine !== false && getHost()?.privacyScreen && session?.id && session.pc?.connectionState === 'connected' ? session : null;
+    return getHost()?.privacyScreen && session?.id && session.pc?.connectionState === 'connected' ? session : null;
   }
   const monitor = createPrivacyMonitor({
     current,
     read: (session, action) => api('/api/sessions/' + encodeURIComponent(session.id) + '/privacy', 'POST', { action },
       { loginID: getHost()?.directLoginID, signal: AbortSignal.timeout(4500) }),
     change(next, sending) {
-      const lost = privacyView(data).complete && !sending && !privacyView(next).complete;
+      const lost = privacyView(data).complete && !sending && !privacyView(next).complete
+        && next?.state !== 'systemLocked';
       data = next;
       pending = sending;
       render();
@@ -153,7 +154,11 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
   };
   document.addEventListener('visibilitychange', tick);
   window.addEventListener('online', tick);
-  window.addEventListener('offline', tick);
+  window.addEventListener('offline', () => {
+    // A LAN can still reach the Mac when Internet connectivity is absent.
+    data = null;
+    tick();
+  });
   window.setInterval(tick, 2500);
   tick();
   function $(id) { return document.getElementById(id); }

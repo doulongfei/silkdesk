@@ -322,6 +322,7 @@ const streamLabels = {
   "shield.covering": ["Checking all displays. Input paused.", "正在检查所有显示器，远程输入已暂停", "正在檢查所有顯示器，遠端輸入已暫停"],
   "shield.protected": ["{count}/{total} desktops covered", "已遮挡 {count}/{total} 个桌面", "已遮擋 {count}/{total} 個桌面"],
   "shield.ending": ["Removing privacy screen…", "正在解除遮挡…", "正在解除遮擋…"],
+  "shield.systemLocked": ["Mac locked. Coverage will be rechecked after unlock.", "Mac 已锁定，解锁后将重新检查遮挡。", "Mac 已鎖定，解鎖後將重新檢查遮擋。"],
   "shield.locking": ["Waiting for Mac lock…", "正在等待 Mac 锁屏…", "正在等待 Mac 鎖定…"],
   "shield.lockFailed": ["Mac lock unconfirmed. Check the Mac.", "无法确认锁屏，请在 Mac 本机检查", "無法確認鎖定，請在 Mac 本機檢查"],
   "shield.failed": ["Cover failed. Check the Mac and the local exit shortcut.", "遮挡失败，请在 Mac 检查辅助程序及退出快捷键", "遮擋失敗，請在 Mac 檢查輔助程式及離開快速鍵"],

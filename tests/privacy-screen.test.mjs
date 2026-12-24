@@ -60,3 +60,11 @@ test('unreachable status clears previous success', async () => {
   await monitor.request();
   assert.equal(value, null);
 });
+
+test('macOS login window has a separate state without a coverage claim', () => {
+  const v = privacyView({ ...full, state: 'systemLocked' });
+  assert.equal(v.state, 'systemLocked');
+  assert.equal(v.complete, false);
+  assert.equal(v.toggle, null);
+  assert.equal(v.canLock, false);
+});

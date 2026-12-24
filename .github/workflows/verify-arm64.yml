@@ -1,0 +1,77 @@
+name: Verify Apple Silicon installer
+on:
+  workflow_run:
+    workflows: ['SilkDesk macOS Beta']
+    branches: [main]
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  launch:
+    if: >-
+      github.repository == 'doulongfei/silkdesk' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      !contains(github.event.workflow_run.head_commit.message, '[permission-pair]')
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      BUILD_RUN: ${{ github.event.workflow_run.id }}
+      EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Retrieve signed build and previous candidate, when available
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$BUILD_RUN" -n SilkDesk-Beta-arm64 -D dist
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=SilkDesk-Beta-arm64&per_page=20" |
+            jq -r --argjson run "$BUILD_RUN" '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.id < $run)] | max_by(.id).workflow_run.id // empty')
+          if [[ -n "$previous" ]]; then
+            gh run download "$previous" -n SilkDesk-Beta-arm64 -D previous
+          fi
+      - name: Verify the image on a native Mac and compare signing requirements
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          node scripts/sign-feed.mjs verify dist
+          hdiutil verify dist/*.dmg
+          mount="$RUNNER_TEMP/image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$RUNNER_TEMP/SilkDesk.app"
+          ditto "$mount/SilkDesk.app" "$app"
+          apps=("$app")
+          if [[ -d previous ]]; then
+            ditto -x -k previous/*.zip "$RUNNER_TEMP/previous"
+            apps+=("$RUNNER_TEMP/previous/SilkDesk.app")
+          fi
+          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "${apps[@]}"
+      - name: Start the host and check local diagnostics without granting permissions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/SilkDesk.app/Contents/MacOS/SilkDesk"
+          "$bin" --help | grep -F "silkdesk doctor"
+          "$bin" --headless > "$RUNNER_TEMP/startup.log" 2>&1 &
+          pid=$!
+          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            kill -0 "$pid"
+            if "$bin" permissions > "$RUNNER_TEMP/check.log"; then break; fi
+            sleep 1
+          done
+          "$bin" permissions >/dev/null
+          kill -TERM "$pid"
+          for attempt in {1..30}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.25
+          done
+          if kill -0 "$pid" 2>/dev/null; then echo 'Host did not shut down'; exit 1; fi
+          wait "$pid" || true
+          trap - EXIT

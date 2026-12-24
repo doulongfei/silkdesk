@@ -106,9 +106,9 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 **待验证的原因。** v1.2.0 沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
 
-### 自动 HTTPS 存储密钥迁移（尚未发布）
+### v1.3.0 自动 HTTPS 存储密钥迁移
 
-当前主分支以[独立的本地密钥文件](LAN-Gateway.zh-CN.md#本地密钥文件)替代自动 HTTPS 对登录钥匙串的长期依赖。`GatewayKeyFile` 复用已有私有文件写入逻辑，以独占方式原子提交并读回核对。文件由用户权限保护，内容为原始密钥。`settings.json` 不包含此密钥，`local.key` 仍随进程退出删除。每个身份只在偏好设置中增加一个标记，用来区分未迁移和已丢失密钥的情况。
+自 v1.3.0 起，SilkDesk 以[独立的本地密钥文件](LAN-Gateway.zh-CN.md#本地密钥文件)替代自动 HTTPS 对登录钥匙串的长期依赖。`GatewayKeyFile` 复用已有私有文件写入逻辑，以独占方式原子提交并读回核对。文件由用户权限保护，内容为原始密钥。`settings.json` 不包含此密钥，`local.key` 仍随进程退出删除。每个身份只在偏好设置中增加一个标记，用来区分未迁移和已丢失密钥的情况。
 
 旧身份可在授权后继续使用原钥匙串密钥。网关核对原 CA、HTTPS 监听和备份后才提交迁移，保留旧项目用于回退。只读诊断不提交迁移。已迁移的密钥丢失、文件不安全或内容错误时，保留原数据，禁止自动生成替代密钥或更换根证书。
 

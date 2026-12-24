@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "新增 Intel Mac 安装包。双屏切换会等目标画面就绪再恢复输入，手动锁定立即遮挡本页，取消传输会停止后续提交。改进键鼠积压、采集配置失败和音频设备切换时的恢复。保持原应用签名与权限设置。请先保存工作并结束远程会话。",
-  "en": "Now available for Intel Macs. Display switches wait for the new picture, manual locking shields the tab immediately, and cancelling transfers stops pending commits. Improved input, capture and mute recovery. The signing identity is unchanged. Save your work and end remote sessions before updating."
+  "zh-Hans": "自动 HTTPS 改用仅当前用户可读写的本地密钥文件。升级时可能需要允许读取一次「SilkDesk LAN」旧钥匙串项目。迁移保留原证书和指纹，完成后不再读取旧项目。请在被控 Mac 旁更新。若网关未就绪，请在「证书管理」中点「修复 HTTPS」，不要更换根证书。",
+  "en": "Automatic HTTPS now keeps its storage key in a local file restricted to your user account. Migration may require one last approval for the SilkDesk LAN keychain item. The original CA and fingerprint are preserved. Update at the host Mac. If needed, use Repair HTTPS in Certificates and keep the original CA."
 }

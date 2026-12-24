@@ -663,3 +663,30 @@ test('right AltGraph text mode respects real Control held through a direct actio
   assert.equal(sent.find(e=>e.code==='KeyQ').modifiers,12);
   assert.ok(sent.every(e=>e.type==='key'));
 });
+
+test('Ctrl+Shift+V uses plain content, sends only one confirmed Command+V, preserves Shift', async t => {
+  let complete;
+  const { down, up, take } = setup(t, { onBeforePaste: async (ready, options) => {
+    assert.ok(options.plain);
+    await ready;
+    return new Promise(resolve => { complete = resolve; });
+  } });
+  down('ControlLeft', 2); down('ShiftLeft', 3); down('KeyV', 3);
+  down('KeyV', 3, {repeat: true});
+  up('KeyV', 3); up('ShiftLeft', 2); up('ControlLeft');
+  await wait(110);
+  assert.equal(take().filter(e => e[1] === 'KeyV').length, 0);
+  complete(true);
+  await wait(10);
+  const frames = take();
+  assert.deepEqual(frames.filter(e => e[1] === 'KeyV' && e[0] === 'down'), [['down','KeyV',8]]);
+  assert.equal(frames.at(-1)[2], 0);
+});
+
+test('a failed paste or held repeat never emits a V key', async t => {
+  const { down, up, take } = setup(t, { onBeforePaste: async () => false });
+  down('ControlLeft', 2); down('KeyV', 2); down('KeyV', 2, {repeat: true});
+  up('KeyV', 2); up('ControlLeft');
+  await wait(110);
+  assert.deepEqual(take().filter(e => e[1] === 'KeyV'), []);
+});

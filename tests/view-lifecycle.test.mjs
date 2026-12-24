@@ -19,7 +19,7 @@ globalThis.window = {addEventListener:(type,fn)=>handlers[type]=fn};
 globalThis.document = {getElementById:el,body:stub(),addEventListener:noop};
 globalThis.requestAnimationFrame=noop;
 globalThis.XMLHttpRequest = class {
-  upload={}; status=200; responseText='{}';
+  upload={}; status=200; responseText='{"path":"tx/a","name":"a"}';
   open(method,url){this.url=url}
   setRequestHeader(){}
   send(file){this.name=file?.name; sent.push(this)}
@@ -142,4 +142,19 @@ test('cancel aborts an in-flight clipboard commit, no success or replay', async 
   assert.ok(signal.aborted);
   finish(true);
   await flush();
+});
+
+test('folder commit keeps the requested Linux root and resolved Mac root', async () => {
+  for (const platform of ['linux', 'macos']) {
+    let paths;
+    const queue = createTransferQueue(noop, files => { paths = files; return false; }, () => ({platform}));
+    const done = queue([{file:{name:'one.txt'},size:1,status:'pending',topLevel:'dir',isTopDir:true}],
+      [{name:'dir',isDir:true}], 'clipboard', {sessionKey:'A', silent:true});
+    const upload = sent.at(-1);
+    upload.responseText = JSON.stringify({path: platform === 'linux' ? 'id/one.txt' : 'id/dir/one.txt'});
+    upload.onload();
+    assert.ok(await done);
+    assert.equal(paths.length, 1);
+    assert.match(paths[0], /^[^/]+\/dir$/);
+  }
 });

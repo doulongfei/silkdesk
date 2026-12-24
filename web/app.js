@@ -143,6 +143,7 @@ function startViewer() {
     $('qualityButton').title = t('toolbar.streamTitle');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
     $('keyboardButton').hidden = $('remoteEsc').hidden;
+    $('clipboardButton').hidden = $('remoteEsc').hidden;
     $('remoteApp').hidden = $('remoteEsc').hidden;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
     $('remoteEsc').title = t('keys.sendEscape');
@@ -654,7 +655,7 @@ function startViewer() {
   ));
   transfer = installTransfer({
     stage,
-    zoom,
+    zoom, getHost,
     getLoginID: () => directLock.loginID,
     getCurrent: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
     getDisplay,
@@ -691,6 +692,7 @@ function startViewer() {
     onRemoteClipboardAction: transfer.noteRemoteClipboardAction,
   });
   panels = installPanels({
+    clipboard: transfer.clipboard,
     capture,
     isOsFullscreen,
     panel,

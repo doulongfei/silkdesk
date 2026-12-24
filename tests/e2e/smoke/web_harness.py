@@ -1024,6 +1024,12 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           };
           const origFetch = window.fetch.bind(window);
           window.fetch = (path, options) => {
+            if (path.startsWith?.('/api/clipboard?') && options.method === 'POST') {
+              window.clipPost = { path, data: JSON.parse(options.body) };
+              return new Promise(resolve => {
+                window.commitClip = () => resolve(Response.json({ok:true,revision:87}));
+              });
+            }
             if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
               return Promise.resolve(Response.json({error:'Temporary failure'},{status:503}));
             if (path === '/api/sessions/smoke-1/privacy') {
@@ -1093,6 +1099,41 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.call("Page.bringToFront", session_id=sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.hidden", sid),
                    "Missing privacy control for a capable Mac host")
+        cdp.evaluate("""(() => {
+          const btn = document.getElementById('clipboardButton');
+          if (btn.hidden) throw Error('No clipboard control');
+          btn.click();
+          const dir = panelContent.querySelector('select');
+          if (dir.value !== 'both' || panelContent.querySelectorAll('input:checked').length !== 4)
+            throw Error('Unexpected clipboard defaults');
+          dir.value = 'off';
+          dir.dispatchEvent(new Event('change'));
+          if (panelContent.querySelector('.clipActions button:not(:disabled)')) throw Error('Off still allows transfers');
+          dir.value = 'both';
+          dir.dispatchEvent(new Event('change'));
+          btn.click();
+          const stage = document.getElementById('stage');
+          stage.focus();
+          macFrames.length = 0;
+          const send = type => stage.dispatchEvent(new KeyboardEvent(type,
+            {code:'KeyV',key:'v',metaKey:true,bubbles:true,cancelable:true}));
+          send('keydown');
+          const dt = new DataTransfer();
+          dt.setData('text/plain','hello 世界');
+          dt.setData('text/html','<b onclick="x()">hello 世界</b><img src="https://invalid.invalid/"><script>x()</script>');
+          document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));
+          send('keyup');
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("!!window.commitClip", sid), "Mac viewer did not submit native paste")
+        cdp.evaluate("""(() => {
+          if (macFrames.some(f => f[1] === 'KeyV')) throw Error('Paste before acknowledgment');
+          if (!clipPost.path.includes('session=smoke-1') || clipPost.data.html !== '<b>hello 世界</b>' ||
+              clipPost.data.text !== 'hello 世界') throw Error('Incorrect HTML or clipboard scope');
+          commitClip();
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("macFrames.filter(f => f[0] === 5 && f[1] === 'KeyV').length === 1", sid),
+                   "Missing confirmed paste")
+        cdp.evaluate("macFrames.length = 0", sid)
         cdp.evaluate("Object.defineProperty(navigator, 'onLine', {configurable:true,value:false}); window.dispatchEvent(new Event('offline'))", sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.disabled", sid),
                    "Working LAN session was disabled by OS Internet checks")

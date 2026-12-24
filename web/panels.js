@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { installPrivacy } from './privacy-screen.js';
 import { displayModeControls, getDisplayModeVersion, sameOfferMaxSize, viewerMatchTarget, windowsDisplayModes } from './display-mode.js';
 import { localizeError, t } from './i18n.js';
-import { el, formatNetworkPath, renderStreamPanel, segmentedField } from './panel-stream.js';
+import { el, formatNetworkPath, renderStreamPanel, segmentedField, selectField } from './panel-stream.js';
 
 export { formatNetworkPath };
 
@@ -33,7 +33,7 @@ function rowIconSvg(d) {
 }
 
 export function installPanels({
-  panel,
+  panel, clipboard,
   capture,
   isOsFullscreen,
   toolbar,
@@ -174,6 +174,7 @@ export function installPanels({
 
   panel.addEventListener('close', () => {
     if (panel.open) return;
+    if (clipboard) clipboard.onPreferences = null;
     clearText();
     delete panel.dataset.kind;
     disposeModes();
@@ -502,6 +503,58 @@ export function installPanels({
   }
 
   installPrivacy({ button: $('privacyButton'), openPanel, closePanel, content, getHost, getCurrent, api, showToast, disconnect });
+
+  if (clipboard && $('clipboardButton')) $('clipboardButton').onclick = () => {
+    if (!openPanel(t('clip.title'), $('clipboardButton'), 'clipboard')) return;
+    const prefs = clipboard.preferences();
+    const fields = el('div', null, 'clipFields');
+    const actions = el('div', null, 'clipActions');
+    const checks = [];
+    const action = (name, fn) => {
+      const btn = el('button', t('clip.' + name));
+      btn.type = 'button';
+      btn.onclick = () => { closePanel(); fn(); };
+      actions.append(btn);
+      return btn;
+    };
+    const send = action('send', () => clipboard.send());
+    const pull = action('pull', () => clipboard.pull());
+    const paste = action('paste', () => input.keyCombo('MetaLeft', 'KeyV', { force: true }));
+    const plain = action('plain', () => input.keyCombo('MetaLeft', 'KeyV', { force: true, plain: true }));
+    function refresh() {
+      const p = clipboard.preferences();
+      const inactive = !p.text && !p.image && !p.files && !p.html;
+      send.disabled = paste.disabled = inactive || p.mode === 'off' || p.mode === 'receive';
+      pull.disabled = inactive || !clipboard.receiving();
+      plain.disabled = send.disabled || !p.text;
+      for (const field of checks) field.disabled = p.mode === 'off';
+    }
+    content.append(el('div', t('clip.title'), 'clipTitle'));
+    const directions = [['both','both'], ['send','sendOnly'], ['receive','receiveOnly'], ['off','off']];
+    const modeRow = selectField(content, t('clip.mode'), directions.map(([value, id]) =>
+      [value, t('clip.' + id)]), prefs.mode, mode => {
+      clipboard.configure({ mode });
+      refresh();
+    });
+    for (const type of ['text', 'html', 'image', 'files']) {
+      const field = el('input');
+      field.type = 'checkbox';
+      field.name = type;
+      field.checked = prefs[type];
+      field.onchange = () => { clipboard.configure({ [type]: field.checked }); refresh(); };
+      const row = el('label');
+      row.append(field, el('span', t('clip.' + type)));
+      checks.push(field);
+      fields.append(row);
+    }
+    clipboard.onPreferences = next => {
+      modeRow.querySelector('select').value = next.mode;
+      for (const field of checks) field.checked = next[field.name];
+      refresh();
+    };
+    content.append(fields, actions, el('p', t('clip.detail'), 'clipDetail'));
+    refresh();
+  };
 
   $('keyboardButton').onclick = () => {
     if (!openPanel(t('keys.title'), $('keyboardButton'), 'keyboard')) return;

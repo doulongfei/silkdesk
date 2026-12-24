@@ -707,7 +707,8 @@ actor HostHTTPServer {
                 return .error("Open this action from SilkDesk.", status: 403)
             }
             // JSON can encode each clipboard byte as a six-byte Unicode escape.
-            let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024)
+            let maxBytes = request.path == "/api/clipboard/png" ? ClipboardContent.maxBytes :
+                (request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024))
             let token = direct ? directConfig.token : nil
             do {
                 let input = HostRequest(

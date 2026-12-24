@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "本次维护更新沿用 v1.3.0 的功能与签名。已迁移的自动 HTTPS 网关直接复用本地密钥，无需再次授权读取「SilkDesk LAN」。尚未迁移的旧版可能需要允许读取一次。请先结束远程会话，在被控 Mac 旁更新。重启后请用原地址连接并核对原有权限。",
-  "en": "This maintenance release keeps the features and signing identity of v1.3.0. Automatic HTTPS reuses the local key after migration. An older installation may still need one approval to read the SilkDesk LAN keychain item. End remote sessions and update at the host Mac. After restart, reconnect to the same address and check your permissions."
+  "zh-Hans": "新增双向剪贴板，支持文字、富文本、截图与文件。工具栏可设置方向和内容类型，访达文件夹可按需下载为 ZIP。修复剪贴板读取失败误粘贴和重连后漏传。沿用原签名和自动 HTTPS 密钥。请结束远程会话，在被控 Mac 旁更新，重新打开浏览器连接。",
+  "en": "Sync text, formatted text, screenshots and files. Choose directions and formats in the clipboard panel, and download Finder folders as ZIP files on demand. Failed reads no longer paste stale content. Reconnecting clears stale transfer state. Signing and HTTPS key storage are unchanged. End remote sessions, update at the Mac and reopen the viewer."
 }

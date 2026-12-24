@@ -53,6 +53,10 @@ codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 
 如屏幕黑屏或无法输入，在应用内重新检测权限，确认运行路径并检查对应授权。先退出旧副本，再按界面提供的单项修复向导操作。请勿全局重置权限。
 
+## 验证剪贴板
+
+升级后重新打开原 HTTPS 地址，点进远程桌面。先用无敏感内容的多行文字验证双向复制，再试截图和文件夹。检查关闭同步后仍可在远程应用内部粘贴。若浏览器限制自动写入，可从工具栏手动获取。[详细步骤和限制](Chrome-LAN.zh-CN.md#跨设备复制粘贴)
+
 ## 反馈
 
 通过 [Issues](https://github.com/doulongfei/silkdesk/issues) 提供 macOS 版本、浏览器版本、显示器布局、复现步骤和脱敏日志。安全问题请按[安全政策](../SECURITY.md)处理。

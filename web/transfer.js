@@ -98,7 +98,7 @@ async function collectDroppedItems(entries, fallbackFiles, signal) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getLoginID = () => undefined, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID = () => undefined, getDisplay, getHostName, restoreStageFocus }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -262,17 +262,22 @@ export function installTransfer({ stage, zoom, getCurrent, getLoginID = () => un
   };
 
   const clipboard = installClipboard({
-    getCurrent, getLoginID,
-    getHostName,
+    getCurrent, getLoginID, getHost, getHostName,
+    async uploadFiles(payload, options) {
+      const { items, topLevelNames } = await collectDroppedItems(payload.entries || [], payload.files, options.signal);
+      if (!items.length || options.signal.aborted || clipboard.activeSessionKey() !== options.sessionKey) return false;
+      return enqueueDropJob(items, topLevelNames, 'clipboard', { ...options, silent: true });
+    },
     showTransferToast,
     hideTransferToast,
     showClipboardSurface,
     restoreStageFocus: restoreToastFocus,
   });
   const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste, options) =>
-    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options));
+    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options), getHost);
   let enumeration = new AbortController();
   function cancelTransfers() {
+    clipboard.cancelPending();
     enumeration.abort();
     enumeration = new AbortController();
     enqueueDropJob.cancelAll();
@@ -646,6 +651,10 @@ export function installTransfer({ stage, zoom, getCurrent, getLoginID = () => un
     }
     if (signal.aborted || !dropSessionKey || getCurrent() !== owner || getLoginID() !== loginID ||
         (getDisplay?.()?.id || '') !== displayId || clipboard.activeSessionKey() !== dropSessionKey) return;
+    if (destination === 'clipboard' && !clipboard.canSend('files')) {
+      showTransferToast(t('clip.disabled'), { autoHideMs: 3500 });
+      return;
+    }
     enqueueDropJob(items, topLevelNames, destination, { ...jobOpts, sessionKey: dropSessionKey, loginID });
     if (destination === 'clipboard') {
       stage.focus({ preventScroll: true });
@@ -655,8 +664,9 @@ export function installTransfer({ stage, zoom, getCurrent, getLoginID = () => un
   return {
     showToast: (text, opts) =>
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
+    clipboard,
     hideToast: hideTransferToast,
-    resetSession() { cancelTransfers(); clipboard.resetSession(); },
+    resetSession(options) { cancelTransfers(); clipboard.resetSession(options); },
     cancelTransfers,
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,

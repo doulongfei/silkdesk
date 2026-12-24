@@ -36,7 +36,7 @@ final class PlatformTransferTests: XCTestCase {
         savedItems = []
     }
 
-    func testPollEmitsClipboardRichForImagePasteboard() throws {
+    func testPollNotifiesWithoutContentForImagePasteboard() throws {
         let transfer = PlatformTransfer()
         var events: [Data] = []
         transfer.onClipboardEvent = { events.append($0) }
@@ -48,11 +48,10 @@ final class PlatformTransferTests: XCTestCase {
 
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(events[0], Data([0x15]))
-        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardRich)
+        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardChange(transfer.revision))
     }
 
-    func testPollEmitsClipboardRichForHtmlWithImageAndFallbackText() throws {
+    func testPollNotifiesWithoutContentForHtmlWithImageAndFallbackText() throws {
         let transfer = PlatformTransfer()
         var events: [Data] = []
         transfer.onClipboardEvent = { events.append($0) }
@@ -65,11 +64,10 @@ final class PlatformTransferTests: XCTestCase {
 
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(events[0], Data([0x15]))
-        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardRich)
+        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardChange(transfer.revision))
     }
 
-    func testPollEmitsClipboardTextForPlainHtmlWithoutMedia() throws {
+    func testPollExposesTextOrHTMLOnDemand() throws {
         let transfer = PlatformTransfer()
         var events: [Data] = []
         transfer.onClipboardEvent = { events.append($0) }
@@ -81,7 +79,9 @@ final class PlatformTransferTests: XCTestCase {
 
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardText(fetch: false, text: "hello"))
+        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardChange(transfer.revision))
+        XCTAssertEqual(try transfer.snapshot(session: "a", types: ["text"])["text"] as? String, "hello")
+        XCTAssertEqual(try transfer.snapshot(session: "a", types: ["text","html"])["html"] as? String, "<b>hello</b>")
     }
 
     func testSetClipboardContentPreservesHtmlAndTextViaController() async throws {
@@ -113,7 +113,7 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertTrue(events.isEmpty)
     }
 
-    func testPollEmitsMultiFileClipboardBatchAndSkipsDirsAndEmptyFiles() throws {
+    func testFileGrantsIncludeFoldersAndEmptyFilesAndExpire() throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("silkdesk-multi-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -138,19 +138,71 @@ final class PlatformTransferTests: XCTestCase {
 
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 1)
-        guard case .clipboardFile(let files) = BinaryControlFrame.decode(events[0]) else {
-            return XCTFail("Expected clipboardFile binary frame")
-        }
-        XCTAssertEqual(files.count, 2)
-        XCTAssertEqual(files[0].name, "one.txt")
-        XCTAssertEqual(files[0].size, 5)
-        XCTAssertEqual(files[1].name, "two.bin")
-        XCTAssertEqual(files[1].size, 7)
+        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardChange(transfer.revision))
+        XCTAssertNil(try transfer.snapshot(session: "a", types: ["text"])["files"])
+        let snapshot = try transfer.snapshot(session: "a", types: ["files"])
+        let files = try XCTUnwrap(snapshot["files"] as? [[String: Any]])
+        XCTAssertEqual(files.compactMap { $0["name"] as? String }, ["subdir.zip", "empty.txt", "one.txt", "two.bin"])
+        let token = try XCTUnwrap(files[2]["token"] as? String)
+        XCTAssertThrowsError(try transfer.grants.redeem(token, session: "b"))
+        let entry = try transfer.grants.redeem(token, session: "a")
+        XCTAssertEqual(try entry.open().count, 5)
+        XCTAssertThrowsError(try transfer.grants.redeem(token, session: "a"))
+        let fresh = try transfer.grants.issue([file1, file2], session: "b", now: 10)
+        let short = try XCTUnwrap(fresh[0]["token"] as? String)
+        XCTAssertThrowsError(try transfer.grants.redeem(short, session: "b", now: 130))
+        transfer.grants.revoke("b")
+        let revoked = try XCTUnwrap(fresh[1]["token"] as? String)
+        XCTAssertThrowsError(try transfer.grants.redeem(revoked, session: "b", now: 12))
+    }
 
-        for item in files {
-            let entry = try XCTUnwrap(transfer.download(for: item.token))
-            XCTAssertEqual(entry.name, item.name)
+    func testConcurrentFolderDownloadsAreZipStreamsAndRevocable() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = ["first", "second"].map { root.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("hello".utf8).write(to: folder.appendingPathComponent("demo.txt"))
         }
+        let grants = ClipboardGrants()
+        let tickets = try grants.issue(folders, session: "a")
+        let first = try XCTUnwrap(tickets[0]["token"] as? String)
+        let second = try XCTUnwrap(tickets[1]["token"] as? String)
+        async let one = grants.download(first, session: "a")
+        async let two = grants.download(second, session: "a")
+        let responses = try await [one, two]
+        for response in responses {
+            let file = try XCTUnwrap(response.file)
+            XCTAssertTrue(file.authorized())
+            XCTAssertEqual(try file.handle.read(upToCount: 2), Data("PK".utf8))
+        }
+        grants.revoke("a")
+        XCTAssertTrue(responses.allSatisfy { $0.file?.authorized() == false })
+    }
+
+    func testPNGAndSessionValidation() async throws {
+        let controller = HostController()
+        func request(_ method: String, local: Bool = true, data: Data = Data(), query: [String: String] = [:]) -> HostRequest {
+            HostRequest(method: method, path: "/api/clipboard/png", body: data, local: local, direct: false,
+                        directToken: nil, clientIP: "127.0.0.1", hostHeader: nil, query: query)
+        }
+        let forbidden = await controller.handle(request("GET", local: false))
+        XCTAssertEqual(forbidden.status, 409)
+        let invalid = await controller.handle(request("POST", data: Data("not a PNG".utf8)))
+        XCTAssertEqual(invalid.status, 415)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+        let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        let sent = await controller.handle(request("POST", data: data))
+        XCTAssertEqual(sent.status, 200)
+        let rev = String(controller.transfer.revision)
+        let image = await controller.handle(request("GET", query: ["revision": rev]))
+        XCTAssertEqual(image.status, 200)
+        XCTAssertNotNil(NSBitmapImageRep(data: image.body))
+        try controller.transfer.setClipboardText("new text")
+        let stale = await controller.handle(request("GET", query: ["revision": rev]))
+        XCTAssertEqual(stale.status, 409)
     }
 
     func testPollAndClipboardTextSkipConcealedAndTransientPasteboard() throws {
@@ -169,13 +221,14 @@ final class PlatformTransferTests: XCTestCase {
             transfer.pollPasteboard()
             XCTAssertTrue(events.isEmpty, "expected \(marker) pasteboard to be skipped")
             XCTAssertEqual(transfer.clipboardText(), "")
+            XCTAssertEqual(try transfer.snapshot(session: "a", types: ["text","files","image"])["kind"] as? String, "private")
         }
 
         pb.clearContents()
         XCTAssertTrue(pb.setString("plain-after-secret", forType: .string))
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 1)
-        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardText(fetch: false, text: "plain-after-secret"))
+        XCTAssertEqual(BinaryControlFrame.decode(events[0]), .clipboardChange(transfer.revision))
         XCTAssertEqual(transfer.clipboardText(), "plain-after-secret")
 
         pb.clearContents()
@@ -183,7 +236,7 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertTrue(pb.setString(large, forType: .string))
         transfer.pollPasteboard()
         XCTAssertEqual(events.count, 2)
-        XCTAssertEqual(BinaryControlFrame.decode(events[1]), .clipboardText(fetch: true, text: ""))
+        XCTAssertEqual(BinaryControlFrame.decode(events[1]), .clipboardChange(transfer.revision))
     }
 
     func testSanitizeFilenameStripsBidiControlsAndPreservesUnicode() throws {

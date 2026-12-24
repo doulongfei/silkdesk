@@ -2075,6 +2075,15 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 
 #toolbar #remoteEsc { font-variant: small-caps; padding: 0 9px; }
+#panel[data-kind="clipboard"] { width: min(360px, calc(100% - 24px)); }
+.clipTitle { color: var(--ink); font-size: 14px; font-weight: 620; margin-bottom: 8px; }
+.clipFields, .clipActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.clipFields { border-top: 1px solid rgba(255,255,255,.12); padding: 12px 0 14px; margin-top: 8px; }
+.clipFields label { display: flex; align-items: center; gap: 6px; min-height: 24px; cursor: pointer; }
+.clipFields input { margin: 0; accent-color: #72d4aa; }
+.clipActions button { white-space: normal; min-height: 34px; line-height: 1.35; height: auto; padding: 6px 4px; }
+.clipActions button:disabled { opacity: .44; cursor: default; }
+.clipDetail { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 10px 0 0; }
 #panel[data-kind="keyboard"] { width: min(432px, calc(100% - 24px)); }
 #panel[data-kind="keyboard"] .field { gap: 4px; }
 #panel[data-kind="keyboard"] .remoteShortcuts { margin-top: 10px; }

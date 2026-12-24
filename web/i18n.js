@@ -334,6 +334,7 @@ const streamLabels = {
   "shield.unavailable": ["Privacy controls disabled on Mac", "Mac 已禁用隐私屏控制", "Mac 已停用隱私螢幕控制"],
   "shield.enable": ["Cover all displays", "遮挡所有显示器", "遮擋所有顯示器"],
   "shield.disable": ["Remove cover", "解除遮挡", "解除遮擋"],
+  "transfer.unknown": ["Check the Mac before pasting again. The previous result is unknown.", "提交结果未确认，请先检查 Mac，避免重复粘贴。", "提交結果未確認，請先檢查 Mac，避免重複貼上。"],
   "shield.muteWarning": ["Check the Mac output. Mute or restore was not confirmed.", "静音或恢复未确认，请检查 Mac 输出设备。", "靜音或還原未確認，請檢查 Mac 輸出裝置。"],
   "shield.mute": ["Mute Mac speakers", "将 Mac 静音", "將 Mac 靜音"],
   "shield.restore": ["Restore Mac audio", "恢复 Mac 声音", "恢復 Mac 聲音"],

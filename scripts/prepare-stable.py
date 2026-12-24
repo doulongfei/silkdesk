@@ -23,28 +23,33 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def render(version, dmg_sha):
+def render(version, dmg_sha, intel_sha):
     """Update only release fields. Keep historical versions in upgrade instructions."""
     repo = "https://github.com/doulongfei/silkdesk/releases"
     base = f"SilkDesk-{version}-arm64.dmg"
+    intel = f"SilkDesk-{version}-x86_64.dmg"
     links = [
+        (re.escape(repo) + rf"/download/v{VERSION}/SilkDesk-{VERSION}-x86_64\.dmg", f"{repo}/download/v{version}/{intel}"),
         (re.escape(repo) + rf"/download/v{VERSION}/SilkDesk-{VERSION}-arm64\.dmg", f"{repo}/download/v{version}/{base}"),
         (re.escape(repo) + rf"/tag/v{VERSION}", f"{repo}/tag/v{version}"),
     ]
     rules = {
         "site/index.html": links + [
+            (r'<p class="fingerprint intel"><code>[0-9a-f]{64}</code>', f'<p class="fingerprint intel"><code>{intel_sha}</code>'),
             (rf"macOS · {VERSION} 正式版", f"macOS · {version} 正式版"),
             (rf"确认版本为 {VERSION} 后", f"确认版本为 {version} 后"),
             (r'<p class="fingerprint"><code>[0-9a-f]{64}</code>', f'<p class="fingerprint"><code>{dmg_sha}</code>'),
         ],
         "README.md": links + [(rf"正式版 \[{VERSION}\]", f"正式版 [{version}]")],
         "docs/README.en.md": links + [
+            (rf"Download {VERSION} for Intel", f"Download {version} for Intel"),
             (rf"Download {VERSION} for Apple Silicon", f"Download {version} for Apple Silicon"),
             (rf"SilkDesk {VERSION} targets", f"SilkDesk {version} targets"),
         ],
         "docs/Guide.md": [
             (rf"可直接更新到 {VERSION}", f"可直接更新到 {version}"),
             (rf"版本应显示为 `v{VERSION}`", f"版本应显示为 `v{version}`"),
+            (rf"shasum -a 256 SilkDesk-{VERSION}-x86_64\.dmg", f"shasum -a 256 {intel}"),
             (rf"shasum -a 256 SilkDesk-{VERSION}-arm64\.dmg", f"shasum -a 256 {base}"),
         ],
         "docs/Permissions-Upgrade.zh-CN.md": [
@@ -59,14 +64,14 @@ def render(version, dmg_sha):
         text = path.read_text(encoding="utf-8")
         for pattern, replacement in edits:
             text, count = re.subn(pattern, lambda _: replacement, text)
-            expected = 2 if pattern == links[0][0] and name in ("site/index.html", "README.md") else 1
+            expected = 2 if pattern in (links[0][0], links[1][0]) and name in ("site/index.html", "README.md") else 1
             require(count == expected, f"{name}: expected {expected} matches for {pattern}, got {count}")
         yield path, text.encode()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dist", type=Path, help="Extracted SilkDesk-macOS-arm64 artifact")
+    parser.add_argument("dist", type=Path, help="Extracted SilkDesk-macOS artifact")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--run", type=int, help="Build run for the checked-out candidate")
     mode.add_argument("--check", action="store_true", help="Verify the published files without writing")
@@ -90,9 +95,10 @@ def main():
     subprocess.run(["node", "scripts/sign-feed.mjs", "verify", str(dist)], cwd=ROOT,
                    env={**os.environ, "EXPECTED_COMMIT": commit}, check=True)
     digest = sha(dist / f"SilkDesk-{version}-arm64.dmg")
-    approval = {"version": version, "commit": commit, "buildRun": run, "dmgSHA256": digest,
+    intel_digest = sha(dist / f"SilkDesk-{version}-x86_64.dmg")
+    approval = {"intelDmgSHA256": intel_digest, "version": version, "commit": commit, "buildRun": run, "dmgSHA256": digest,
                 "feedSHA256": {name: sha(dist / name) for name in FEEDS}, "previous": prior}
-    files = dict(render(version, digest))
+    files = dict(render(version, digest, intel_digest))
     for name in FEEDS:
         files[ROOT / "site/updates" / name] = (dist / name).read_bytes()
     files[APPROVAL] = (json.dumps(approval, indent=2) + "\n").encode()

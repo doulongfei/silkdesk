@@ -438,9 +438,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     @MainActor
-    func reprepare(displayID: CGDirectDisplayID) async throws {
+    func reprepare(displayID: CGDirectDisplayID, fps: Int? = nil, showCursor: Bool? = nil) async throws {
         guard let limits else { throw MediaError("Capture stream is not configured.") }
-        try await prepare(displayID: displayID, fps: fps, limits: limits, maxSize: maxSize, showCursor: showCursor)
+        try await prepare(displayID: displayID, fps: fps ?? self.fps, limits: limits, maxSize: maxSize, showCursor: showCursor ?? self.showCursor)
     }
 
     private static func minimumFrameInterval(for fps: Int) -> CMTime {

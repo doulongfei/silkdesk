@@ -244,6 +244,10 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     }
     clearTimeout(job.queueTimer);
     clearTimeout(job.dismissTimer);
+    if (job.status === 'committing') {
+      job.commitUnconfirmed = true;
+      job.showInQueue = true;
+    }
     job.status = 'cancelled';
     job.controller.abort();
     if (!job.showInQueue) removeJob(job);
@@ -351,7 +355,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       leftText = destinationDoneLabel(job);
       rightText = formatBytes(job.totalBytes);
     } else if (job.status === 'cancelled') {
-      leftText = t('transfer.cancelled');
+      leftText = job.commitUnconfirmed ? t('transfer.unknown') : t('transfer.cancelled');
     } else {
       leftText = job.errorMessage || t('transfer.uploadFailed');
     }
@@ -431,7 +435,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
         });
       } catch (err) {
         job.failedFiles++;
-        job.errorMessage = err.message;
+        job.errorMessage = err.status || err.aborted ? err.message : t('transfer.unknown');
       }
     }
 
@@ -594,7 +598,11 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
 
   enqueueDropJob.cancelAll = () => {
     cancelling = true;
-    try { for (const job of [...jobs].reverse()) cancelJob(job); }
+    try {
+      for (const job of [...jobs].reverse()) {
+        if (['queued', 'running', 'committing'].includes(job.status)) cancelJob(job);
+      }
+    }
     finally { cancelling = false; }
   };
   return enqueueDropJob;

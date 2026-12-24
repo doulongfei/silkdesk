@@ -161,9 +161,6 @@ final class MediaEngine {
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled, !self.sessions.isEmpty else { return }
             let ids = ShieldReport.desktopIDs()
-            if ids.isEmpty {
-                for session in self.sessions.values { session.waitForScreen() }
-            }
             for session in self.sessions.values {
                 if !ids.contains(session.displayID) { session.waitForScreen() }
                 session.notifyTopology()
@@ -418,8 +415,8 @@ final class MediaEngine {
                 session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
             }, retire: { self.close(sessionID: sessionID) })
             guard committed else { return false }
-            session.resumeScreen()
             session.setDisplay(displayID)
+            session.resumeScreen()
             return true
         }
     }
@@ -649,16 +646,13 @@ private final class ActiveSession {
 
     func startMissingStream(displayID: CGDirectDisplayID, fps: Int?, showCursor: Bool?) async throws {
         guard !closed else { throw MediaError("Session closed.") }
-        if fps != nil || showCursor != nil {
-            try await capture.update(fps: fps, showCursor: showCursor)
-        }
         capture.resetFrameStateForRestart()
-        try await createAndStartStream(displayID: displayID)
+        try await createAndStartStream(displayID: displayID, fps: fps, showCursor: showCursor)
     }
 
-    private func createAndStartStream(displayID: CGDirectDisplayID) async throws {
+    private func createAndStartStream(displayID: CGDirectDisplayID, fps: Int? = nil, showCursor: Bool? = nil) async throws {
         do {
-            try await capture.reprepare(displayID: displayID)
+            try await capture.reprepare(displayID: displayID, fps: fps, showCursor: showCursor)
             guard !closed, let newStream = capture.stream else {
                 if let orphan = capture.detachStream() {
                     capture.removeOutput(from: orphan)
@@ -703,15 +697,13 @@ private final class ActiveSession {
             guard !closed else { return }
             do {
                 try await createAndStartStream(displayID: target)
-                if !closed && waitingForScreen {
-                    waitingForScreen = false
-                    updatePrivacyGate()
-                }
                 if !closed && displayID != target {
-                    setDisplay(target)
-                    // Old viewer has not yet acknowledged the new target.
+                    // Keep the original input target gated until the viewer selects
+                    // a fallback via a fresh offer or an explicit legacy switch.
                     waitForScreen()
                     notifyTopology()
+                } else if !closed && waitingForScreen {
+                    resumeScreen()
                 }
                 return
             } catch {

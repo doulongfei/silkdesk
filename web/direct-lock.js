@@ -53,7 +53,7 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {},
   return { tick, stop, start() { stop(); active = true; warning = false; verifyBy = now() + VERIFY_MS; return tick(true); } };
 }
 
-export function installLock({ api, t, shutdown, privacy, verified }) {
+export function installLock({ api, t, shutdown, privacy, verified, release = () => {} }) {
   let recoverBy = 0, expiresAt = 0;
   const el = id => document.getElementById(id);
   const screen = el('lockedScreen'), prompt = el('leaseWarning'), button = el('lockDirect');
@@ -136,6 +136,7 @@ export function installLock({ api, t, shutdown, privacy, verified }) {
   function stop() { clearInterval(timer); watch.stop(); button.hidden = logout.hidden = true; }
   function show(manual = false) {
     if (locked) return;
+    try { release(); } catch {} // A congested channel must never delay the local shield.
     pending = manual;
     locked = true;
     stop();

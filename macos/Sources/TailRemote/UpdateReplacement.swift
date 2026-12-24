@@ -87,8 +87,9 @@ enum UpdateReplacement {
                 if receipt("ready.json") == pid, kill(pid, 0) == 0 { return .ready }
                 if kill(pid, 0) != 0, errno == ESRCH {
                     // Never roll back under another live copy.
+                    usleep(250_000) // give Launch Services time to retire the exited PID
                     let running = NSRunningApplication.runningApplications(withBundleIdentifier: Product.bundleID)
-                    return running.contains { $0.processIdentifier != getpid() && !$0.isTerminated } ? .unknown : .exited
+                    return running.contains { $0.processIdentifier != getpid() && $0.processIdentifier != pid && !$0.isTerminated } ? .unknown : .exited
                 }
             }
             usleep(100_000)

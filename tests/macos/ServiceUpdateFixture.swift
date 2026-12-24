@@ -41,8 +41,13 @@ enum ServiceUpdateFixture {
             return
         }
         let flags = "login=\(main.status.rawValue) enabled=\(main.status == .enabled) daemon=\(daemon.status.rawValue) pending=\(daemon.status == .requiresApproval)"
+        let failure = installed.bundleURL.deletingLastPathComponent().appendingPathComponent("simulate-early-exit")
         if args.count == 2 {
             print(flags)
+        } else if FileManager.default.fileExists(atPath: failure.path) {
+            if installed.version == "0.0.2" { exit(9) }
+            let marker = installed.bundleURL.deletingLastPathComponent().appendingPathComponent("restored")
+            try flags.write(to: marker, atomically: true, encoding: .utf8)
         } else if installed.version == "0.0.2" {
             let marker = installed.bundleURL.deletingLastPathComponent().appendingPathComponent("restarted")
             UpdateReplacement.noteLaunch(ready: true)

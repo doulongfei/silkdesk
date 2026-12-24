@@ -63,6 +63,7 @@ startViewer();
 
 function startViewer() {
   const viewGate = createViewGate();
+  let hasSelectedDisplay = false;
   initLanguage();
   document.body.classList.add('view-mode');
   const video = $('screen');
@@ -363,7 +364,7 @@ function startViewer() {
   refreshPin();
 
   let previousVolume = 1;
-  const directLock = installLock({ api, t, verified: () => session?.resumeVerified(), privacy(on) {
+  const directLock = installLock({ api, t, release: () => input?.releaseAll(), verified: () => session?.resumeVerified(), privacy(on) {
     if (on) {
       previousVolume = video.volume;
       video.volume = 0;
@@ -449,7 +450,7 @@ function startViewer() {
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
-    if (display || viewGate.pending) {
+    if (hasSelectedDisplay || viewGate.pending) {
       input?.releaseForView();
       viewGate.begin(next.id, getCurrent());
       session.stopSession({ replacing: true });
@@ -500,6 +501,7 @@ function startViewer() {
     refreshSound();
     overlay.resetWeakNetworkDetector();
     overlay.refreshHud();
+    hasSelectedDisplay = true;
     if (push) session.selectTab(display.id);
     await session.connect();
   }

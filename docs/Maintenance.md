@@ -23,12 +23,12 @@ python3 tests/web_smoke.py
 
 ## macOS 构建
 
-通过 Xcode 命令行工具、Python 3、Go 1.26.12、Node.js 和 esbuild 0.28.2 构建。Mbed TLS 由仓库脚本获取固定版本。以下为 Apple Silicon 开发构建，签名与公开发行版不同，避免覆盖已安装的应用。
+通过 Xcode 命令行工具、Python 3、Go 1.26.12、Node.js 和 esbuild 0.28.2 构建。Mbed TLS 由仓库脚本获取固定版本。以下为本机架构 开发构建，签名与公开发行版不同，避免覆盖已安装的应用。
 
 ```sh
 ./tailrtc/scripts/build_mbedtls_min.sh
 python3 scripts/brand.py
-ARCH=arm64 ./macos/build.sh --release
+ARCH="$(uname -m)" ./macos/build.sh --release
 TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServerTests
 ```
 
@@ -45,7 +45,7 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 ## 发布 macOS 正式版
 
 1. 更新 `brand/product.json`、`brand/notes.json` 和 `CHANGELOG.md`，执行 `python3 scripts/brand.py` 并提交到 main。此时官网继续指向上一正式版。构建流程自动从已批准的正式版清单中读取上一版 ZIP 和摘要，对比签名要求及后台服务配置。
-2. 确认该提交的 SilkDesk macOS、CI Checks、Verify macOS service continuity 和 Verify Apple Silicon installer 成功。下载并解压该次构建的 `SilkDesk-macOS-arm64` 到仓库外的目录。双包测试构建不用于发布。
+2. 确认该提交的 SilkDesk macOS、CI Checks、Verify macOS service continuity 全部成功，且两项 Verify native 均通过。下载并解压该次构建的 `SilkDesk-macOS` 到仓库外的目录。双包测试构建不用于发布。
 3. 在与构建相同的干净提交上执行下方命令。将目录与运行编号换成本次构建值。脚本核对更新清单签名、代码提交、版本和文件摘要，生成批准记录、官网、更新清单、中英文 README 和升级指南。它只写入工作区，不提交或发布。
 
    ```sh
@@ -55,6 +55,13 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 4. 人工核对差异，将 `releases/approved-stable.json`、`site/index.html`、`site/updates/`、`README.md`、`docs/README.en.md`、`docs/Guide.md` 和 `docs/Permissions-Upgrade.zh-CN.md` 一起提交到 main。发布任务复用已签名的构建产物。官网任务等待对应版本及提交成为 GitHub Latest，下载公开文件，核对签名、摘要和官网内容后部署。等待超时或内容不符时保留线上原版本。修复后可在 Actions 手动运行 Project website。
 5. 查看官网任务结果，确认新旧域名返回相同内容。部署后的 Mac 检查使用批准记录中上一正式版的 DMG 和摘要。若需要核对已生成的文件，可在相同版本执行 `python3 scripts/prepare-stable.py ../dist --check`。不要重新签名或覆盖已发布的文件。
+
+### 双架构发布与恢复
+
+- 在 Apple Silicon 和 Intel 原生运行器分别打包主程序、隐私屏和网关。两套 DMG 和 ZIP 在同一次运行内汇总。只有汇总步骤读取更新签名密钥。旧版本要求 `platforms` 只含一个条目，因此保留其中的 `macos-arm64`，在签名载荷的 `additionalPlatforms.macos-x86_64` 中提供 Intel ZIP。两个安装镜像各有独立摘要。
+- 发布任务要求同一提交通过常规 CI、服务继承矩阵和两种架构的原生安装验证。网络问题导致发布后复核中断时，从相同批准提交重跑 Publish approved macOS release。标签已存在时只核对提交、公开状态、完整资产集、逐文件内容和 Latest。任一项冲突都停止，需要人工核查，不能重打标签。
+- 由 v1.2.0 或后续版本发起的更新会记录本次操作、版本与应用路径。新进程在本地服务开始监听后写回确认。25 秒内确认成功并复核签名后清理备份。若已确认新进程早退且没有其他活动副本，只尝试回换一次并复核原版。无法确认时保留应用旁的隐藏目录 `.silkdesk-*/` 与 `recovery.json`。停止再次更新，退出所有副本，备份现场并核对记录及签名。必要时从对应正式版重新安装，不手动改后台服务或权限数据库。v1.1.0 首次升级仍执行 v1.1.0 的替换逻辑。
+- 发布完成后核对两架构首次安装、上一 ARM 正式版与 Beta 2 升级。自动化只证明测试机当时具备的授权状态。完整授权的实机结论单独记录。
 
 ## 权限继承的稳定基线
 

@@ -16,9 +16,9 @@ for label in "$@"; do
     src="$RUNNER_TEMP/preview-$label"
     ln -s /Applications "$src/Applications"
     if [[ -n "${VERSION:-}" && "$#" == 1 ]]; then
-        dmg="dist/SilkDesk-$VERSION-arm64.dmg"
+        dmg="dist/SilkDesk-$VERSION-${ARCH:-arm64}.dmg"
     else
-        dmg="dist/SilkDesk-Permissions-$GITHUB_RUN_NUMBER-$label-arm64.dmg"
+        dmg="dist/SilkDesk-Permissions-$GITHUB_RUN_NUMBER-$label-${ARCH:-arm64}.dmg"
     fi
     hdiutil create -volname "SilkDesk ${VERSION:-$GITHUB_RUN_NUMBER-$label}" -srcfolder "$src" -format UDZO "$dmg"
     hdiutil verify "$dmg"

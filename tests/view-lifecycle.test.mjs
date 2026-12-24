@@ -96,7 +96,7 @@ test('manual lock shields before host reply, then reconciles a lost response', a
     if (url.endsWith('state')) return Promise.resolve({id:'id', locked:hostLocked});
     assert.ok(options.signal);
     return new Promise((_, reject) => { rejectLock = reject; });
-  }, t:v=>v, shutdown:()=>closeCount++, privacy:noop, verified:noop });
+  }, t:v=>v, release:()=>assert.equal(lock.shielded,false), shutdown:()=>closeCount++, privacy:noop, verified:noop });
   const old = globalThis.setInterval;
   globalThis.setInterval = noop;
   t.after(() => { globalThis.setInterval = old; });

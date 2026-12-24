@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "从 1.0.1 在线升级时，SilkDesk 保留原应用目录和签名身份，沿用已有的登录启动与锁屏输入设置。请先保存工作并结束远程会话。更新会重启应用，如 macOS 提示需要批准，请在本机核对。",
-  "en": "When upgrading from 1.0.1, SilkDesk keeps the existing app directory, signing identity and service preferences. Save your work and end remote sessions before the app restarts. Check Login Items and background activity if macOS requests approval."
+  "zh-Hans": "本次版本沿用 1.0.2 的功能和签名身份。从 1.0.2 在线升级时，更新器会保留原应用目录。请先保存工作并结束远程会话。应用重启后，可在窗口底部核对开机自启和锁屏输入状态。",
+  "en": "This release keeps the features and signing identity of 1.0.2. The in-app update from 1.0.2 preserves the app directory. Save your work and end remote sessions before updating. After the restart, check Launch at Login and Lock Screen input."
 }

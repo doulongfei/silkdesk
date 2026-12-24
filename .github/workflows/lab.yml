@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15]
+        runner: [macos-26, macos-15]
         mode: [online, contents]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 8

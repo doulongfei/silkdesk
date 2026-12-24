@@ -6,8 +6,7 @@ set -x
 sw_vers
 root=$(mktemp -d "$RUNNER_TEMP/compare.XXXXXXXX")
 cd "$root"
-mkdir -p "$HOME/Applications"
-app="$HOME/Applications/SilkDesk.app"
+app=/Applications/SilkDesk.app
 test ! -e "$app" && test ! -L "$app" || exit 1
 bin="$app/Contents/MacOS/SilkDesk"
 fetch() {
@@ -24,7 +23,9 @@ snapshot() {
   stat -f '%i %N' "$app" "$app/Contents"
   "$bin" permissions
   defaults read org.eu.doufei.silkdesk ConfiguredLoginItem || true
-  sudo -n /usr/bin/sfltool dumpbtm 2>/dev/null | awk 'BEGIN{RS=""; FS="\n"} /[sS]ilk[dD]esk/{for(i=1;i<=NF;i++) if($i ~ /[sS]ilk[dD]esk/ || $i ~ /Disposition:|Generation:|Type:|Team Identifier:/)print $i}' | head -80 || true
+  sudo -n /usr/bin/sfltool dumpbtm >"$root/btm"
+  wc -c "$root/btm"
+  cat "$root/btm" | awk 'BEGIN{RS=""; FS="\n"} /[sS]ilk[dD]esk/{for(i=1;i<=NF;i++) if($i ~ /[sS]ilk[dD]esk/ || $i ~ /Disposition:|Generation:|Type:|Team Identifier:/)print $i}' | head -80 || true
 }
 ready() {
   for n in {1..40}; do "$bin" permissions >/dev/null 2>&1 && return 0; sleep 1; done
@@ -32,9 +33,9 @@ ready() {
 }
 ditto old/SilkDesk.app "$app"
 trap '"$bin" stop >/dev/null 2>&1 || true' EXIT
-"$bin" --headless >initial.log 2>&1 &
-pid=$!
+/usr/bin/open -g -n "$app" --args --headless
 ready
+pid=$(pgrep -x SilkDesk | head -1)
 sleep 3
 snapshot BEFORE
 if [[ "$MODE" == online ]]; then
@@ -52,7 +53,7 @@ int main(int argc, char **v) {
 }
 C
   clang swap.c -o swap
-  temp=$(mktemp -d "$HOME/Applications/.SilkDesk.XXXXXXXX")
+  temp=$(mktemp -d /Applications/.SilkDesk.XXXXXXXX)
   ditto new/SilkDesk.app/Contents "$temp/Contents"
   ./swap "$app/Contents" "$temp/Contents"
   codesign --verify --strict --deep "$app"

@@ -5,14 +5,23 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/upstream-sync.yml', 'scripts/sync-upstream.sh']
+    paths: ['.github/workflows/upstream-sync.yml', 'scripts/sync-upstream.sh', 'tests/maintenance/test_upstream_sync.py']
 permissions:
   contents: read
 concurrency:
   group: check-tailremote-upstream
   cancel-in-progress: false
 jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test draft and conflict handling in isolated repositories
+        run: python3 tests/maintenance/test_upstream_sync.py
   detect:
+    needs: policy-tests
     if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8

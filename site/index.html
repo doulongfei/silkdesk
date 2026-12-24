@@ -15,6 +15,7 @@
     .features{background:var(--pale);padding:58px 0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5%}.num{font:600 13px ui-monospace,monospace;color:var(--blue)}h3{margin:11px 0 10px;font-size:21px}.grid p{font-size:15px}.grid a{display:inline-block;font-size:14px;margin-top:14px}.install{display:grid;grid-template-columns:1fr 1.7fr;gap:5%;padding:69px 0}h2{font-size:32px;line-height:1.3;margin-bottom:16px}ol{margin:0;padding:0;list-style:none;counter-reset:steps}li{counter-increment:steps;position:relative;border-bottom:1px solid var(--line);padding:19px 0 19px 46px}li:first-child{padding-top:0}li:before{content:counter(steps, decimal-leading-zero);position:absolute;left:0;color:var(--blue);font:600 14px/2 ui-monospace,monospace}footer{border-top:1px solid var(--line);padding:26px 0 40px;font-size:13px;gap:16px;flex-wrap:wrap}footer p{margin-right:auto}
     @media(max-width:880px){.hero,.install{grid-template-columns:1fr;gap:38px;padding:46px 0}.hero{max-width:600px;margin:auto}h1{font-size:clamp(36px,7vw,53px)}.grid{grid-template-columns:1fr;gap:31px}.features{padding:40px 0}nav{gap:18px}.brand{font-size:20px}header{height:73px}}
     @media(max-width:550px){nav a:first-child,nav a:nth-child(2){display:none}.canvas{padding:19px 15px}.row{gap:15px;padding:36px 4px 44px}.taps button{font-size:13px;padding:6px 12px}.bar,.caption{font-size:12px}.intro{font-size:16px}.actions{gap:15px;font-size:15px}.download{padding:13px 15px}footer{gap:12px}.brand img{width:33px}}
+    .faq{padding:0 0 66px}.faq details{border-top:1px solid var(--line);padding:17px 0}.faq summary{font-weight:600;cursor:pointer}.faq summary:focus-visible{outline:3px solid #df8712;outline-offset:5px}.faq p{margin-top:12px;max-width:51em;font-size:15px}.faq code{overflow-wrap:anywhere;font-size:14px;color:var(--ink)}.fingerprint{padding:13px 16px;border-radius:9px;background:var(--pale);width:fit-content;max-width:100%}#check{scroll-margin-top:28px}
   </style>
 </head>
 <body>
@@ -26,8 +27,8 @@
     <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.0.0 BETA 1</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
       <p class="intro">用熟悉的快捷键在两块屏幕间切换。工作时可以遮住被控 Mac 的显示器，远端画面依然可见。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>查看测试版</span></a><a href="#install">首次安装指南</a></div>
-      <p class="note">Apple Silicon · macOS 13+ · 自签名，未经 Apple 公证</p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 macOS Beta</span></a><a href="#install">首次安装指南</a></div>
+      <p class="note">Apple Silicon · macOS 13+ · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.1">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -48,7 +49,23 @@
 <div class="wrap">
   <section class="install" id="install"><div><h2>从被控 Mac 开始</h2><p>首次安装请在电脑旁完成。<br>控制端只需浏览器，推荐 Chrome。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md">校验下载与排错 ↗</a></div>
   <ol><li><strong>退出旧版。</strong> 如装有 TailRemote，先关闭旧的远程解锁和登录启动。核对下载的 SHA-256，将 SilkDesk 拖到「应用程序」。</li><li><strong>给新应用授权。</strong> 允许屏幕录制和辅助功能。使用局域网时检查本地网络权限，按提示重新打开应用。</li><li><strong>从另一台设备连接。</strong> 在可信网络中打开主机给出的地址。使用自动 HTTPS 时先核验根证书指纹，再输入授权码。</li></ol></section>
-  <footer><p>SilkDesk · 基于 <a href="https://github.com/LewisOrton/tailremote">TailRemote</a> 独立维护</p><a href="https://github.com/doulongfei/silkdesk/releases">版本记录</a><a href="https://github.com/doulongfei/silkdesk/blob/main/SECURITY.md">安全说明</a><a href="https://github.com/doulongfei/silkdesk">源代码 · AGPLv3</a></footer>
+  <section class="faq" id="check" aria-label="安装说明与校验">
+    <h2>安装前后</h2>
+    <details open>
+      <summary>怎样核对下载的 DMG？</summary>
+      <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和下面的校验值。<a href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>e943364982485f40f9dafdba4829ca7ac7f5bf309c70862bb273034d7583e6ff</code></p>
+    </details>
+    <details>
+      <summary>原来的 TailRemote 可以直接升级吗？</summary>
+      <p>首次切换时要单独安装 SilkDesk，重新授权、设置访问码和核对局域网证书。后续 Beta 可在应用内检查更新，安装前会核验更新清单签名、文件摘要及应用身份。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">权限与升级说明 ↗</a></p>
+    </details>
+    <details>
+      <summary>如何从被控 Mac 收回控制权？</summary>
+      <p>隐私屏开启时，在被控 Mac 的物理键盘按 Control + Option + Shift + P 结束远程会话并请求锁屏。软件遮罩无法保证挡住系统级弹窗，首次使用请先在电脑旁逐屏验证。</p>
+    </details>
+  </section>
+  <footer><p>SilkDesk · 基于 <a href="https://github.com/LewisOrton/tailremote">TailRemote</a> 独立维护</p><a href="https://github.com/doulongfei/silkdesk/releases">版本记录</a><a href="https://github.com/doulongfei/silkdesk/blob/main/SECURITY.md">安全说明</a><a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a><a href="https://github.com/doulongfei/silkdesk">源代码 · AGPLv3</a></footer>
 </div>
 <script>
  const monitors = document.querySelectorAll('.monitor');

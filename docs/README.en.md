@@ -1,6 +1,6 @@
 # SilkDesk
 
-[Project page](https://git.doufei.eu.org/silkdesk/) · [Beta downloads](https://github.com/doulongfei/silkdesk/releases) · [中文](../README.md)
+[Project page](https://git.doufei.eu.org/silkdesk/) · [Download 1.0.0-beta.1 for Apple Silicon](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg) · [Release notes and SHA-256](https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.1) · [中文](../README.md)
 
 Control your Mac from a browser on a private network. Switch displays, customize Mac and Windows shortcuts, protect the local monitors with a software privacy screen and reconnect after short interruptions. Use Tailscale or the integrated Caddy gateway with a trusted LAN or VPN.
 

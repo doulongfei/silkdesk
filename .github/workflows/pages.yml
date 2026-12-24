@@ -85,3 +85,40 @@ jobs:
           verify updates/stable.json "$EXPECTED_STABLE"
           verify '' "$EXPECTED_PAGE"
           if [[ -n "$EXPECTED_FEED" ]]; then verify updates/beta.json "$EXPECTED_FEED"; fi
+  check-installed-beta:
+    needs: [prepare, deploy]
+    if: needs.prepare.outputs.feed != ''
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check for updates from a fresh copy of the public DMG
+        run: |
+          set -euo pipefail
+          version=$(jq -r '.payload | @base64d | fromjson | .version' site/updates/beta.json)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+          dmg="$RUNNER_TEMP/released.dmg"
+          curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$version-arm64.dmg" -o "$dmg"
+          test "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" = "$(jq -r '.payload | @base64d | fromjson | .installer.sha256' site/updates/beta.json)"
+          mount="$RUNNER_TEMP/image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          ditto "$mount/SilkDesk.app" "$RUNNER_TEMP/SilkDesk.app"
+          hdiutil detach "$mount"
+          app="$RUNNER_TEMP/SilkDesk.app"
+          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$app/Contents/Info.plist")" = "$version"
+          bin="$app/Contents/MacOS/SilkDesk"
+          "$bin" --headless >"$RUNNER_TEMP/host.log" 2>&1 &
+          pid=$!
+          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..15}; do
+            kill -0 "$pid"
+            if "$bin" permissions >/dev/null; then break; fi
+            sleep 1
+          done
+          "$bin" permissions >/dev/null
+          "$bin" update | tee "$RUNNER_TEMP/result"
+          grep -Fx "Up to date ($version)." "$RUNNER_TEMP/result"

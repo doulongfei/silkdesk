@@ -6,6 +6,10 @@
   <p><a href="https://git.doufei.eu.org/silkdesk/">项目主页</a> · <a href="https://github.com/doulongfei/silkdesk/releases">Beta 下载</a> · <a href="docs/Guide.md">安装与排错</a> · <a href="docs/README.en.md">English</a> · <a href="LICENSE">AGPL-3.0</a></p>
 </div>
 
+## [下载 SilkDesk 1.0.0-beta.1 · macOS arm64](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg)
+
+[版本说明](https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.1) · [SHA-256 校验文件](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg.sha256) · [签名与权限](docs/Permissions-Upgrade.zh-CN.md)
+
 ## 第一次使用
 
 本期发布的是 **macOS 13 及以上、Apple Silicon（arm64）** 的自签名测试版。Windows 和 Linux 被控端保留源码及测试，暂未发布 SilkDesk 安装包。控制端推荐使用 Mac 或 Windows 上的 Chrome。

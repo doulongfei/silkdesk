@@ -6,7 +6,7 @@ enum ServiceChange: Equatable {
     case unchanged, approval, apply
 
     static func plan(_ status: SMAppService.Status, enable: Bool) -> Self {
-        if enable && status == .requiresApproval { return .approval }
+        if status == .requiresApproval { return .approval }
         if enable && status == .enabled { return .unchanged }
         if !enable && (status == .notRegistered || status == .notFound) { return .unchanged }
         return .apply

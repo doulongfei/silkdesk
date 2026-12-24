@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "SilkDesk 1.0.0 是首个正式版。Beta 用户可直接在线升级，升级后仅接收正式版更新。沿用原有应用标识和固定签名证书。升级会重启 SilkDesk 并断开当前远程会话，请先保存工作。",
-  "en": "SilkDesk 1.0.0 is the first stable release. Beta users can update in place and will receive stable updates going forward. The app identity and signing certificate are unchanged. Save your work first. SilkDesk will restart and disconnect active sessions."
+  "zh-Hans": "修复登录项重复注册风险，保留系统的后台服务审批选择。升级后请检查开机自启和锁屏输入。由 1.0.0 发起的这次升级仍使用旧安装器，若 macOS 要求批准，请在本机确认。新的原位更新方式从 1.0.1 发起下一次升级时生效。更新会重启应用，请先保存工作。",
+  "en": "Protect existing login and background service preferences and prevent repeated registration. This update still runs the 1.0.0 installer. Check both services after restarting and approve them locally if macOS asks. The new atomic installer is used for updates initiated by 1.0.1. Save your work before updating."
 }

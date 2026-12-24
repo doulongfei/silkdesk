@@ -92,6 +92,7 @@ extension HostController {
         var result: [String: String] = [:]
         if req.path == "/api/doctor" {
             result = MacHealth.permissions().merging(MacHealth.build()) { a, _ in a }
+            result.merge(ServiceContinuity.diagnostics(version: Product.release)) { current, _ in current }
             result["direct"] = directConfig.enabled ? "enabled" : "disabled"
             result["directPort"] = String(directConfig.port)
         }

@@ -212,14 +212,6 @@ final class UpdaterMenuTests: XCTestCase {
         )
     }
 
-    func exitedPID() throws -> Int32 {
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/true")
-        try proc.run()
-        proc.waitUntilExit()
-        return proc.processIdentifier
-    }
-
     func sha256Hex(of fileURL: URL) throws -> String {
         let data = try Data(contentsOf: fileURL)
         var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))

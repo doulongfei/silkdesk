@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 @MainActor
 final class AppUpdater {
@@ -359,10 +360,6 @@ final class AppUpdater {
                                 self.state = .error(error.localizedDescription)
                                 NSLog("SilkDesk update install failed: %@", error.localizedDescription)
                             case .success(let staged):
-                                var helperLaunched = false
-                                defer {
-                                    if !helperLaunched { try? FileManager.default.removeItem(at: staged.stageDir) }
-                                }
                                 do {
                                     let liveTarget = try self.requireInstalledApp()
                                     guard liveTarget.bundleURL == target.bundleURL else {
@@ -372,16 +369,26 @@ final class AppUpdater {
                                     }
                                     try Self.checkInstallWritable(for: liveTarget)
                                     self.state = .installing
-                                    try Self.launchSwapHelper(
-                                        newAppURL: staged.extractedApp,
-                                        targetAppURL: liveTarget.bundleURL,
-                                        stageDir: staged.stageDir
-                                    )
-                                    helperLaunched = true
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(150)) {
-                                        NSApp.terminate(nil)
+                                    DispatchQueue.global(qos: .userInitiated).async {
+                                        let handoff = Result {
+                                            try UpdateReplacement.launch(target: liveTarget, stage: staged.stageDir,
+                                                                         version: release.version)
+                                        }
+                                        DispatchQueue.main.async {
+                                            switch handoff {
+                                            case .success:
+                                                ServiceContinuity.recordBeforeUpdate(
+                                                    to: release.version, login: SMAppService.mainApp.status,
+                                                    daemon: PrivilegedDaemonService.service.status)
+                                                NSApp.terminate(nil)
+                                            case .failure(let error):
+                                                try? FileManager.default.removeItem(at: staged.stageDir)
+                                                self.state = .error(error.localizedDescription)
+                                            }
+                                        }
                                     }
                                 } catch {
+                                    try? FileManager.default.removeItem(at: staged.stageDir)
                                     self.state = .error(error.localizedDescription)
                                     NSLog("SilkDesk update install failed: %@", error.localizedDescription)
                                 }

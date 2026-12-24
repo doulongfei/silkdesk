@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - test/silkdesk-101-services
     paths:
       - 'web/**'
       - 'brand/**'

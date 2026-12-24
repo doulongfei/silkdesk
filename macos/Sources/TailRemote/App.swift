@@ -8,6 +8,9 @@ import SystemConfiguration
 @MainActor
 enum TailRemoteApp {
     static func main() {
+        if CommandLine.arguments.dropFirst().first == UpdateReplacement.command {
+            exit(UpdateReplacement.runChild(CommandLine.arguments))
+        }
         if CommandLine.arguments.contains("--daemon") {
             PrivilegedInputDaemon.run()
         }
@@ -98,19 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let defaults = UserDefaults.standard
         if !uiTestMode, let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-            MacHealth.recordBuild(build)
-        }
-        if !uiTestMode && !defaults.bool(forKey: "ConfiguredLoginItem") {
-            let loginItem = SMAppService.mainApp
-            do {
-                if loginItem.status == .notRegistered {
-                    try loginItem.register()
-                }
-                defaults.set(true, forKey: "ConfiguredLoginItem")
-            } catch {
-                NSLog("SilkDesk login item: %@", error.localizedDescription)
-            }
-            PlatformStatusCache.shared.invalidate()
+            ServiceContinuity.atLaunch(build: build, defaults: defaults)
         }
 
         let resources = Bundle.main.resourceURL!.appendingPathComponent("Web")

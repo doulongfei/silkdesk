@@ -201,157 +201,103 @@ extension UpdaterMenuTests {
 
     func testSwapHelperRejectsOrdinaryDirectorySymlinkAndWrongBundleID() throws {
         let fm = FileManager.default
-        let deadPID = try exitedPID()
-
-        // 1. Ordinary directory (homebrew/bin with sentinel files)
-        let brewBin = fixtureRoot.appendingPathComponent("swap-reject/homebrew/bin", isDirectory: true)
-        try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
-        let brewSentinel = brewBin.appendingPathComponent("brew")
-        let gitSentinel = brewBin.appendingPathComponent("git")
-        try Data("brew-ok".utf8).write(to: brewSentinel)
-        try Data("git-ok".utf8).write(to: gitSentinel)
-
-        let stage1 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp1 = try createAppBundle(at: stage1.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
-        let proc1 = try AppUpdater.launchSwapHelper(
-            newAppURL: newApp1,
-            targetAppURL: brewBin,
-            stageDir: stage1,
-            pid: deadPID,
-            relaunchExecutable: "/usr/bin/true"
-        )
-        proc1.waitUntilExit()
-        XCTAssertNotEqual(proc1.terminationStatus, 0)
-        XCTAssertEqual(try String(contentsOf: brewSentinel, encoding: .utf8), "brew-ok")
-        XCTAssertEqual(try String(contentsOf: gitSentinel, encoding: .utf8), "git-ok")
-        XCTAssertFalse(fm.fileExists(atPath: stage1.path))
-        let parentEntries = try fm.contentsOfDirectory(atPath: brewBin.deletingLastPathComponent().path)
-        XCTAssertFalse(parentEntries.contains { $0.contains(".backup-") })
-
-        // 2. Symlinked .app target
-        let realTarget = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("swap-symlink/Real.app", isDirectory: true),
-            version: "2.0.0"
-        )
-        let symlinkTarget = fixtureRoot.appendingPathComponent("swap-symlink/SilkDesk.app")
-        try fm.createSymbolicLink(at: symlinkTarget, withDestinationURL: realTarget)
-        let stage2 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp2 = try createAppBundle(at: stage2.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
-        let proc2 = try AppUpdater.launchSwapHelper(
-            newAppURL: newApp2,
-            targetAppURL: symlinkTarget,
-            stageDir: stage2,
-            pid: deadPID,
-            relaunchExecutable: "/usr/bin/true"
-        )
-        proc2.waitUntilExit()
-        XCTAssertNotEqual(proc2.terminationStatus, 0)
-        XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: realTarget)?.version, "2.0.0")
-        XCTAssertFalse(fm.fileExists(atPath: stage2.path))
-
-        // 3. Wrong bundle ID .app target
-        let otherApp = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("swap-wrongid/Other.app", isDirectory: true),
-            version: "2.0.0",
-            bundleID: "com.example.not-silkdesk"
-        )
-        let stage3 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp3 = try createAppBundle(at: stage3.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
-        let proc3 = try AppUpdater.launchSwapHelper(
-            newAppURL: newApp3,
-            targetAppURL: otherApp,
-            stageDir: stage3,
-            pid: deadPID,
-            relaunchExecutable: "/usr/bin/true"
-        )
-        proc3.waitUntilExit()
-        XCTAssertNotEqual(proc3.terminationStatus, 0)
-        XCTAssertTrue(fm.fileExists(atPath: otherApp.appendingPathComponent("Contents/Info.plist").path))
-        XCTAssertFalse(fm.fileExists(atPath: stage3.path))
+        let target = try createAppBundle(at: fixtureRoot.appendingPathComponent("valid/SilkDesk.app"))
+        let next = try createAppBundle(at: fixtureRoot.appendingPathComponent("new/SilkDesk.app"), version: "2.1.0")
+        let link = fixtureRoot.appendingPathComponent("Alias.app")
+        try fm.createSymbolicLink(at: link, withDestinationURL: target)
+        let ordinary = fixtureRoot.appendingPathComponent("homebrew/bin", isDirectory: true)
+        try fm.createDirectory(at: ordinary, withIntermediateDirectories: true)
+        let sentinel = ordinary.appendingPathComponent("brew")
+        try Data("ok".utf8).write(to: sentinel)
+        let wrong = try createAppBundle(at: fixtureRoot.appendingPathComponent("Other.app"),
+                                        bundleID: "com.example.other")
+        for invalid in [ordinary, link, wrong] {
+            XCTAssertThrowsError(try UpdateReplacement.replace(
+                target: invalid, incoming: next, expected: "2.1.0", verify: { _ in true },
+                open: { _ in XCTFail("Must not launch an invalid target"); return false }))
+        }
+        XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), "ok")
+        XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: target)?.version, "2.0.0")
+        XCTAssertTrue(fm.fileExists(atPath: wrong.appendingPathComponent("Contents/Info.plist").path))
     }
 
-    func testSwapHelperReplacesValidAppAndRollsBackOnRelaunchFailure() throws {
+    func testAtomicContentsSwapPreservesAppDirectoryAndCLILink() throws {
         let fm = FileManager.default
-        let deadPID = try exitedPID()
+        let apps = fixtureRoot.appendingPathComponent("Applications", isDirectory: true)
+        let target = try createAppBundle(at: apps.appendingPathComponent("SilkDesk.app"))
+        let next = try createAppBundle(at: fixtureRoot.appendingPathComponent("new/SilkDesk.app"), version: "2.1.0")
+        let link = fixtureRoot.appendingPathComponent("silkdesk-cli")
+        try fm.createSymbolicLink(at: link, withDestinationURL: target.appendingPathComponent("Contents/MacOS/SilkDesk"))
+        let sentinel = apps.appendingPathComponent("other")
+        try Data("unrelated".utf8).write(to: sentinel)
+        let identity = try fileID(target)
+        let prior = try fileID(target.appendingPathComponent("Contents"))
+        var opened: [URL] = []
+        try UpdateReplacement.replace(target: target, incoming: next, expected: "2.1.0",
+                                      verify: { _ in true }, open: { url in
+            opened.append(url)
+            XCTAssertEqual(try? self.fileID(target), identity)
+            XCTAssertEqual((try? fm.contentsOfDirectory(atPath: apps.path))?.filter { $0.hasSuffix(".app") }, ["SilkDesk.app"])
+            return true
+        })
+        XCTAssertEqual(opened, [target])
+        XCTAssertEqual(try fileID(target), identity)
+        XCTAssertNotEqual(try fileID(target.appendingPathComponent("Contents")), prior)
+        XCTAssertEqual(InstalledAppBundle.resolve(executableURL: link)?.version, "2.1.0")
+        XCTAssertEqual(try String(contentsOf: sentinel, encoding: .utf8), "unrelated")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: apps.path).sorted(), ["SilkDesk.app","other"])
+    }
 
-        // Successful replacement preserving sibling homebrew/bin and CLI symlink
-        let appsDir = fixtureRoot.appendingPathComponent("swap-ok/Applications", isDirectory: true)
-        let targetApp = try createAppBundle(at: appsDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
-        let brewBin = fixtureRoot.appendingPathComponent("swap-ok/homebrew/bin", isDirectory: true)
-        try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
-        let brewSentinel = brewBin.appendingPathComponent("brew")
-        try Data("brew-preserved".utf8).write(to: brewSentinel)
-        let cliSymlink = brewBin.appendingPathComponent("silkdesk")
-        try fm.createSymbolicLink(at: cliSymlink, withDestinationURL: targetApp.appendingPathComponent("Contents/MacOS/SilkDesk"))
+    func testSwapRollsBackOnFailedLaunchOrPostSwapVerification() throws {
+        for failVerify in [true, false] {
+            let apps = fixtureRoot.appendingPathComponent("apps-\(failVerify)", isDirectory: true)
+            let target = try createAppBundle(at: apps.appendingPathComponent("SilkDesk.app"))
+            let next = try createAppBundle(at: fixtureRoot.appendingPathComponent("new-\(failVerify)/SilkDesk.app"), version: "2.1.0")
+            let identity = try fileID(target)
+            let contents = try fileID(target.appendingPathComponent("Contents"))
+            var opened: [String] = []
+            XCTAssertThrowsError(try UpdateReplacement.replace(
+                target: target, incoming: next, expected: "2.1.0",
+                verify: { url in
+                    !(failVerify && url == target && InstalledAppBundle.validate(appBundleURL: url)?.version == "2.1.0")
+                }, open: { url in
+                    let version = InstalledAppBundle.validate(appBundleURL: url)?.version ?? "invalid"
+                    opened.append(version)
+                    return version == "2.0.0"
+                }))
+            XCTAssertEqual(opened, failVerify ? ["2.0.0"] : ["2.1.0", "2.0.0"])
+            XCTAssertEqual(try fileID(target), identity)
+            XCTAssertEqual(try fileID(target.appendingPathComponent("Contents")), contents)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: apps.path), ["SilkDesk.app"])
+        }
+    }
 
-        let stageSuccess = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppSuccess = try createAppBundle(at: stageSuccess.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
+    func testCopyAndVersionFailuresRelaunchOnlyTheIntactApp() throws {
+        let fm = FileManager.default
+        let apps = fixtureRoot.appendingPathComponent("apps", isDirectory: true)
+        let target = try createAppBundle(at: apps.appendingPathComponent("SilkDesk.app"))
+        let next = try createAppBundle(at: fixtureRoot.appendingPathComponent("new/SilkDesk.app"), version: "2.1.0")
+        let file = next.appendingPathComponent("Contents/no-read")
+        try Data("cannot copy".utf8).write(to: file)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        var opened: [String] = []
+        for version in ["2.1.0", "2.2.0"] {
+            XCTAssertThrowsError(try UpdateReplacement.replace(
+                target: target, incoming: next, expected: version, verify: { _ in true },
+                open: { url in
+                    opened.append(InstalledAppBundle.validate(appBundleURL: url)?.version ?? "missing")
+                    return true
+                }))
+        }
+        XCTAssertEqual(opened, ["2.0.0", "2.0.0"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: apps.path), ["SilkDesk.app"])
+        XCTAssertNotEqual(UpdateReplacement.runChild(["test", UpdateReplacement.command, "../bad", "2.1.0", "0"]), 0)
+    }
 
-        let okProc = try AppUpdater.launchSwapHelper(
-            newAppURL: newAppSuccess,
-            targetAppURL: targetApp,
-            stageDir: stageSuccess,
-            pid: deadPID,
-            relaunchExecutable: "/usr/bin/true"
-        )
-        okProc.waitUntilExit()
-        XCTAssertEqual(okProc.terminationStatus, 0)
-        XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: targetApp)?.version, "2.1.0")
-        XCTAssertEqual(InstalledAppBundle.resolve(executableURL: cliSymlink)?.version, "2.1.0")
-        XCTAssertEqual(try String(contentsOf: brewSentinel, encoding: .utf8), "brew-preserved")
-        XCTAssertFalse(fm.fileExists(atPath: stageSuccess.path))
-        let remainingAfterSuccess = try fm.contentsOfDirectory(atPath: appsDir.path)
-        XCTAssertFalse(remainingAfterSuccess.contains { $0.contains(".backup-") })
-
-        // Rollback when relaunch fails (/usr/bin/false)
-        let rollbackDir = fixtureRoot.appendingPathComponent("swap-rollback/Applications", isDirectory: true)
-        let rollbackTarget = try createAppBundle(at: rollbackDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
-        let stageFail = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppFail = try createAppBundle(at: stageFail.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
-
-        let failProc = try AppUpdater.launchSwapHelper(
-            newAppURL: newAppFail,
-            targetAppURL: rollbackTarget,
-            stageDir: stageFail,
-            pid: deadPID,
-            relaunchExecutable: "/usr/bin/false"
-        )
-        failProc.waitUntilExit()
-        XCTAssertNotEqual(failProc.terminationStatus, 0)
-        XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: rollbackTarget)?.version, "2.0.0")
-        XCTAssertFalse(fm.fileExists(atPath: stageFail.path))
-        let remainingAfterRollback = try fm.contentsOfDirectory(atPath: rollbackDir.path)
-        XCTAssertFalse(remainingAfterRollback.contains { $0.contains(".backup-") || $0.contains(".new-") })
-
-        // Failed copy onto target volume must leave target untouched, clean up partial staging, and relaunch intact target
-        let copyFailDir = fixtureRoot.appendingPathComponent("swap-copyfail/Applications", isDirectory: true)
-        let copyFailTarget = try createAppBundle(at: copyFailDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
-        let stageCopyFail = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppCopyFail = try createAppBundle(at: stageCopyFail.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
-        let unreadableFile = newAppCopyFail.appendingPathComponent("Contents/unreadable.bin")
-        try Data("secret".utf8).write(to: unreadableFile)
-        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableFile.path)
-        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadableFile.path) }
-
-        let relaunchMarker = fixtureRoot.appendingPathComponent("swap-copyfail/relaunch.txt")
-        let relaunchRecorder = fixtureRoot.appendingPathComponent("swap-copyfail/record-relaunch.sh")
-        try Data("#!/bin/sh\nprintf '%s' \"$1\" > \"\(relaunchMarker.path)\"\nexit 0\n".utf8).write(to: relaunchRecorder)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: relaunchRecorder.path)
-
-        let copyFailProc = try AppUpdater.launchSwapHelper(
-            newAppURL: newAppCopyFail,
-            targetAppURL: copyFailTarget,
-            stageDir: stageCopyFail,
-            pid: deadPID,
-            relaunchExecutable: relaunchRecorder.path
-        )
-        copyFailProc.waitUntilExit()
-        XCTAssertNotEqual(copyFailProc.terminationStatus, 0)
-        XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: copyFailTarget)?.version, "2.0.0")
-        XCTAssertEqual(try String(contentsOf: relaunchMarker, encoding: .utf8), copyFailTarget.path)
-        XCTAssertFalse(fm.fileExists(atPath: stageCopyFail.path))
-        let remainingAfterCopyFail = try fm.contentsOfDirectory(atPath: copyFailDir.path)
-        XCTAssertFalse(remainingAfterCopyFail.contains { $0.contains(".backup-") || $0.contains(".new-") })
+    private func fileID(_ url: URL) throws -> UInt64 {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        return try XCTUnwrap(attributes[.systemFileNumber] as? NSNumber).uint64Value
     }
 
     func testVerifyAndStageUpdateAcceptsSignedNewerAppAndRejectsInvalidArchive() throws {

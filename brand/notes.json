@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "本次版本沿用 1.0.2 的功能和签名身份。从 1.0.2 在线升级时，更新器会保留原应用目录。请先保存工作并结束远程会话。应用重启后，可在窗口底部核对开机自启和锁屏输入状态。",
-  "en": "This release keeps the features and signing identity of 1.0.2. The in-app update from 1.0.2 preserves the app directory. Save your work and end remote sessions before updating. After the restart, check Launch at Login and Lock Screen input."
+  "zh-Hans": "新增 Intel Mac 安装包。双屏切换会等目标画面就绪再恢复输入，手动锁定立即遮挡本页，取消传输会停止后续提交。改进键鼠积压、采集配置失败和音频设备切换时的恢复。保持原应用签名与权限设置。请先保存工作并结束远程会话。",
+  "en": "Now available for Intel Macs. Display switches wait for the new picture, manual locking shields the tab immediately, and cancelling transfers stops pending commits. Improved input, capture and mute recovery. The signing identity is unchanged. Save your work and end remote sessions before updating."
 }

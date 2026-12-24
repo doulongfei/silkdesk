@@ -85,6 +85,7 @@ test ! -e "$marker"
 "$bin" update
 for n in {1..40}; do [[ -s "$marker" ]] && break; sleep 1; done
 test -s "$marker"
+! find "$HOME/Applications" -name recovery.json -path "*/.silkdesk-*/recovery.json" | grep -q .
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 2
 test "$(stat -f %i "$app")" = "$inode"
 codesign --verify --strict --deep "$app"

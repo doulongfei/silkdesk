@@ -34,7 +34,7 @@ function makeTransferId() {
   return `tr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function sendUploadXhr({ file, isDir = false, name = '', relPath, destination, destPath = '', transferId, onProgress, onRegister, signal, timeoutMs = 0, onActivity }) {
+function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, destination, destPath = '', transferId, onProgress, onRegister, signal, timeoutMs = 0, onActivity }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(Object.assign(new Error(t('transfer.cancelled')), { aborted: true }));
@@ -63,6 +63,7 @@ function sendUploadXhr({ file, isDir = false, name = '', relPath, destination, d
     const onAbort = () => xhr.abort();
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
     xhr.open('POST', '/api/files/upload');
+    if (loginID) xhr.setRequestHeader('X-Login-ID', loginID);
     const leafName = isDir ? (name || 'folder') : (file?.name || name || 'file');
     xhr.setRequestHeader('X-Filename', encodeURIComponent(leafName));
     if (isDir) xhr.setRequestHeader('X-Entry-Type', 'directory');
@@ -110,13 +111,14 @@ function sendUploadXhr({ file, isDir = false, name = '', relPath, destination, d
   });
 }
 
-export async function uploadPastedFiles(files, { signal, timeoutMs = 10000, keepAlive } = {}) {
+export async function uploadPastedFiles(files, { loginID, signal, timeoutMs = 10000, keepAlive } = {}) {
   const transferId = makeTransferId();
   const uploadedPaths = [];
   for (const file of files) {
     if (signal?.aborted) throw Object.assign(new Error(t('transfer.cancelled')), { aborted: true });
     keepAlive?.();
     const res = await sendUploadXhr({
+      loginID,
       file,
       relPath: '',
       destination: 'clipboard',
@@ -137,7 +139,7 @@ export async function uploadPastedFiles(files, { signal, timeoutMs = 10000, keep
     if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
     const timer = setTimeout(() => { timedOut = true; commitCtrl.abort(); }, 5000);
     try {
-      await api('/api/clipboard', 'POST', { files: uploadedPaths }, { signal: commitCtrl.signal });
+      await api('/api/clipboard', 'POST', { files: uploadedPaths }, { loginID, signal: commitCtrl.signal });
     } catch (err) {
       if (timedOut) throw Object.assign(new Error(t('transfer.networkError')), { timedOut: true });
       throw err;
@@ -236,14 +238,15 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
   }
 
   function cancelJob(job) {
-    if (job.status === 'committing') return;
-    if (job.status !== 'queued' && job.status !== 'running') {
+    if (job.status !== 'committing' && job.status !== 'queued' && job.status !== 'running') {
       removeJob(job);
       return;
     }
     clearTimeout(job.queueTimer);
     clearTimeout(job.dismissTimer);
     job.status = 'cancelled';
+    job.controller.abort();
+    if (!job.showInQueue) removeJob(job);
     for (const item of job.items) {
       if (item.status === 'pending') item.status = 'cancelled';
     }
@@ -313,13 +316,10 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       entry.title.title = titleText;
     }
 
-    if (job.status === 'committing') {
-      entry.btn.disabled = true;
-      entry.btn.hidden = true;
-    } else {
+    {
       entry.btn.disabled = false;
       entry.btn.hidden = false;
-      const ariaLabel = job.status === 'running' ? t('transfer.cancel') : t('toast.dismiss');
+      const ariaLabel = ['running','committing'].includes(job.status) ? t('transfer.cancel') : t('toast.dismiss');
       if (entry.btn.getAttribute('aria-label') !== ariaLabel) {
         entry.btn.setAttribute('aria-label', ariaLabel);
       }
@@ -426,7 +426,9 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
       job.status = 'committing';
       if (job.showInQueue) scheduleRenderQueue();
       try {
-        job.pasted = await commitDroppedFiles(Array.from(job.clipboardPaths), job.autoPaste);
+        job.pasted = await commitDroppedFiles(Array.from(job.clipboardPaths), job.autoPaste, {
+          signal: job.controller.signal, sessionKey: job.sessionKey, loginID: job.loginID,
+        });
       } catch (err) {
         job.failedFiles++;
         job.errorMessage = err.message;
@@ -479,7 +481,9 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     return best;
   }
 
+  let cancelling = false;
   function pumpScheduler() {
+    if (cancelling) return;
     while (activeUploads < MAX_CONCURRENT_UPLOADS) {
       const next = pickNextPendingItem();
       if (!next) break;
@@ -489,6 +493,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
 
       let xhrRef = null;
       sendUploadXhr({
+        loginID: job.loginID,
         file: item.file,
         isDir: Boolean(item.isDir),
         name: item.name,
@@ -539,13 +544,14 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
     }
   }
 
-  function enqueueDropJob(items, topLevelNames, destination, { destPath = '', targetLabel = '', autoPaste = null } = {}) {
+  function enqueueDropJob(items, topLevelNames, destination, { loginID, sessionKey, destPath = '', targetLabel = '', autoPaste = null } = {}) {
     const totalBytes = items.reduce((sum, it) => sum + it.size, 0);
     const now = performance.now();
     const isLargeOrMany = totalBytes >= TINY_JOB_MAX_BYTES || items.length >= TINY_JOB_MAX_FILES;
 
     const job = {
       id: ++nextJobId,
+      loginID, sessionKey, controller: new AbortController(),
       transferId: makeTransferId(),
       destination,
       destPath,
@@ -587,7 +593,9 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
   }
 
   enqueueDropJob.cancelAll = () => {
-    for (const job of [...jobs].reverse()) cancelJob(job);
+    cancelling = true;
+    try { for (const job of [...jobs].reverse()) cancelJob(job); }
+    finally { cancelling = false; }
   };
   return enqueueDropJob;
 }

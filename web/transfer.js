@@ -9,10 +9,11 @@ const DROP_PROBE_MOVE_PX = 12;
 const DROP_STALE_PX = 16;
 const DROP_FINAL_PROBE_TIMEOUT_MS = 280;
 
-async function readAllDirectoryEntries(dirEntry) {
+async function readAllDirectoryEntries(dirEntry, signal) {
   const reader = dirEntry.createReader();
   const entries = [];
   while (true) {
+    signal.throwIfAborted();
     const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
     if (!batch || batch.length === 0) break;
     entries.push(...batch);
@@ -20,7 +21,8 @@ async function readAllDirectoryEntries(dirEntry) {
   return entries;
 }
 
-async function walkEntry(entry, prefix, topLevel, isTopDir, out) {
+async function walkEntry(entry, prefix, topLevel, isTopDir, out, signal) {
+  signal.throwIfAborted();
   if (entry.isFile) {
     const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
     const relPath = prefix ? `${prefix}/${entry.name}` : (file.name || entry.name || 'file');
@@ -38,7 +40,7 @@ async function walkEntry(entry, prefix, topLevel, isTopDir, out) {
     return;
   }
   if (entry.isDirectory) {
-    const children = await readAllDirectoryEntries(entry);
+    const children = await readAllDirectoryEntries(entry, signal);
     const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (children.length === 0) {
       out.push({
@@ -55,12 +57,12 @@ async function walkEntry(entry, prefix, topLevel, isTopDir, out) {
       return;
     }
     for (const child of children) {
-      await walkEntry(child, nextPrefix, topLevel, true, out);
+      await walkEntry(child, nextPrefix, topLevel, true, out, signal);
     }
   }
 }
 
-async function collectDroppedItems(entries, fallbackFiles) {
+async function collectDroppedItems(entries, fallbackFiles, signal) {
   const items = [];
   const topLevelNames = [];
   if (entries.length > 0) {
@@ -68,7 +70,7 @@ async function collectDroppedItems(entries, fallbackFiles) {
       const name = entry.name || 'file';
       const isDir = Boolean(entry.isDirectory);
       topLevelNames.push({ name, isDir });
-      await walkEntry(entry, '', name, isDir, items);
+      await walkEntry(entry, '', name, isDir, items, signal);
     }
     return { items, topLevelNames };
   }
@@ -96,7 +98,7 @@ async function collectDroppedItems(entries, fallbackFiles) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getLoginID = () => undefined, getDisplay, getHostName, restoreStageFocus }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -260,15 +262,22 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
   };
 
   const clipboard = installClipboard({
-    getCurrent,
+    getCurrent, getLoginID,
     getHostName,
     showTransferToast,
     hideTransferToast,
     showClipboardSurface,
     restoreStageFocus: restoreToastFocus,
   });
-  const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste) =>
-    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq));
+  const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste, options) =>
+    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options));
+  let enumeration = new AbortController();
+  function cancelTransfers() {
+    enumeration.abort();
+    enumeration = new AbortController();
+    enqueueDropJob.cancelAll();
+    clearDragVisuals();
+  }
 
   // Non-blocking compact bottom drop dock + dynamic cursor-following target badge
   const dropDock = $('dropDock');
@@ -546,6 +555,8 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     const dropX = e.clientX;
     const dropY = e.clientY;
     const dropInteractionSeq = stageInteractionSeq;
+    const { signal } = enumeration;
+    const owner = getCurrent(), loginID = getLoginID();
     const dropSessionKey = clipboard.activeSessionKey();
     const dropNorm = zone ? null : clientToNormalized(dropX, dropY);
     const displayId = getDisplay?.()?.id || '';
@@ -574,12 +585,13 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     let freshTarget;
     try {
       [{ items, topLevelNames }, freshTarget] = await Promise.all([
-        collectDroppedItems(entries, fallbackFiles),
+        collectDroppedItems(entries, fallbackFiles, signal),
         !zone && dropNorm
           ? (targetIsFresh ? Promise.resolve(cachedTarget) : probeDropTargetOnce(dropNorm, displayId))
           : Promise.resolve(null),
       ]);
     } catch {
+      if (signal.aborted) return;
       showTransferToast(t('transfer.uploadFailed'), { autoHideMs: 3000 });
       return;
     }
@@ -632,7 +644,9 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
         };
       }
     }
-    enqueueDropJob(items, topLevelNames, destination, jobOpts);
+    if (signal.aborted || !dropSessionKey || getCurrent() !== owner || getLoginID() !== loginID ||
+        (getDisplay?.()?.id || '') !== displayId || clipboard.activeSessionKey() !== dropSessionKey) return;
+    enqueueDropJob(items, topLevelNames, destination, { ...jobOpts, sessionKey: dropSessionKey, loginID });
     if (destination === 'clipboard') {
       stage.focus({ preventScroll: true });
     }
@@ -642,8 +656,8 @@ export function installTransfer({ stage, zoom, getCurrent, getDisplay, getHostNa
     showToast: (text, opts) =>
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     hideToast: hideTransferToast,
-    resetSession: clipboard.resetSession,
-    cancelTransfers: enqueueDropJob.cancelAll,
+    resetSession() { cancelTransfers(); clipboard.resetSession(); },
+    cancelTransfers,
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,
     noteRemoteClipboardAction: clipboard.noteRemoteClipboardAction,

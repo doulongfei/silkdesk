@@ -167,7 +167,7 @@ final class PrivacyScreenManager {
             remember(.disabled, owners: peers.owners)
             if reservesExit { stop(lock: false) }
         case "mute":
-            if !output.enabled { try output.begin(); watch() }
+            if !output.enabled { defer { if output.needsWatch { watch() } }; try output.begin() }
         case "restore": output.restore()
         case "lock":
             if manualLock == nil {
@@ -203,6 +203,7 @@ final class PrivacyScreenManager {
                 "desktops": details, "recovering": previous != nil, "revision": generation,
                 "lastVerified": lastVerified?.timeIntervalSince1970 ?? 0, "restarts": attempts,
                 "muteAvailable": output.available, "muted": output.muted, "managedMute": output.enabled,
+                "muteWarning": output.warning,
                 "systemLock": manualLockResult, "lockOnEnd": prefs.lockOnEnd]
     }
 
@@ -378,7 +379,7 @@ final class PrivacyScreenManager {
                 guard let self else { return }
                 self.updateLifetime()
                 self.output.reconcile()
-                if !self.reservesExit && !self.output.enabled {
+                if !self.reservesExit && !self.output.needsWatch {
                     self.peers.clearGaps()
                     self.watcher = nil
                     return

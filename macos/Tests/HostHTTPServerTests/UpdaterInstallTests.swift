@@ -8,6 +8,9 @@ extension UpdaterMenuTests {
         let bytes = manifestJSON(version: "1.0.0-beta.3", channel: "beta")
         let verified = try SignedUpdate.verify(bytes, key: key, channel: "beta")
         XCTAssertEqual(verified.version, "1.0.0-beta.3")
+        XCTAssertTrue(verified.platforms["macos-x86_64"]?.url?.hasSuffix("-x86_64.zip") == true)
+        let wrongArch = manifestJSON(version: "1.2.0", channel: "stable", badIntel: true)
+        XCTAssertThrowsError(try SignedUpdate.verify(wrongArch, key: key, channel: "stable"))
         XCTAssertThrowsError(try SignedUpdate.verify(bytes, key: Product.updateKey, channel: "beta"))
         XCTAssertThrowsError(try SignedUpdate.verify(bytes, key: key, channel: "stable"))
         let bad = manifestJSON(version: "1.0.0", channel: "beta", foreign: true)
@@ -269,6 +272,29 @@ extension UpdaterMenuTests {
             XCTAssertEqual(try fileID(target), identity)
             XCTAssertEqual(try fileID(target.appendingPathComponent("Contents")), contents)
             XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: apps.path), ["SilkDesk.app"])
+        }
+    }
+
+    func testStartupReceiptFailureSemantics() throws {
+        for earlyExit in [true, false] {
+            let apps = fixtureRoot.appendingPathComponent("startup-\(earlyExit)", isDirectory: true)
+            let target = try createAppBundle(at: apps.appendingPathComponent("SilkDesk.app"))
+            let next = try createAppBundle(at: fixtureRoot.appendingPathComponent("next-\(earlyExit)/SilkDesk.app"), version: "2.1.0")
+            let identity = try fileID(target)
+            var launches = 0
+            XCTAssertThrowsError(try UpdateReplacement.replace(target: target, incoming: next, expected: "2.1.0",
+                verify: { _ in true }, confirm: { _ in earlyExit ? .exited : .unknown },
+                open: { _ in launches += 1; return true }))
+            XCTAssertEqual(launches, earlyExit ? 2 : 1)
+            XCTAssertEqual(try fileID(target), identity)
+            XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: target)?.version, earlyExit ? "2.0.0" : "2.1.0")
+            let backups = try FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.hasPrefix(".silkdesk-") }
+            XCTAssertEqual(backups.count, earlyExit ? 0 : 1)
+            if let backup = backups.first {
+                XCTAssertTrue(FileManager.default.fileExists(atPath: backup.appendingPathComponent("recovery.json").path))
+                XCTAssertTrue(FileManager.default.fileExists(atPath: backup.appendingPathComponent("Contents/Info.plist").path))
+            }
         }
     }
 

@@ -14,6 +14,7 @@ enum TailRemoteApp {
         if CommandLine.arguments.contains("--daemon") {
             PrivilegedInputDaemon.run()
         }
+        UpdateReplacement.noteLaunch(ready: false)
         if TailRemoteCLI.shouldHandle(CommandLine.arguments) {
             TailRemoteCLI.run(CommandLine.arguments)
         }
@@ -184,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             do {
                 try await self.server.waitUntilListening()
+                UpdateReplacement.noteLaunch(ready: true)
                 if self.host.directConfig.enabled {
                     self.host.updateDirect(enabled: true) { [weak self] result in
                         if case .failure(let error) = result {

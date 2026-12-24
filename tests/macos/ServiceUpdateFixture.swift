@@ -18,6 +18,7 @@ enum ServiceUpdateFixture {
         guard let installed = InstalledAppBundle.resolve(executableURL: InstalledAppBundle.currentProcessExecutableURL()) else {
             exit(2)
         }
+        UpdateReplacement.noteLaunch(ready: false)
         let main = SMAppService.mainApp
         let daemon = SMAppService.daemon(plistName: Product.bundleID + ".service.plist")
         if args.count == 2 && args[1] == "register" {
@@ -44,6 +45,8 @@ enum ServiceUpdateFixture {
             print(flags)
         } else if installed.version == "0.0.2" {
             let marker = installed.bundleURL.deletingLastPathComponent().appendingPathComponent("restarted")
+            UpdateReplacement.noteLaunch(ready: true)
+            sleep(2)
             try flags.write(to: marker, atomically: true, encoding: .utf8)
         }
     }

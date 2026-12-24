@@ -985,7 +985,17 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const proto = RTCPeerConnection.prototype;
           const create = proto.createDataChannel;
           Object.defineProperty(proto, 'connectionState', {get:()=> 'connected'});
-          proto.setRemoteDescription = async () => { window.macOffer = true; };
+          proto.setRemoteDescription = async function() {
+            window.macOffer = true;
+            // Deliver a real per-offer video track after a display switch.
+            if (location.pathname.endsWith('mac-2')) {
+              const canvas = document.createElement('canvas');
+              const track = canvas.captureStream(10).getVideoTracks()[0];
+              this.ontrack({ track, receiver: {} });
+              canvas.getContext('2d').fillRect(0, 0, 10, 10);
+              track.requestFrame();
+            }
+          };
           const origFetch = window.fetch.bind(window);
           window.fetch = (path, options) => {
             if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
@@ -1161,6 +1171,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("location.pathname === '/display/mac-2'", sid), "Mac display switch failed")
         if cdp.evaluate("!document.fullscreenElement || macFrames.length !== 0", sid):
             raise RuntimeError(f"Mac fullscreen or modifier leakage: {cdp.evaluate('macFrames',sid)}")
+        wait_until(lambda: cdp.evaluate("document.getElementById('screen').videoWidth > 0", sid), "Missing switched video")
         cdp.evaluate("macChord('KeyF')", sid)
         wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
                    "Mac fullscreen exit leaked keys")

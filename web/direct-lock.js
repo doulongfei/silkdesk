@@ -60,25 +60,33 @@ export function installLock({ api, t, shutdown, privacy, verified }) {
   const guard = el('leaseGuard');
   guard.oncancel = event => event.preventDefault();
   const logout = el('logoutDirect'), leave = el('lockLeave'), form = el('lockForm');
+  const retry = el('lockRetry');
+  let pending = false, submitting = false, unlocking = false;
   let loginID, invitation = false, locked = false, timer, ended = false, leaving = false, inspecting = false;
   // A locked cookie can query its own state but cannot access media or files.
   // This heartbeat is distinct from input and never extends the idle deadline.
   function finish(message) {
     clearInterval(timer);
-    ended = true;
+    ended = retry.hidden = true;
     form.hidden = true;
     el('lockHint').textContent = t(message);
     leave.textContent = t('lock.signIn');
     leave.focus();
   }
   async function inspect() {
-    if (!locked || ended || leaving || inspecting) return;
+    if (!locked || ended || leaving || inspecting || submitting || unlocking) return;
     inspecting = true;
     try {
       const state = await api('/api/session-state', 'POST', {}, { loginID, signal: AbortSignal.timeout(4500) });
-      if (ended || leaving) return;
+      if (ended || leaving || submitting || unlocking) return;
+      if (pending && !state.locked && state.id === loginID) return;
       loginID ??= state.id;
       if (!state.locked || state.id !== loginID) { finish('lock.ended'); return; }
+      if (pending) {
+        pending = form.hidden = false;
+        retry.hidden = true;
+        el('lockCode').focus();
+      }
       if (state.kind === 'invitation') { invitation = true; finish('lock.invite'); return; }
       el('lockHint').textContent = t(state.kind === 'temporary' ? 'lock.temp' : 'lock.hint');
     } catch (e) {
@@ -126,50 +134,67 @@ export function installLock({ api, t, shutdown, privacy, verified }) {
     lock: () => show(),
   });
   function stop() { clearInterval(timer); watch.stop(); button.hidden = logout.hidden = true; }
-  function show() {
+  function show(manual = false) {
     if (locked) return;
+    pending = manual;
     locked = true;
     stop();
     document.body.classList.add('direct-locked');
     screen.showModal();
     shutdown();
-    el('lockCode').focus();
+    form.hidden = manual;
+    if (!manual) el('lockCode').focus();
     timer = setInterval(inspect, 10000);
-    void inspect();
+    if (!manual) void inspect();
   }
-  button.onclick = async () => {
-    button.disabled = true;
+  async function requestLock() {
+    if (submitting || ended || leaving) return;
+    if (!locked) show(true);
+    if (!pending) return;
+    submitting = retry.hidden = true;
+    el('lockHint').textContent = t('lock.check');
     try {
-      await api('/api/session-lock', 'POST', {}, { loginID });
-      show();
-    } catch (e) {
-      if (e.status === 401) show();
-      else { button.disabled = false; prompt.hidden = false; prompt.textContent = t('lock.failed'); }
+      await api('/api/session-lock', 'POST', {}, { loginID, signal: AbortSignal.timeout(5000) });
+    } catch (error) {
+      if (error.code === 'direct-ended') finish('lock.ended');
+    } finally { submitting = false; }
+    await inspect();
+    if (pending && !ended && !leaving) {
+      el('lockHint').textContent = t('lock.unconfirmed');
+      retry.hidden = false;
     }
-  };
+  }
+  button.onclick = retry.onclick = requestLock;
   screen.oncancel = event => event.preventDefault();
   leave.onclick = signOut;
   el('lockForm').onsubmit = async event => {
     event.preventDefault();
     const input = el('lockCode'), submit = el('lockSubmit');
-    if (ended || leaving || !input.value || submit.disabled) return;
-    submit.disabled = true;
+    if (pending || ended || leaving || !input.value || submit.disabled) return;
+    unlocking = submit.disabled = true;
     try {
-      await api('/api/auth', 'POST', { token: input.value, unlock: true }, { loginID });
+      await api('/api/auth', 'POST', { token: input.value, unlock: true }, { loginID, signal: AbortSignal.timeout(8000) });
       input.value = '';
       location.reload();
     } catch (error) {
       input.value = '';
       if (error.code === 'direct-ended') { finish('lock.ended'); return; }
+      if (!error.status) {
+        // A lost response can still rotate the cookie. Never repeat an unlock automatically.
+        try {
+          const state = await api('/api/session-state', 'POST', {}, { signal: AbortSignal.timeout(4500) });
+          if (!state.locked) { location.reload(); return; }
+        } catch {}
+      }
       el('lockError').textContent = error.status === 429 ? t('lock.rate') : error.message;
       input.focus();
-      submit.disabled = false;
+      unlocking = submit.disabled = false;
     }
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (locked) void inspect(); else void watch.tick(true); } });
   window.addEventListener('online', () => { if (locked) void inspect(); else void watch.tick(true); });
   window.addEventListener('pageshow', () => void watch.tick(true));
-  window.addEventListener('silkdesk:locked', show);
+  window.addEventListener('silkdesk:locked', () => show());
   return {
     get locked() { return locked; },
     get shielded() { return locked || guard.open; },

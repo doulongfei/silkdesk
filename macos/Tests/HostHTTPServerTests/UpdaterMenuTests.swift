@@ -232,11 +232,18 @@ final class UpdaterMenuTests: XCTestCase {
         XCTAssertEqual(ditto.terminationStatus, 0, "Expected ditto zip creation to succeed")
     }
 
-    func manifestJSON(version: String, channel: String = Product.channel, foreign: Bool = false) -> Data {
+    func manifestJSON(version: String, channel: String = Product.channel, foreign: Bool = false, badIntel: Bool = false) -> Data {
         let payload: [String: Any] = [
             "version": version,
             "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
+            "additionalPlatforms": [
+                "macos-x86_64": [
+                    "version": version,
+                    "url": Product.downloadBase + "v\(version)/SilkDesk-\(version)-" + (badIntel ? "arm64" : "x86_64") + ".zip",
+                    "sha256": String(repeating: "a", count: 64),
+                ],
+            ],
             "platforms": [
                 "macos": [
                     "version": version,

@@ -164,7 +164,10 @@ final class MediaEngine {
             if ids.isEmpty {
                 for session in self.sessions.values { session.waitForScreen() }
             }
-            self.broadcast("display-configuration-changed")
+            for session in self.sessions.values {
+                if !ids.contains(session.displayID) { session.waitForScreen() }
+                session.notifyTopology()
+            }
             guard !ids.isEmpty else { return }
             await self.restartActiveCaptures()
         }
@@ -383,19 +386,18 @@ final class MediaEngine {
 
     func updateStream(sessionID: String, maxBitrateMbps: Int?, updateBitrate: Bool, fps: Int?, showCursor: Bool? = nil) async throws -> Bool {
         guard let session = sessions[sessionID] else { return false }
-        if fps != nil || showCursor != nil {
-            return try await session.serializedSwitch { [weak self] in
-                guard let self, self.sessions[sessionID] === session else { return false }
-                guard session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
-                    return false
+        return try await session.serializedSwitch { [weak self] in
+            guard let self, self.sessions[sessionID] === session else { return false }
+            try await session.waitUntilPrepared()
+            guard self.sessions[sessionID] === session else { return false }
+            return try await StreamChange.apply(capture: {
+                if fps != nil || showCursor != nil {
+                    try await session.capture.update(fps: fps, showCursor: showCursor)
                 }
-                try await session.waitUntilPrepared()
-                guard self.sessions[sessionID] === session else { return false }
-                try await session.capture.update(fps: fps, showCursor: showCursor)
-                return true
-            }
+            }, current: { self.sessions[sessionID] === session }, transport: {
+                session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
+            }, retire: { self.close(sessionID: sessionID) })
         }
-        return session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
     }
 
     func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, maxBitrateMbps: Int?, updateBitrate: Bool,
@@ -405,15 +407,18 @@ final class MediaEngine {
             guard let self, self.sessions[sessionID] === session else { return false }
             try await session.waitUntilPrepared()
             guard self.sessions[sessionID] === session else { return false }
-            if session.capture.stream == nil {
-                try await session.startMissingStream(displayID: displayID, fps: fps, showCursor: showCursor)
-            } else {
-                try await session.capture.switchDisplay(to: displayID, fps: fps, showCursor: showCursor)
-            }
-            guard self.sessions[sessionID] === session else { return false }
-            guard session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps) else {
-                return false
-            }
+            session.waitForScreen()
+            let committed = try await StreamChange.apply(capture: {
+                if session.capture.stream == nil {
+                    try await session.startMissingStream(displayID: displayID, fps: fps, showCursor: showCursor)
+                } else {
+                    try await session.capture.switchDisplay(to: displayID, fps: fps, showCursor: showCursor)
+                }
+            }, current: { self.sessions[sessionID] === session }, transport: {
+                session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
+            }, retire: { self.close(sessionID: sessionID) })
+            guard committed else { return false }
+            session.resumeScreen()
             session.setDisplay(displayID)
             return true
         }
@@ -425,7 +430,11 @@ final class MediaEngine {
                 guard let self, self.sessions[id] === session else { return }
                 try await session.waitUntilPrepared()
                 guard self.sessions[id] === session else { return }
-                try await session.capture.refreshGeometry()
+                do { try await session.capture.refreshGeometry() }
+                catch {
+                    if self.sessions[id] === session { self.close(sessionID: id) }
+                    throw error
+                }
             }
         }
     }
@@ -594,6 +603,11 @@ private final class ActiveSession {
 
     var preparedOrPreparing: Bool { prepareTask != nil }
 
+    func resumeScreen() {
+        waitingForScreen = false
+        updatePrivacyGate()
+    }
+
     func waitForScreen() {
         waitingForScreen = true
         releaseInput()
@@ -695,7 +709,9 @@ private final class ActiveSession {
                 }
                 if !closed && displayID != target {
                     setDisplay(target)
-                    sendMessage("display-configuration-changed")
+                    // Old viewer has not yet acknowledged the new target.
+                    waitForScreen()
+                    notifyTopology()
                 }
                 return
             } catch {
@@ -747,6 +763,7 @@ private final class ActiveSession {
         transport.onDisconnected = { [weak self] in
             guard let self else { return }
             self.capture.setPrivacyPaused(true)
+            self.releaseInput()
             self.didFinish?()
         }
         transport.onDataChannelMessage = { [weak self] packet in
@@ -779,6 +796,20 @@ private final class ActiveSession {
         }
     }
 
+    private var topologyNotice: Task<Void, Never>?
+    func notifyTopology() {
+        topologyNotice?.cancel()
+        if transport.sendDataChannelText("display-configuration-changed") { return }
+        topologyNotice = Task { @MainActor [weak self] in
+            for delay in [250, 500, 1000, 2000] {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, !self.closed else { return }
+                if self.transport.sendDataChannelText("display-configuration-changed") { return }
+            }
+            if let self, !self.closed, self.connected { self.didFinish?() }
+        }
+    }
+
     func notifyDirectionChange() {
         sendMessage("direction-switched")
     }
@@ -794,6 +825,7 @@ private final class ActiveSession {
     func releaseInput() { controls.releaseHeld() }
 
     func shutdown() {
+        topologyNotice?.cancel()
         if connected, let id = directAccess?.authID {
             manager?.media(id, stream: streamID, connected: false)
         }

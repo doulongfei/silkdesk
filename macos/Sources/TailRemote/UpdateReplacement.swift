@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -9,13 +10,14 @@ enum UpdateReplacement {
     private static let prefix = "SilkDesk-Update-"
 
     enum Failure: LocalizedError {
-        case handoff, invalidBundle, swap, rollback, launch
+        case handoff, invalidBundle, swap, rollback, launch, unconfirmed
         var errorDescription: String? {
             switch self {
             case .handoff: return "SilkDesk could not prepare the update. The installed app was not changed."
             case .invalidBundle: return "The update no longer matches the verified app."
             case .swap: return "This volume could not atomically exchange the app contents."
             case .rollback: return "SilkDesk could not restore the previous app. The backup was preserved."
+            case .unconfirmed: return "Startup was not confirmed. The original Contents and recovery details were preserved."
             case .launch: return "The updated app did not launch. The previous app was restored."
             }
         }
@@ -44,6 +46,55 @@ enum UpdateReplacement {
 
     private static func directory(for token: UUID) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(prefix + token.uuidString, isDirectory: true)
+    }
+
+    enum Startup { case ready, exited, unknown }
+    private static let confirm = "--confirm-update"
+
+    private struct Receipt: Codable {
+        let pid: Int32
+        let path: String
+        let version: String
+        let token: UUID
+    }
+
+    // No path or command is taken from launch arguments. Only acknowledge
+    // our own installed copy in a private, existing handoff directory.
+    static func noteLaunch(ready: Bool) {
+        let args = CommandLine.arguments
+        guard args.count == 3, args[1] == confirm, let token = UUID(uuidString: args[2]),
+              let app = InstalledAppBundle.resolve(executableURL: InstalledAppBundle.currentProcessExecutableURL())
+        else { return }
+        let stage = directory(for: token)
+        var st = stat()
+        guard lstat(stage.path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR,
+              st.st_uid == getuid(), st.st_mode & 0o077 == 0 else { return }
+        let receipt = Receipt(pid: getpid(), path: app.bundleURL.path, version: app.version, token: token)
+        let destination = stage.appendingPathComponent(ready ? "ready.json" : "started.json")
+        try? JSONEncoder().encode(receipt).write(to: destination, options: .atomic)
+    }
+
+    private static func awaitStartup(_ target: URL, token: UUID, version: String) -> Startup {
+        func receipt(_ name: String) -> Int32? {
+            guard let data = try? Data(contentsOf: directory(for: token).appendingPathComponent(name)),
+                  let value = try? JSONDecoder().decode(Receipt.self, from: data),
+                  value.token == token, value.version == version, value.pid > 1,
+                  value.path == target.path else { return nil }
+            return value.pid
+        }
+        for _ in 0..<250 {
+            if let pid = receipt("started.json") {
+                if receipt("ready.json") == pid, kill(pid, 0) == 0 { return .ready }
+                if kill(pid, 0) != 0, errno == ESRCH {
+                    // Never roll back under another live copy.
+                    usleep(250_000) // give Launch Services time to retire the exited PID
+                    let running = NSRunningApplication.runningApplications(withBundleIdentifier: Product.bundleID)
+                    return running.contains { $0.processIdentifier != getpid() && $0.processIdentifier != pid && !$0.isTerminated } ? .unknown : .exited
+                }
+            }
+            usleep(100_000)
+        }
+        return .unknown
     }
 
     static func runChild(_ args: [String]) -> Int32 {
@@ -77,7 +128,12 @@ enum UpdateReplacement {
         do {
             try replace(target: installed.bundleURL, incoming: next, expected: args[3],
                         verify: { verifies($0, requirement: requirement) },
-                        open: { run("/usr/bin/open", ["-n", $0.path]) })
+                        token: token, confirm: { awaitStartup($0, token: token, version: args[3]) },
+                        open: { url in
+                            let updated = InstalledAppBundle.validate(appBundleURL: url)?.version == args[3]
+                            let arguments = updated ? ["--args", confirm, token.uuidString] : []
+                            return run("/usr/bin/open", ["-n", url.path] + arguments)
+                        })
             return 0
         } catch {
             NSLog("SilkDesk update: %@", error.localizedDescription)
@@ -103,7 +159,8 @@ enum UpdateReplacement {
     /// sibling app, no period with the installed path missing, no in-place
     /// changes to executable files, and no non-atomic fallback.
     static func replace(target: URL, incoming: URL, expected: String,
-                        verify: (URL) -> Bool, open: (URL) -> Bool) throws {
+                        verify: (URL) -> Bool, token: UUID = UUID(),
+                        confirm: (URL) -> Startup = { _ in .ready }, open: (URL) -> Bool) throws {
         let fm = FileManager.default
         guard let old = InstalledAppBundle.validate(appBundleURL: target), verify(target) else {
             throw Failure.invalidBundle
@@ -123,6 +180,9 @@ enum UpdateReplacement {
             try fm.createDirectory(at: working, withIntermediateDirectories: false,
                                    attributes: [.posixPermissions: 0o700])
             ownsDirectory = true
+            let journal = ["app": target.path, "previous": old.version, "requested": expected,
+                           "operation": token.uuidString, "backup": saved.path]
+            try JSONEncoder().encode(journal).write(to: working.appendingPathComponent("recovery.json"), options: .atomic)
             try fm.copyItem(at: incoming.appendingPathComponent("Contents", isDirectory: true), to: saved)
             guard InstalledAppBundle.validate(appBundleURL: target)?.version == old.version,
                   renamex_np(live.path, saved.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.swap }
@@ -130,10 +190,25 @@ enum UpdateReplacement {
             guard InstalledAppBundle.validate(appBundleURL: target)?.version == expected,
                   verify(target) else { throw Failure.invalidBundle }
             guard open(target) else { throw Failure.launch }
-            swapped = false // safe to discard the old contents after a successful open
+            switch confirm(target) {
+            case .ready:
+                guard InstalledAppBundle.validate(appBundleURL: target)?.version == expected, verify(target)
+                else { throw Failure.unconfirmed }
+                swapped = false
+            case .exited: throw Failure.launch
+            case .unknown: throw Failure.unconfirmed
+            }
+        } catch Failure.unconfirmed {
+            NSLog("SilkDesk recovery: %@", working.path)
+            if CommandLine.arguments.dropFirst().first == command {
+                _ = run("/usr/bin/open", ["-R", working.appendingPathComponent("recovery.json").path])
+            }
+            throw Failure.unconfirmed
         } catch {
             if swapped {
                 guard renamex_np(live.path, saved.path, UInt32(RENAME_SWAP)) == 0 else { throw Failure.rollback }
+                guard InstalledAppBundle.validate(appBundleURL: target)?.version == old.version, verify(target)
+                else { throw Failure.rollback }
                 swapped = false
             }
             if InstalledAppBundle.validate(appBundleURL: target)?.version == old.version, verify(target) {

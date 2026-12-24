@@ -438,9 +438,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     @MainActor
-    func reprepare(displayID: CGDirectDisplayID) async throws {
+    func reprepare(displayID: CGDirectDisplayID, fps: Int? = nil, showCursor: Bool? = nil) async throws {
         guard let limits else { throw MediaError("Capture stream is not configured.") }
-        try await prepare(displayID: displayID, fps: fps, limits: limits, maxSize: maxSize, showCursor: showCursor)
+        try await prepare(displayID: displayID, fps: fps ?? self.fps, limits: limits, maxSize: maxSize, showCursor: showCursor ?? self.showCursor)
     }
 
     private static func minimumFrameInterval(for fps: Int) -> CMTime {
@@ -515,6 +515,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let prevColorSpaceName = config.colorSpaceName
         let prevWideGamut = prevColorSpaceName == CGColorSpace.displayP3
         let gamutChanged = wideGamut != prevWideGamut
+        let previousSize = nativePixelSize
         nativePixelSize = (pixelWidth, pixelHeight)
         applyFittedSize(to: config)
         config.colorSpaceName = wideGamut ? CGColorSpace.displayP3 : CGColorSpace.sRGB
@@ -534,6 +535,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             }
         } catch {
+            nativePixelSize = previousSize
+            applyFittedSize(to: config)
             config.colorSpaceName = prevColorSpaceName
             if gamutChanged {
                 queue.sync { self.queueColorTransition = false }
@@ -595,6 +598,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             self.displayID = prevDisplayID
             self.nativePixelSize = prevNativeSize
             self.fps = prevFps
+            queue.sync { self.queueFps = max(1, prevFps) }
             self.showCursor = prevShowsCursor
             config.minimumFrameInterval = Self.minimumFrameInterval(for: prevFps)
             config.showsCursor = prevShowsCursor
@@ -630,25 +634,31 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     @MainActor
     func update(fps: Int? = nil, showCursor: Bool? = nil) async throws {
+        guard let stream, let config else { throw MediaError("Capture stream is not active.") }
+        let previousFPS = self.fps
+        let previousCursor = self.showCursor
         if let fps {
             self.fps = fps
-            queue.sync {
-                self.queueFps = max(1, fps)
-                self.recentMotionIntervalMs = 0
-            }
-        }
-        if let showCursor {
-            self.showCursor = showCursor
-        }
-        guard let stream, let config else { return }
-        if let fps {
             applyFittedSize(to: config)
             config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
         }
-        if let showCursor {
-            config.showsCursor = showCursor
+        if let showCursor { config.showsCursor = showCursor }
+        do {
+            try await stream.updateConfiguration(config)
+            self.showCursor = config.showsCursor
+            if let fps {
+                queue.sync {
+                    self.queueFps = max(1, fps)
+                    self.recentMotionIntervalMs = 0
+                }
+            }
+        } catch {
+            self.fps = previousFPS
+            applyFittedSize(to: config)
+            config.minimumFrameInterval = Self.minimumFrameInterval(for: previousFPS)
+            config.showsCursor = previousCursor
+            throw error
         }
-        try await stream.updateConfiguration(config)
     }
 
     func pushCapturedFrame(_ image: CVPixelBuffer, timestampNs: Int64, forceKeyFrame: Bool = false) {

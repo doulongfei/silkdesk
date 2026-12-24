@@ -75,6 +75,14 @@ struct UpdateManifest: Sendable {
         for (k, v) in rawPlatforms {
             if let obj = v as? [String: Any], let asset = PlatformAsset(dictionary: obj) { parsedPlatforms[k] = asset }
         }
+        if let extensionData = dict["additionalPlatforms"] {
+            guard let extra = extensionData as? [String: Any], extra.count == 1,
+                  let raw = extra["macos-x86_64"] as? [String: Any],
+                  let intel = PlatformAsset(dictionary: raw), rawPlatforms["macos-x86_64"] == nil else {
+                throw SignedUpdate.Failure.rejected
+            }
+            parsedPlatforms["macos-x86_64"] = intel
+        }
         guard topVersion != nil || parsedPlatforms.values.contains(where: { $0.version != nil }) else {
             throw NSError(domain: "SilkDeskUpdater", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Invalid update manifest."

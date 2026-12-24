@@ -1,7 +1,7 @@
 name: Verify macOS service continuity
 on:
   push:
-    branches: [main]
+    branches: [main, test/silkdesk-120-validation]
     paths:
       - '.github/workflows/mac-preview.yml'
       - 'brand/**'

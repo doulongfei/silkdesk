@@ -23,7 +23,7 @@ for app in "$@"; do
             shield) target="$app/Contents/Helpers/SilkDeskShield"; binary=$target; id=org.eu.doufei.silkdesk.shield ;;
             gateway) target="$app/Contents/Helpers/SilkDeskGateway"; binary=$target; id=org.eu.doufei.silkdesk.gateway ;;
         esac
-        [[ -x "$binary" && $(xcrun lipo -archs "$binary") == arm64 ]] || fail "expected arm64 executable"
+        [[ -x "$binary" && $(xcrun lipo -archs "$binary") == "${ARCH:-arm64}" ]] || fail "expected ${ARCH:-arm64} executable"
         prefix="$dir/$index-$component"
         codesign --verify --strict "$target"
         codesign -d --extract-certificates="$prefix-cert" "$target"

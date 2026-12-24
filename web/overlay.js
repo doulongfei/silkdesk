@@ -1,3 +1,5 @@
+import { optionalStorage } from './view-lifecycle.js';
+const sessionStorage = optionalStorage('sessionStorage');
 import { createPerformanceWindow, flow, number } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';

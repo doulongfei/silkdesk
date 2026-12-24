@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - test/silkdesk-120-validation
     paths:
       - 'web/**'
       - 'brand/**'

@@ -1,3 +1,5 @@
+import { optionalStorage, createViewGate, coalesceRefresh } from './view-lifecycle.js';
+const localStorage = optionalStorage('localStorage');
 import { keyboardClient } from './keyboard-client.js';
 import { switchDelivery } from './keyboard-switcher.js';
 import { remoteCombo } from './keyboard-shortcuts.js';
@@ -7,7 +9,7 @@ import { installLock } from './direct-lock.js';
 import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { planStream, restoreProfile } from './stream-policy.js';
-import { sameOfferMaxSize, viewerMatchTarget } from './display-mode.js';
+import { viewerMatchTarget } from './display-mode.js';
 import { installDisplaySwitcher } from './display-switcher.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
@@ -60,6 +62,8 @@ const DEFAULTS = {
 startViewer();
 
 function startViewer() {
+  const viewGate = createViewGate();
+  let hasSelectedDisplay = false;
   initLanguage();
   document.body.classList.add('view-mode');
   const video = $('screen');
@@ -277,7 +281,7 @@ function startViewer() {
   function sendControl(data) {
     const current = getCurrent();
     const releasing = data.action === 'up' || data.phase === 'end';
-    const target = !directLock.shielded && !current?.waitingForScreen && (!capture.inGap() || releasing) ? current : null;
+    const target = !viewGate.pending && !directLock.shielded && !current?.waitingForScreen && (!capture.inGap() || releasing) ? current : null;
     if (data.type === 'key' && data.code === 'Tab' && (data.modifiers & 14) === 8 && !data.repeat &&
         data.action === 'down' && host?.platform === 'macos') {
       return delivery.send(target, data, host.appSwitchAck === 1);
@@ -360,7 +364,7 @@ function startViewer() {
   refreshPin();
 
   let previousVolume = 1;
-  const directLock = installLock({ api, t, verified: () => session?.resumeVerified(), privacy(on) {
+  const directLock = installLock({ api, t, release: () => input?.releaseAll(), verified: () => session?.resumeVerified(), privacy(on) {
     if (on) {
       previousVolume = video.volume;
       video.volume = 0;
@@ -391,6 +395,7 @@ function startViewer() {
     const generation = beginSelection();
     panels?.closePanel();
     session.stopSession();
+    viewGate.reset();
     display = null;
     syncCursorBaked();
     displaySwitcher?.refresh();
@@ -444,8 +449,12 @@ function startViewer() {
   }
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
-    if (display && display.id !== next?.id) input?.releaseForView();
     if (!isSelectionCurrent(generation)) return;
+    if (hasSelectedDisplay || viewGate.pending) {
+      input?.releaseForView();
+      viewGate.begin(next.id, getCurrent());
+      session.stopSession({ replacing: true });
+    }
     await viewerHzReady;
     if (!isSelectionCurrent(generation)) return;
     if (next.isVirtual && matchViewer && !phoneViewer) {
@@ -456,17 +465,13 @@ function startViewer() {
       const curHiDPI = !isWin && (next.pixelWidth || next.width) > next.width;
       if (curW !== target.width || curH !== target.height || curHiDPI !== target.hiDPI) {
         try {
-          next = await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target);
+          next = await api('/api/displays/' + encodeURIComponent(next.id) + '/mode', 'POST', target, { signal: AbortSignal.timeout(8000) });
         } catch {
           // Keep current virtual mode if the host cannot apply this geometry.
         }
       }
     }
     if (!isSelectionCurrent(generation)) return;
-    const prevSession = getCurrent();
-    const prevCodec = prefs?.codec;
-    const previousProfile = prefs;
-    const prevHdrActive = Boolean(prefs?.hdr && display?.hdr);
     display = next;
     syncCursorBaked();
     let saved = {};
@@ -480,7 +485,6 @@ function startViewer() {
     prefs.fps = streamMode(prefs).fps;
     const hostCodecs = Array.isArray(host.codecs) ? host.codecs : [];
     if (prefs.codec !== 'auto' && !hostCodecs.includes(prefs.codec)) prefs.codec = 'auto';
-    localStorage.setItem('silkdesk.lastDisplay', display.id);
     const path = '/display/' + encodeURIComponent(display.id);
     if (push) history.pushState(null, '', path);
     else if (location.pathname !== path) history.replaceState(null, '', path);
@@ -497,98 +501,54 @@ function startViewer() {
     refreshSound();
     overlay.resetWeakNetworkDetector();
     overlay.refreshHud();
-    if (
-      prevSession?.id &&
-      getCurrent() === prevSession &&
-      prevSession.pc?.connectionState === 'connected' &&
-      !overlay.hostUpdating &&
-      prevCodec === prefs.codec &&
-      prevHdrActive === Boolean(prefs.hdr && display.hdr) &&
-      !(prefs.audio && !prevSession.audio) &&
-      (!(prefs.lan || previousProfile?.lan) || previousProfile?.fps === prefs.fps) &&
-      sameOfferMaxSize(prevSession.offerMaxSize, streamMode().size)
-    ) {
-      try {
-        while (prevSession.switching) {
-          await prevSession.switching;
-          if (!isSelectionCurrent(generation) || getCurrent() !== prevSession) return;
-        }
-        const mode = streamMode(prefs);
-        const switchReq = api('/api/sessions/' + encodeURIComponent(prevSession.id) + '/display', 'POST', {
-          displayId: display.id,
-          userInitiated: push === true,
-          fps: mode.fps,
-          maxBitrateMbps: mode.maxBitrateMbps,
-          updateBitrate: true,
-          showCursor: touchViewer && prefs.touch === 'touch',
-        });
-        prevSession.switching = switchReq.catch(() => {});
-        try {
-          await switchReq;
-        } finally {
-          if (prevSession.switching) prevSession.switching = null;
-        }
-        if (!isSelectionCurrent(generation) || getCurrent() !== prevSession) return;
-        session.claimTab(display.id);
-        prevSession.applyAudio?.();
-        prevSession.sendRaw?.('request-keyframe');
-        return;
-      } catch {
-        if (!isSelectionCurrent(generation)) return;
-      }
-    }
-    session.stopSession({replacing:true});
+    hasSelectedDisplay = true;
+    if (push) session.selectTab(display.id);
     await session.connect();
   }
 
   function createDisplayConfigHandler(activeSession) {
-    return async () => {
-      if (getCurrent() !== activeSession) return;
-      const gen = selectionGeneration;
-      try {
-        const status = await api('/api/status');
-        if (getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
-        host = status;
-        $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
-        const next = display ? status.displays.find((d) => d.id === display.id) : null;
-        if (activeSession.waitingForScreen && status.displays.length) {
-          activeSession.waitingForScreen = false;
-          if (!directLock.shielded) video.style.visibility = '';
-          $('connection').hidden = true;
+    let gen;
+    return coalesceRefresh(async () => {
+      gen = selectionGeneration;
+      if (getCurrent() !== activeSession || viewGate.pending && activeSession.displayID !== display?.id) return null;
+      return api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) });
+    }, async status => {
+      if (!status || getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
+      host = status;
+      $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
+      const next = status.displays.find(d => d.id === display?.id);
+      const target = next || status.displays.find(d => d.primary) || status.displays[0];
+      if (target) {
+        if (next && !activeSession.waitingForScreen &&
+            ['width','height','pixelWidth','pixelHeight','hdr','rotation','isVirtual'].every(k => next[k] === display[k])) {
+          display = next;
+          setLabel('displayButton', display.name);
+          displaySwitcher?.refresh();
+          return;
         }
-        if (next) {
-          await selectDisplay(next, false, beginSelection(), false);
-        } else {
-          const fallback = status.displays.find((d) => d.primary) || status.displays[0];
-          if (fallback) {
-            history.replaceState(null, '', '/display/' + encodeURIComponent(fallback.id));
-            await selectDisplay(fallback, false, beginSelection(), false);
-          } else {
-            panels?.closePanel();
-            if (status.platform === 'macos' && status.privacyScreen) {
-              // Preserve the control channel for the next topology event.
-              input.releaseAll();
-              activeSession.waitingForScreen = true;
-              video.style.visibility = 'hidden';
-              overlay.showConnection(t('conn.noDisplay'), true);
-              return;
-            }
-            session.stopSession();
-            display = null;
-            syncCursorBaked();
-            displaySwitcher?.refresh();
-            prefs = null;
-            session.setSuppressAutoReconnect(true);
-            overlay.showConnection(t('conn.noDisplay'), true);
-            $('addVirtualButton').hidden = status.virtualDisplays === false;
-          }
-        }
-      } catch (err) {
-        if (getCurrent() === activeSession && isSelectionCurrent(gen)) {
-          overlay.showConnection(t('conn.failed'), true, { context: 'Display refresh', error: err.detail || err.message || String(err) });
-        }
+        await selectDisplay(target, false, beginSelection(), false);
+        return;
       }
-    };
+      panels?.closePanel();
+      if (status.platform === 'macos' && status.privacyScreen) {
+        input.releaseAll();
+        transfer?.resetSession?.();
+        activeSession.waitingForScreen = true;
+        video.style.visibility = 'hidden';
+      } else {
+        session.stopSession();
+        display = prefs = null;
+        syncCursorBaked();
+        displaySwitcher?.refresh();
+        session.setSuppressAutoReconnect(true);
+        $('addVirtualButton').hidden = status.virtualDisplays === false;
+      }
+      overlay.showConnection(t('conn.noDisplay'), true);
+    }, err => {
+      if (getCurrent() === activeSession && isSelectionCurrent(gen)) {
+        overlay.showConnection(t('conn.failed'), true, { context: 'Display refresh', error: err.detail || err.message || String(err) });
+      }
+    });
   }
 
   session = initSession({
@@ -599,6 +559,11 @@ function startViewer() {
     streamMode,
     refreshSound,
     scheduleHide,
+    onViewReady: active => {
+      if (!display || active.waitingForScreen || !viewGate.ready(active, getCurrent(), display.id)) return false;
+      localStorage.setItem('silkdesk.lastDisplay', display.id);
+      return true;
+    },
     onFirstFrame: () => {
       if (!hasPlayedFirstFrame) {
         hasPlayedFirstFrame = true;
@@ -690,7 +655,8 @@ function startViewer() {
   transfer = installTransfer({
     stage,
     zoom,
-    getCurrent: () => directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
+    getLoginID: () => directLock.loginID,
+    getCurrent: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
     getDisplay,
     getHostName: () => host?.name || 'host',
     restoreStageFocus,
@@ -718,7 +684,7 @@ function startViewer() {
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
-    inputPaused: () => directLock.shielded || getCurrent()?.waitingForScreen || capture.inGap(),
+    inputPaused: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen || capture.inGap(),
     send: sendControl,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,

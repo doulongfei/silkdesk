@@ -14,12 +14,16 @@ const key = createPublicKey({key:{kty:'OKP',crv:'Ed25519',x:Buffer.from(updateKe
 // separately signed offer for the same stable ZIP, without weakening the client.
 const channels = channel === 'stable' ? ['stable','beta'] : ['beta'];
 const zip = name+'-'+version+'-arm64.zip', dmg = name+'-'+version+'-arm64.dmg';
+const intelZip = name+'-'+version+'-x86_64.zip', intelDmg = name+'-'+version+'-x86_64.dmg';
 const sha = f => createHash('sha256').update(readFileSync(join(dir,f))).digest('hex');
 const url = f => 'https://github.com/'+repository+'/releases/download/v'+version+'/'+f;
 const notesI18n = JSON.parse(readFileSync(new URL('../brand/notes.json',import.meta.url)));
 const release = {
   product: bundleID, version, notes: notesI18n.en, notesI18n,
   installer:{url:url(dmg),sha256:sha(dmg)},
+  intelInstaller:{url:url(intelDmg),sha256:sha(intelDmg)},
+  // 1.1.0 validates exactly one entry in platforms. Sign both in one envelope.
+  additionalPlatforms:{'macos-x86_64':{version,url:url(intelZip),sha256:sha(intelZip)}},
   platforms:{'macos-arm64':{version,url:url(zip),sha256:sha(zip)}}
 };
 if (mode === 'sign') {
@@ -34,7 +38,7 @@ if (mode === 'sign') {
       payload:payload.toString('base64'),signature:signature.toString('base64')
     })+'\n');
   }
-  const files = [dmg,zip,...channels.map(c=>c+'.json')];
+  const files = [dmg,zip,intelDmg,intelZip,...channels.map(c=>c+'.json')];
   writeFileSync(join(dir,'SHA256SUMS'),files.map(f=>sha(f)+'  '+f+'\n').join(''));
 } else check.equal(mode,'verify');
 

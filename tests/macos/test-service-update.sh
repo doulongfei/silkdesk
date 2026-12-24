@@ -80,11 +80,40 @@ records >old.records
 wc -l old.records
 test -s old.records
 inode=$(stat -f %i "$app")
+wait_for_cleanup() {
+  local pending
+  for n in {1..10}; do
+    pending=$(find "$HOME/Applications" -path '*/.silkdesk-*/recovery.json' -print)
+    [[ -z $pending ]] && return 0
+    sleep 1
+  done
+  echo 'Recovery journal was not cleared after confirmed startup or rollback.'
+  return 1
+}
+# Make the already signed replacement quit between launch and readiness.
+# Recovery must relaunch the original once, preserving records and the inode.
+fault="$HOME/Applications/simulate-early-exit"
+restored="$HOME/Applications/restored"
+test ! -e "$fault" && test ! -e "$restored" || exit 1
+touch "$fault"
+"$bin" update
+for n in {1..40}; do [[ -s "$restored" ]] && break; sleep 1; done
+test -s "$restored"
+wait_for_cleanup
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 1
+test "$(stat -f %i "$app")" = "$inode"
+codesign --verify --strict --deep "$app"
+test "$(cat "$restored")" = "$(cat before)"
+records >restored.records
+cmp old.records restored.records
+rm "$fault"
+echo 'Verified rollback after early exit with unchanged service records.'
 marker="$HOME/Applications/restarted"
 test ! -e "$marker"
 "$bin" update
 for n in {1..40}; do [[ -s "$marker" ]] && break; sleep 1; done
 test -s "$marker"
+wait_for_cleanup
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Contents/Info.plist")" = 2
 test "$(stat -f %i "$app")" = "$inode"
 codesign --verify --strict --deep "$app"

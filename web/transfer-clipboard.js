@@ -32,6 +32,7 @@ function linkAbort(parentSignal, timeoutMs = 0) {
 }
 
 export function installClipboard({
+  getLoginID = () => undefined,
   getCurrent,
   getHostName,
   showTransferToast,
@@ -281,7 +282,7 @@ export function installClipboard({
     });
     try {
       return await Promise.race([
-        api('/api/clipboard', method, body, { signal: controller.signal }),
+        api('/api/clipboard', method, body, { signal: controller.signal, loginID: getLoginID() }),
         abortPromise,
       ]);
     } catch (err) {
@@ -293,12 +294,16 @@ export function installClipboard({
     }
   }
 
-  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq) {
+  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq, { signal, sessionKey, loginID = getLoginID() } = {}) {
     const payload = { files };
     const commitSess = activeSessionKey();
     const sameSession = Boolean(
       commitSess && autoPaste?.sessionKey && commitSess === autoPaste.sessionKey,
     );
+    if (!commitSess || signal?.aborted || (sessionKey && commitSess !== sessionKey) ||
+        (autoPaste && !sameSession) || loginID !== getLoginID()) {
+      throw Object.assign(new Error(t('transfer.cancelled')), { aborted: true });
+    }
     const interacted = Boolean(
       autoPaste && stageInteractionSeq !== autoPaste.interactionSeq,
     );
@@ -322,7 +327,8 @@ export function installClipboard({
     pendingRemoteAfterPost = false;
     pendingRemoteAfterPostSessionKey = null;
     abortClipboardGet();
-    const commitRes = await api('/api/clipboard', 'POST', payload);
+    const commitRes = await fetchClipboardJson('POST', payload, { signal, timeoutMs: CLIPBOARD_POST_TIMEOUT_MS });
+    if (signal?.aborted || activeSessionKey() !== commitSess) return false;
     if (commitSess && activeSessionKey() === commitSess && commitVersion === remoteClipboardVersion) {
       remoteOwnsClipboard = false;
       leftSinceRemoteOwnership = false;
@@ -435,7 +441,7 @@ export function installClipboard({
       clipboardPostInFlight++;
       try {
         if (local.kind === 'files') {
-          await uploadPastedFiles(local.files, { signal: postCtrl.signal, timeoutMs: PASTE_UPLOAD_STALL_TIMEOUT_MS, keepAlive });
+          await uploadPastedFiles(local.files, { loginID: getLoginID(), signal: postCtrl.signal, timeoutMs: PASTE_UPLOAD_STALL_TIMEOUT_MS, keepAlive });
         } else if (local.kind === 'html') {
           await fetchClipboardJson('POST', { html: local.html, text: local.text }, { signal: postCtrl.signal, timeoutMs: CLIPBOARD_POST_TIMEOUT_MS });
         } else if (local.kind === 'text') {

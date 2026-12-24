@@ -372,12 +372,31 @@ def run_swap_ctrl_cmd_check(
         """(() => {
           localStorage.removeItem('silkdesk.swapCtrlCmd');
           window.__swapOrigCreateDC = RTCPeerConnection.prototype.createDataChannel;
+          window.__swapOrigRemote = RTCPeerConnection.prototype.setRemoteDescription;
+          RTCPeerConnection.prototype.setRemoteDescription = async function(desc) {
+            await window.__swapOrigRemote.call(this, desc);
+            // A mocked open data channel alone must not release the input gate.
+            const initial = window.__swapKeyFrames.length;
+            const changed = window.__swapPath !== location.pathname;
+            window.__swapPath = location.pathname;
+            const stage = document.getElementById('stage');
+            stage.focus();
+            if (changed) for (const type of ['keydown','keyup']) {
+              stage.dispatchEvent(new KeyboardEvent(type,{code:'KeyV',key:'v',bubbles:true,cancelable:true}));
+            }
+            if (changed && window.__swapKeyFrames.length !== initial) window.__swapLeak = true;
+            const canvas = document.createElement('canvas');
+            const track = canvas.captureStream(10).getVideoTracks()[0];
+            this.ontrack({track,receiver:{}});
+            canvas.getContext('2d').fillRect(0,0,10,10);
+            track.requestFrame();
+          };
           window.__swapKeyFrames = [];
           window.__swapInputOpen = false;
           const dec = new TextDecoder();
           RTCPeerConnection.prototype.createDataChannel = function (label, opts) {
             if (label === 'input') {
-              window.__swapInputOpen = true;
+              window.__swapInputOpen = false;
               return {
                 label,
                 readyState: 'open',
@@ -387,6 +406,7 @@ def run_swap_ctrl_cmd_check(
                 removeEventListener() {},
                 close() {},
                 send(data) {
+                  if (data === 'video-ready') window.__swapInputOpen = true;
                   const u8 = data instanceof Uint8Array
                     ? data
                     : ArrayBuffer.isView(data)
@@ -415,8 +435,10 @@ def run_swap_ctrl_cmd_check(
     try:
         wait_until(
             lambda: cdp.evaluate("location.pathname === '/display/swap-1' && window.__swapInputOpen === true", session_id),
-            "Timed out loading swap-1 with intercepted input DataChannel",
+            "Timed out receiving swap-1 first frame and input DataChannel",
         )
+        if cdp.evaluate("!!window.__swapLeak", session_id):
+            raise RuntimeError("Key was sent before the replacement display produced video")
         res = cdp.evaluate(
             """(() => {
               const stage = document.getElementById('stage');
@@ -782,6 +804,8 @@ def run_swap_ctrl_cmd_check(
             })()""", session_id)
             if persisted != [True, '1080', 35, 'detail', False]:
                 raise RuntimeError(f"LAN profile leaked between displays: {persisted!r}")
+            if cdp.evaluate("!!window.__swapLeak", session_id):
+                raise RuntimeError("Input escaped during a display or profile change")
             print("LAN offer, live cap, HUD, diagnostics and independent profiles passed")
     finally:
         cdp.evaluate(
@@ -793,6 +817,8 @@ def run_swap_ctrl_cmd_check(
               }
               if (window.__swapOrigCreateDC) {
                 RTCPeerConnection.prototype.createDataChannel = window.__swapOrigCreateDC;
+                RTCPeerConnection.prototype.setRemoteDescription = window.__swapOrigRemote;
+                delete window.__swapOrigRemote;
                 delete window.__swapOrigCreateDC;
               }
               localStorage.removeItem('silkdesk.swapCtrlCmd');
@@ -985,7 +1011,17 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const proto = RTCPeerConnection.prototype;
           const create = proto.createDataChannel;
           Object.defineProperty(proto, 'connectionState', {get:()=> 'connected'});
-          proto.setRemoteDescription = async () => { window.macOffer = true; };
+          proto.setRemoteDescription = async function() {
+            window.macOffer = true;
+            // Deliver a real per-offer video track after a display switch.
+            if (location.pathname.endsWith('mac-2')) {
+              const canvas = document.createElement('canvas');
+              const track = canvas.captureStream(10).getVideoTracks()[0];
+              this.ontrack({ track, receiver: {} });
+              canvas.getContext('2d').fillRect(0, 0, 10, 10);
+              track.requestFrame();
+            }
+          };
           const origFetch = window.fetch.bind(window);
           window.fetch = (path, options) => {
             if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
@@ -1022,9 +1058,11 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           window.macTexts = [];
           proto.createDataChannel = function(label, opts) {
             if (label !== 'input') return create.call(this,label,opts);
+            window.macVideoReady = false;
             return window.macInput = Object.assign(new EventTarget(), {
               label,readyState:'open',bufferedAmount:0,close(){},
               send(data) {
+                if (data === 'video-ready') window.macVideoReady = true;
                 if (typeof data === 'string') return;
                 const b = data instanceof Uint8Array ? data : new Uint8Array(data);
                 if (b[0] === 9) {
@@ -1161,6 +1199,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("location.pathname === '/display/mac-2'", sid), "Mac display switch failed")
         if cdp.evaluate("!document.fullscreenElement || macFrames.length !== 0", sid):
             raise RuntimeError(f"Mac fullscreen or modifier leakage: {cdp.evaluate('macFrames',sid)}")
+        wait_until(lambda: cdp.evaluate("document.getElementById('screen').videoWidth > 0", sid), "Missing switched video")
         cdp.evaluate("macChord('KeyF')", sid)
         wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
                    "Mac fullscreen exit leaked keys")
@@ -1177,7 +1216,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           oldInput.dispatchEvent(new Event('close'));
           if (document.getElementById('inputGap').hidden) throw Error('Input gap not covered');
         })()''', sid)
-        wait_until(lambda: cdp.evaluate("macOffer && reconnectOffers === 2 && oldInput !== macInput && "
+        wait_until(lambda: cdp.evaluate("macOffer && macVideoReady && reconnectOffers === 2 && oldInput !== macInput && "
                    "document.getElementById('inputGap').hidden", sid), "Input-only reconnect did not recover")
         cdp.evaluate("oldInput.dispatchEvent(new Event('close')); macChord('KeyE')", sid)
         if cdp.evaluate("macFrames.splice(0)", sid) != [[5,'Escape',0],[6,'Escape',0]]:

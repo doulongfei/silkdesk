@@ -6,10 +6,6 @@ on:
         description: Build consecutive A and B installers for a TCC upgrade test
         type: boolean
         default: false
-      cross:
-        description: Cross-compile arm64 on an Intel runner (no launch test)
-        type: boolean
-        default: false
   push:
     branches: [main]
     paths:
@@ -25,13 +21,20 @@ on:
       - '!**/*.md'
 permissions:
   contents: read
+  actions: read
 jobs:
   package:
     if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
+    name: Package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON((inputs.pair || contains(github.event.head_commit.message, '[permission-pair]')) && '["arm64"]' || '["arm64","x86_64"]') }}
     environment: silkdesk-signing
     env:
+      ARCH: ${{ matrix.arch }}
       PAIR: ${{ inputs.pair || contains(github.event.head_commit.message, '[permission-pair]') }}
-    runs-on: ${{ (inputs.cross || contains(github.event.head_commit.message, '[cross-arm64]')) && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -68,19 +71,18 @@ jobs:
             fi
           done
           exit 1
-      - name: Cache arm64 Mbed TLS
+      - name: Cache native Mbed TLS
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: tailrtc/.deps/mbedtls-min
-          key: mbedtls-preview-arm64-${{ runner.arch }}-${{ hashFiles('tailrtc/scripts/build_mbedtls_min.sh', 'tailrtc/third_party/mbedtls_tailrtc_config.h', 'tailrtc/third_party/apple_alt/**') }}
+          key: mbedtls-preview-${{ runner.arch }}-${{ hashFiles('tailrtc/scripts/build_mbedtls_min.sh', 'tailrtc/third_party/mbedtls_tailrtc_config.h', 'tailrtc/third_party/apple_alt/**') }}
       - name: Test viewer
         run: |
           node --test tests/*.test.mjs
           python3 scripts/minify-web.py --check web
-      - name: Compile Apple Silicon builds before loading signing material
+      - name: Compile native builds before loading signing material
         env:
           TAILREMOTE_PREVIEW_STAGE: '1'
-          ARCH: arm64
           GOMAXPROCS: "3"
           GOMEMLIMIT: 3GiB
           ESBUILD_VERSION: '0.28.2'
@@ -128,7 +130,7 @@ jobs:
           for app in "$RUNNER_TEMP"/preview-*/SilkDesk.app; do
             bin="$app/Contents/MacOS/SilkDesk"
             codesign --verify --deep --strict --verbose=2 "$app"
-            test "$(xcrun lipo -archs "$bin")" = arm64
+            test "$(xcrun lipo -archs "$bin")" = "$ARCH"
             grep -F -q 'silkdesk.desktopKeys' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
@@ -143,11 +145,12 @@ jobs:
             grep -F -q 'onceControl' "$app/Contents/Resources/Web/"*.js
             helper="$app/Contents/Helpers/SilkDeskGateway"
             test -x "$helper"
-            test "$(xcrun lipo -archs "$helper")" = arm64
+            test "$(xcrun lipo -archs "$helper")" = "$ARCH"
             codesign --verify --strict "$helper"
             grep -F -q 'github.com/caddyserver/caddy/v2@v2.11.9' "$app/Contents/Resources/Gateway-Licenses.txt"
             file "$bin" "$helper"
-            if [[ "$(uname -m)" = arm64 ]]; then
+            test "$(uname -m)" = "$ARCH"
+            {
               "$bin" --headless >"$RUNNER_TEMP/startup.log" 2>&1 &
               pid=$!
               sleep 4
@@ -159,9 +162,7 @@ jobs:
               done
               if kill -0 "$pid" 2>/dev/null; then echo "Preview did not stop"; exit 1; fi
               wait "$pid" || true
-            else
-              echo "Cross-compiled for Apple Silicon. Launch test requires arm64." >> "$GITHUB_STEP_SUMMARY"
-            fi
+            }
           done
       - name: Mount and verify the signed images and both upgrade directions
         run: |
@@ -173,21 +174,130 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/preview-A"
-          ditto -c -k --keepParent SilkDesk.app "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-arm64.zip"
-          ditto -x -k "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-arm64.zip" "$RUNNER_TEMP/ota"
+          ditto -c -k --keepParent SilkDesk.app "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-$ARCH.zip"
+          ditto -x -k "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-$ARCH.zip" "$RUNNER_TEMP/ota"
           cd "$GITHUB_WORKSPACE"
           bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$RUNNER_TEMP/ota/SilkDesk.app"
           diff -qr "$RUNNER_TEMP/preview-A/SilkDesk.app" "$RUNNER_TEMP/ota/SilkDesk.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$RUNNER_TEMP/ota/SilkDesk.app/Contents/Info.plist")" = "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: ${{ env.PAIR == 'true' && 'SilkDesk-Verification-Pair' || format('SilkDesk-package-{0}', matrix.arch) }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  candidate:
+    needs: package
+    if: "!inputs.pair && !contains(github.event.head_commit.message, '[permission-pair]') && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    environment: silkdesk-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Collect both native builds from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 x86_64; do
+            gh run download "$GITHUB_RUN_ID" -n "SilkDesk-package-$arch" -D dist
+          done
+          test "$(find dist -type f | wc -l)" = 6
       - name: Sign and verify update metadata
-        if: env.PAIR != 'true'
         env:
           SILKDESK_UPDATE_KEY: ${{ secrets.SILKDESK_UPDATE_KEY }}
         run: node scripts/sign-feed.mjs sign dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref == 'refs/heads/main'
         with:
-          name: ${{ env.PAIR == 'true' && 'SilkDesk-Verification-Pair' || 'SilkDesk-macOS-arm64' }}
+          name: SilkDesk-macOS
           path: dist/*
           if-no-files-found: error
           compression-level: 0
+
+  native:
+    needs: candidate
+    name: Verify native (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-26-intel' || 'macos-15' }}
+    timeout-minutes: 12
+    env:
+      ARCH: ${{ matrix.arch }}
+      BUILD_RUN: ${{ github.run_id }}
+      EXPECTED_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Retrieve signed build and pinned prior release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$BUILD_RUN" -n SilkDesk-macOS -D dist
+          # At build time the approved feed still pins the last published ZIP.
+          approval=releases/approved-stable.json
+          feed=site/updates/stable.json
+          prior=$(jq -er '.version' "$approval")
+          [[ $prior =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(shasum -a 256 "$feed" | cut -d' ' -f1)" = "$(jq -er '.feedSHA256["stable.json"]' "$approval")"
+          if [[ $ARCH == x86_64 ]] && ! jq -e '.intelDmgSHA256' "$approval" >/dev/null; then
+            test "$prior" = 1.1.0
+            exit 0
+          fi
+          zip_sha=$(jq -er --arg prior "$prior" --arg arch "$ARCH" '.payload | @base64d | fromjson |
+            select(.version == $prior and .channel == "stable" and .product == "org.eu.doufei.silkdesk") |
+            (.platforms + .additionalPlatforms)["macos-" + $arch].sha256' "$feed")
+          [[ $zip_sha =~ ^[0-9a-f]{64}$ ]]
+          mkdir -p previous
+          curl -fsSL --retry 3 --proto '=https' "https://github.com/$GITHUB_REPOSITORY/releases/download/v$prior/SilkDesk-$prior-$ARCH.zip" -o previous/stable.zip
+          echo "$zip_sha  previous/stable.zip" | shasum -a 256 -c -
+      - name: Verify the image on a native Mac and compare signing requirements
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          node scripts/sign-feed.mjs verify dist
+          hdiutil verify dist/*-"$ARCH".dmg
+          mount="$RUNNER_TEMP/image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/*-"$ARCH".dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$RUNNER_TEMP/SilkDesk.app"
+          ditto "$mount/SilkDesk.app" "$app"
+          if [[ ! -f previous/stable.zip ]]; then
+            test "$ARCH" = x86_64
+            bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$app"
+            exit 0
+          fi
+          ditto -x -k previous/stable.zip "$RUNNER_TEMP/previous"
+          prior="$RUNNER_TEMP/previous/SilkDesk.app"
+          plist=Contents/Library/LaunchDaemons/org.eu.doufei.silkdesk.daemon.plist
+          cmp "$prior/$plist" "$app/$plist"
+          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$app" "$prior"
+      - name: Start the host and check local diagnostics without granting permissions
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/SilkDesk.app/Contents/MacOS/SilkDesk"
+          "$bin" --help | grep -F "silkdesk doctor"
+          "$bin" --headless > "$RUNNER_TEMP/startup.log" 2>&1 &
+          pid=$!
+          trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            kill -0 "$pid"
+            if "$bin" permissions > "$RUNNER_TEMP/check.log"; then break; fi
+            sleep 1
+          done
+          "$bin" permissions >/dev/null
+          kill -TERM "$pid"
+          for attempt in {1..30}; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.25
+          done
+          if kill -0 "$pid" 2>/dev/null; then echo 'Host did not shut down'; exit 1; fi
+          wait "$pid" || true
+          trap - EXIT

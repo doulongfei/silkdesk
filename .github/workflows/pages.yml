@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['site/**', 'infra/website/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'infra/website/**']
 permissions:
   contents: read
 concurrency:
@@ -36,7 +36,7 @@ jobs:
                 jq -e --arg tag "v$version" --arg sha "$commit" '
                   .tag_name == $tag and .target_commitish == $sha and
                   .draft == false and .prerelease == false and
-                  ([.assets[] | select(.state == "uploaded")] | length) >= 6' >/dev/null; then
+                  ([.assets[] | select(.state == "uploaded")] | length) == 9' >/dev/null; then
               echo "GitHub Latest matches SilkDesk $version at $commit"
               exit 0
             fi
@@ -63,7 +63,8 @@ jobs:
           files="$RUNNER_TEMP/release"
           mkdir -p "$files"
           base="SilkDesk-$version-arm64"
-          for file in stable.json beta.json "$base.dmg" "$base.zip"; do
+          intel="SilkDesk-$version-x86_64"
+          for file in stable.json beta.json "$base.dmg" "$base.zip" "$intel.dmg" "$intel.zip"; do
             curl -fsSL --proto '=https' --retry 3 "$origin/$file" -o "$files/$file"
           done
           for file in stable.json beta.json; do
@@ -75,6 +76,10 @@ jobs:
           test "$digest" = "$(jq -er '.dmgSHA256' "$approval")"
           grep -Fq "id=\"download\" href=\"$origin/$base.dmg\"" site/index.html
           grep -Fq "<code>$digest</code>" site/index.html
+          intel_digest=$(sha256sum "$files/$intel.dmg" | cut -d' ' -f1)
+          test "$intel_digest" = "$(jq -er '.intelDmgSHA256' "$approval")"
+          grep -Fq "id=\"download-intel\" href=\"$origin/$intel.dmg\"" site/index.html
+          grep -Fq "<code>$intel_digest</code>" site/index.html
           echo "stable=$(sha256sum site/updates/stable.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "feed=$(sha256sum site/updates/beta.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "icon=$(sha256sum site/icon.svg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -123,26 +128,34 @@ jobs:
           done
   check-stable:
     needs: [prepare, deploy]
-    runs-on: macos-15
+    runs-on: ${{ matrix.arch == 'x86_64' && 'macos-26-intel' || 'macos-15' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        install: [fresh, previous, beta2]
+        include:
+          - {install: fresh, arch: arm64}
+          - {install: previous, arch: arm64}
+          - {install: beta2, arch: arm64}
+          - {install: fresh, arch: x86_64}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - name: Install from public DMG and verify signed updates in a disposable Mac account
         env:
+          ARCH: ${{ matrix.arch }}
           INSTALL: ${{ matrix.install }}
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = "$ARCH"
           version=$(jq -er '.payload | @base64d | fromjson | .version' site/updates/stable.json)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           start=$version
           digest=$(jq -er '.payload | @base64d | fromjson | .installer.sha256' site/updates/stable.json)
+          if [[ $ARCH == x86_64 ]]; then
+            digest=$(jq -er '.intelDmgSHA256' releases/approved-stable.json)
+          fi
           primary=https://silkdesk.doufei.eu.org
           # Read the exact URLs the published apps request, without a cache-busting query.
           live_feed() {
@@ -169,7 +182,7 @@ jobs:
           fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$start"
           dmg="$RUNNER_TEMP/released.dmg"
-          curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$start-arm64.dmg" -o "$dmg"
+          curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$start-$ARCH.dmg" -o "$dmg"
           test "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" = "$digest"
           mount="$RUNNER_TEMP/image"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"

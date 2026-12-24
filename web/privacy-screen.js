@@ -193,6 +193,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     lock.disabled = !view.canLock;
     end.disabled = pending || !current();
     hint.textContent = data?.systemLock === 'unconfirmed' ? t('shield.lockFailed')
+      : data?.muteWarning ? t('shield.muteWarning')
       : data?.sole === false ? t('shield.shared') : data?.automatic ? t('shield.auto') : t('shield.info');
   }
 

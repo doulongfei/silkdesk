@@ -28,14 +28,22 @@ enum SignedUpdate {
               version == version.trimmingCharacters(in: .whitespacesAndNewlines)
         else { throw Failure.rejected }
         let manifest = try UpdateManifest(data: envelope.payload)
-        guard manifest.platforms.keys.count == 1,
-              let asset = manifest.platforms["macos-arm64"] ?? manifest.platforms["macos"],
-              asset.version == nil || asset.version == version,
-              asset.sha256.utf8.count == 64, asset.sha256.allSatisfy({ $0.isHexDigit }),
-              asset.urls == nil, asset.xzUrl == nil, asset.xzUrls == nil,
-              asset.xzArm64Url == nil, asset.xzArm64Urls == nil,
-              asset.url == Product.downloadBase + "v\(version)/SilkDesk-\(version)-arm64.zip"
+        guard let original = json["platforms"] as? [String: Any], original.count == 1,
+              original["macos-arm64"] != nil || original["macos"] != nil,
+              manifest.platforms["macos-arm64"] != nil || manifest.platforms["macos"] != nil
         else { throw Failure.rejected }
+        for (platform, asset) in manifest.platforms {
+            let arch = platform == "macos-x86_64" ? "x86_64" : "arm64"
+            guard asset.version == nil || asset.version == version,
+                  asset.sha256.utf8.count == 64, asset.sha256.allSatisfy({ $0.isHexDigit }),
+                  asset.urls == nil, asset.xzUrl == nil, asset.xzUrls == nil,
+                  asset.xzArm64Url == nil, asset.xzArm64Urls == nil,
+                  asset.url == Product.downloadBase + "v\(version)/SilkDesk-\(version)-\(arch).zip"
+            else { throw Failure.rejected }
+        }
+        #if arch(x86_64)
+        guard manifest.platforms["macos-x86_64"] != nil else { throw Failure.rejected }
+        #endif
         return manifest
     }
 }

@@ -1,3 +1,4 @@
+import { tabOwnership } from './view-lifecycle.js';
 import { requiresCover } from './privacy-screen.js';
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
@@ -104,6 +105,7 @@ export function initSession({
   refreshSound,
   scheduleHide,
   onFirstFrame,
+  onViewReady = () => true,
   onDisplayChange,
   onMissingDisplay,
   getInput,
@@ -262,6 +264,7 @@ export function initSession({
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
+      ownership.suspend();
       window.dispatchEvent(new Event('silkdesk:retired'));
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
@@ -288,6 +291,7 @@ export function initSession({
     pauseResumeAttempts = 0;
     ++version;
     clearTimeout(connectOverlayTimer);
+    if (!replacing) ownership.clear();
     retire(current, { deleteRemote, replacing });
     current = null;
     resetRemoteCursor();
@@ -303,18 +307,16 @@ export function initSession({
   };
 
   const tabId = Math.random().toString(36).slice(2);
-  const tabChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('silkdesk.sessions') : null;
-  const claimTab = (displayId) => tabChannel?.postMessage({ type: 'claim', tabId, displayId });
-  if (tabChannel) {
-    tabChannel.onmessage = ({ data }) => {
-      if (!data || data.type !== 'claim' || data.tabId === tabId) return;
-      const display = getDisplay();
-      if (!display || data.displayId !== display.id || !current) return;
+  let tabChannel;
+  try { tabChannel = new BroadcastChannel('silkdesk.sessions'); } catch {}
+  const ownership = tabOwnership({
+    channel: tabChannel, id: tabId,
+    lost() {
       suppressAutoReconnect = true;
       stopSession();
       ov()?.showConnection(t('conn.activeOtherTab'), true);
-    };
-  }
+    },
+  });
 
   async function connect(switchDirection = false) {
     if (needsLease()) {
@@ -337,7 +339,8 @@ export function initSession({
     const display = getDisplay();
     const prefs = getPrefs();
     if (!display || !prefs) return;
-    claimTab(display.id);
+    const login = getLoginID();
+    ownership.select(display.id, login);
     if (hadPicture) {
       connectOverlayTimer = setTimeout(() => {
         if (generation === version) ov()?.showConnection(t('conn.connectingTo', { name: host.name }));
@@ -356,7 +359,7 @@ export function initSession({
       channel.binaryType = 'arraybuffer';
       const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
-        pc,
+        displayID: display.id, pc,
         sendInput: inputSender(channel, mouseChannel),
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
@@ -389,7 +392,8 @@ export function initSession({
         for (const type of ['closing','close']) channel.removeEventListener(type, inputLost);
       };
       ov()?.startSlowConnectDiag(session);
-      const onDisplayConfigChanged = onDisplayChange(session);
+      const onDisplayConfigChanged = session.refreshDisplays = onDisplayChange(session);
+      if (host.privacyScreen) channel.addEventListener('open', () => void onDisplayConfigChanged(), { once: true });
       const directionSwitched = (reason = t('conn.directionSwitched')) => {
         if (current !== session) return;
         suppressAutoReconnect = true;
@@ -450,7 +454,12 @@ export function initSession({
         if (firstFrameReady) return;
         firstFrameReady = true;
         clearFirstFrameWatchdog(session, true);
-        const acknowledge = () => session.sendRaw('video-ready');
+        const acknowledge = () => {
+          if (current !== session || generation !== version || video.srcObject !== stream ||
+              channel.readyState !== 'open' || !onViewReady(session)) return;
+          session.sendRaw('video-ready');
+          ownership.ready(display.id, login);
+        };
         if (channel.readyState === 'open') acknowledge();
         else channel.addEventListener('open', acknowledge, { once: true });
       };
@@ -828,6 +837,7 @@ export function initSession({
       return;
     }
     if (state === 'connected') {
+      if (getHost()?.privacyScreen && ['online','visibilitychange'].includes(event?.type)) void current.refreshDisplays?.();
       current.armFirstFrameWatchdog?.();
     }
     if (state === 'connected' && video.srcObject) {
@@ -885,7 +895,7 @@ export function initSession({
     setSuppressAutoReconnect,
     resetStartupRecovery,
     resetHevcAutoFallback,
-    claimTab,
+    selectTab: id => ownership.select(id, getLoginID(), true),
     stopSession,
     connect,
     retireOnPageHide,

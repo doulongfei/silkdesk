@@ -111,6 +111,7 @@ final class TailRTCSession {
         var maxBitrateCapBps: Int = 25_000_000
         var fixedBenchmarkBitrateBps: Int?
         var pendingBitrateBps: Int?
+        var input = InputBacklog()
         var pendingInboundDCBytes: Int = 0
         var pendingInboundDCItems: Int = 0
         var pacerActive = false
@@ -207,21 +208,27 @@ final class TailRTCSession {
             guard let userData else { return }
             let box = Unmanaged<TailRTCCallbackBox>.fromOpaque(userData).takeUnretainedValue()
             guard let session = box.session else { return }
-            guard session.reserveInboundDCBudget(bytes: len) else {
-                TailRTCSession.logger.warning(
-                    "Dropping inbound DataChannel message (\(len) bytes): pending delivery ceiling reached"
-                )
-                return
+            let result = session.stateLock.withLock { state -> InputBacklog.Result in
+                guard let dataPtr, len > 0, len <= InputBacklog.byteLimit else { return state.input.invalidate() }
+                return state.input.accept(Data(bytes: dataPtr, count: len))
             }
-            let payload: Data
-            if let dataPtr, len > 0 {
-                payload = Data(bytes: dataPtr, count: len)
-            } else {
-                payload = Data()
-            }
-            Task { @MainActor in
-                defer { session.releaseInboundDCBudget(bytes: len) }
-                session.handleDataChannelMessageFromC(payload)
+            switch result {
+            case .queued, .ignored: break
+            case .schedule:
+                Task { @MainActor in
+                    var batch = 0
+                    while !session.closed, let packet = session.stateLock.withLock({ $0.input.next() }) {
+                        session.handleDataChannelMessageFromC(packet)
+                        batch += 1
+                        if batch % 32 == 0 { await Task.yield() }
+                    }
+                }
+            case .overflow:
+                Task { @MainActor in
+                    let stats = session.stateLock.withLock { ($0.input.peak, $0.input.coalesced) }
+                    TailRTCSession.logger.warning("Input reset on overflow: peak \(stats.0), merged or skipped \(stats.1)")
+                    session.handleDisconnectedFromC()
+                }
             }
         }
         cfg.max_bitrate_bps = 25_000_000
@@ -730,6 +737,7 @@ final class TailRTCSession {
     func close() {
         guard !closed else { return }
         closed = true
+        _ = stateLock.withLock { $0.input.invalidate() }
         livenessTask?.cancel()
         livenessTask = nil
         endPacerSessionIfNeeded()

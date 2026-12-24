@@ -23,6 +23,29 @@ on:
 permissions:
   contents: read
 jobs:
+  signing-fixture:
+    if: github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]')
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test signing, mounted upgrades and negative cases with disposable keys
+        run: |
+          export PREVIEW_OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+          test -x "$PREVIEW_OPENSSL"
+          bash tests/macos/preview_fixture.sh
+  viewer-smoke:
+    if: github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Run browser regression tests before promoting the signed build
+        run: python3 tests/web_smoke.py
   package:
     if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]'))
     environment: ${{ github.ref == 'refs/heads/main' && 'mac-preview-signing' || 'mac-preview-fixture' }}
@@ -39,10 +62,6 @@ jobs:
           tool="$(brew --prefix openssl@3)/bin/openssl"
           test -x "$tool"
           echo "PREVIEW_OPENSSL=$tool" >> "$GITHUB_ENV"
-      - name: Test signing, mounted upgrades and negative cases with disposable keys
-        timeout-minutes: 5
-        if: github.ref == 'refs/heads/lan-https'
-        run: bash tests/macos/preview_fixture.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26.12'

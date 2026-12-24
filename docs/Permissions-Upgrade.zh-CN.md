@@ -31,5 +31,5 @@ codesign -d -r- --verbose=4 "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamId
 
 - 在 GitHub Actions 的 Mac Immersive preview 中选择 main 和 pair，或在主分支提交说明中包含 [permission-pair]。仅交叉编译时使用 [cross-arm64]。默认单包构建仍使用同一证书。
 - main 在 mac-preview-signing 环境加载 PREVIEW_P12（加密的 PKCS#12 的 Base64）与 PREVIEW_P12_PASSWORD。公用指纹在 macos/Packaging/PreviewSigning.sha256。仓库中不保存私钥。限 GitHub 托管 macOS 运行器，先编译再使用临时钥匙串。缺失、过期、指纹不符或出现临时签名都应失败。不要随构建重新生成证书。更换证书时需要单独评估权限迁移。
-- lan-https 验证提交附加 [signing-test]，用一次性证书验证两个微型应用及其 DMG，拒绝重复版本、错误证书或临时签名。测试环境禁止使用正式预览密钥，不上传测试安装包。
+- lan-https 验证提交附加 [signing-test]，用一次性证书验证两个微型应用及其 DMG，拒绝重复版本、错误证书或临时签名。测试环境禁止使用正式预览密钥，不上传测试安装包。小型签名测试、完整应用打包及 Chromium 冒烟测试分别使用独立运行器。签名后删除临时钥匙串并按指纹移除临时公钥证书，临时签名信任设置随托管虚拟机一同销毁。
 - 打包后重新挂载，检查三个程序的 arm64 架构、标识符、证书、签名及 A/B 双向指定代码要求。只有通过的 main 镜像可上传。软件检查无法代替在真实 macOS 用户账户中的 TCC 授权和屏幕、输入实测。

@@ -20,27 +20,22 @@ cleanup() {
     if [[ ${#original[@]} -gt 0 ]]; then
         security list-keychains -d user -s "${original[@]}" || true
     fi
-    # Trust-settings updates can block on a UI prompt. Bound them on
-    # hosted VMs and remove the signing key before any such operation.
-    python3 - "$chain" "$trust" "$dir/leaf.der" <<'PYEND'
-import hashlib, pathlib, subprocess, sys
-chain, trust, leaf = sys.argv[1:]
-commands = [("temporary keychain", ["security", "delete-keychain", chain])]
-if trust == "yes":
-    fingerprint = hashlib.sha256(pathlib.Path(leaf).read_bytes()).hexdigest().upper()
-    commands += [
-        ("public certificate trust", ["sudo", "-n", "security", "remove-trusted-cert", "-d", leaf]),
-        ("public certificate", ["sudo", "-n", "security", "delete-certificate", "-Z",
-                                fingerprint, "/Library/Keychains/System.keychain"]),
-    ]
-for name, cmd in commands:
-    try:
-        subprocess.run(cmd, check=True, timeout=12)
-        print("Removed " + name)
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        print("::warning::Disposable runner cleanup incomplete for " + name)
-PYEND
+    # security remove-trusted-cert can block on an interactive prompt.
+    # Delete the temporary private keychain and the exact public certificate.
+    # The hosted VM and its scoped trust settings are discarded after this job.
+    local cleanup_status=0
+    if [[ -f "$chain" ]]; then
+        security delete-keychain "$chain" && echo "Removed temporary keychain" || cleanup_status=1
+    fi
     rm -rf "$dir"
+    if [[ "$trust" == yes ]]; then
+        sudo -n security delete-certificate -Z "$expected" /Library/Keychains/System.keychain &&
+            echo "Removed public certificate" || cleanup_status=1
+    fi
+    if [[ "$cleanup_status" != 0 ]]; then
+        echo "::error::Could not clean up temporary signing identity"
+        exit 1
+    fi
 }
 trap cleanup EXIT
 # The test branch can never sign as the main branch, or publish test credentials.
@@ -75,6 +70,7 @@ pass=$("$openssl" rand -hex 32)
 export pass
 "$openssl" pkcs12 -export -in "$dir/material.pem" -inkey "$dir/material.pem" -passout env:pass \
     -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out "$dir/import.p12"
+echo "Importing the preview identity into an isolated keychain"
 security create-keychain -p "$pass" "$chain"
 security list-keychains -d user -s "$chain"
 security set-keychain-settings -lut 600 "$chain"

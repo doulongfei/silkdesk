@@ -46,6 +46,32 @@ final class GatewayKeyFileTests: XCTestCase {
         XCTAssertNil(try file.read())
     }
 
+    func testCachedKeyDoesNotHideFileDamageDuringDiagnostics() async throws {
+        let base = home
+        let manager = GatewayCertificateManager { identity, create, interactive in
+            try GatewayVault.load(identity, createKey: create, interactive: interactive, home: base) { _, _ in
+                XCTFail("Unexpected keychain access")
+                throw LANHTTPS.Failure("keychain-error")
+            }
+        }
+        let first = try await manager.unlock(id, createKey: true)
+        try await manager.pin(cert, id: id, backup: "ready")
+        var changed = first.key
+        changed[0] ^= 1
+        try changed.write(to: file.url)
+        let mismatch = await manager.verify(id)
+        XCTAssertEqual(mismatch.error, "key-file-invalid")
+        try first.key.write(to: file.url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.url.path)
+        let exposed = await manager.verify(id)
+        XCTAssertEqual(exposed.error, "key-file-permissions")
+        try FileManager.default.removeItem(at: file.url)
+        let missing = await manager.verify(id)
+        XCTAssertEqual(missing.error, "key-file-missing")
+        XCTAssertEqual(GatewayFault.advice(missing.error), "restore-key-file")
+        XCTAssertEqual(GatewayFault.advice(exposed.error), "check-key-file")
+    }
+
     func testInvalidAndOverexposedFilesNeverFallBackOrRegenerate() throws {
         let fm = FileManager.default
         try file.install(original)
@@ -116,7 +142,7 @@ final class GatewayKeyFileTests: XCTestCase {
         try await manager.pin(cert, id: id, backup: "ready")
         await manager.lock()
         let reopened = try local()
-        XCTAssertNil(reopened.pendingMigration)
+        XCTAssertFalse(reopened.pendingMigration)
         XCTAssertEqual(reopened.key, key)
         XCTAssertEqual(reopened.pin, pin)
     }
@@ -146,6 +172,15 @@ final class GatewayKeyFileTests: XCTestCase {
         await manager.lock()
         XCTAssertEqual(try local().key, original)
         XCTAssertEqual(try GatewayVault.readLegacyKey(id, interactive: false), original)
+    }
+
+    func testReadOnlyDiagnosticDoesNotRequestLegacyAccess() async {
+        // Random identity, no real keychain item or gateway files.
+        UserDefaults.standard.set(Data(SHA256.hash(data: cert)), forKey: GatewayVault.pinKey(id))
+        let report = await GatewayCertificateManager().verify(id)
+        XCTAssertEqual(report.error, "keychain-pending")
+        XCTAssertEqual(GatewayFault.advice(report.error), "unlock-keychain")
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: file.marker))
     }
 
     func testRefusedOrInvalidLegacyKeyDoesNotCreateAFile() throws {

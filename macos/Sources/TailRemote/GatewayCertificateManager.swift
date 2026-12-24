@@ -8,7 +8,8 @@ struct GatewayVault: Sendable {
     let directory: URL
     let key: Data
     var pin: Data? = nil
-    var pendingMigration: GatewayKeyFile? = nil
+    var keyFile: GatewayKeyFile? = nil
+    var pendingMigration = false
 
     static func pinKey(_ id: UUID) -> String { "gatewayRoot." + id.uuidString }
 
@@ -33,7 +34,7 @@ struct GatewayVault: Sendable {
             if createKey, local == nil, try !exists(url.path) {
                 let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
                 try file.install(key)
-                return Self(directory: url, key: key)
+                return Self(directory: url, key: key, keyFile: file)
             }
             let pair = url.appendingPathComponent("pki/authorities/local")
             guard try exists(pair.appendingPathComponent("root.crt").path),
@@ -41,13 +42,13 @@ struct GatewayVault: Sendable {
                 throw LANHTTPS.Failure("missing-root")
             }
         }
-        if let local { return Self(directory: url, key: local, pin: pin) }
+        if let local { return Self(directory: url, key: local, pin: pin, keyFile: file) }
 
         // Pre-file installations only. Do not export a legacy key to disk
         // until the helper has actually authenticated the CA and its backup.
         let key = try legacy(id, interactive)
         guard key.count == 32 else { throw LANHTTPS.Failure("keychain-invalid") }
-        return Self(directory: url, key: key, pin: pin, pendingMigration: file)
+        return Self(directory: url, key: key, pin: pin, keyFile: file, pendingMigration: true)
     }
 
     private static func exists(_ path: String) throws -> Bool {
@@ -131,9 +132,9 @@ struct VaultReport: Decodable, Sendable {
 actor GatewayCertificateManager {
     private var cached: (UUID, GatewayVault)?
     typealias Loader = @Sendable (UUID, Bool, Bool) throws -> GatewayVault
-    private let load: Loader
+    private let load: Loader?
 
-    init(load: @escaping Loader = { try GatewayVault.load($0, createKey: $1, interactive: $2) }) {
+    init(load: Loader? = nil) {
         self.load = load
     }
 
@@ -142,9 +143,13 @@ actor GatewayCertificateManager {
             guard vault.pin == UserDefaults.standard.data(forKey: GatewayVault.pinKey(id)) else {
                 throw LANHTTPS.Failure("invalid-pin")
             }
+            // Never let a cached key conceal deletion, replacement or a change
+            // in file permissions during a refresh, repair or diagnostic.
+            if !vault.pendingMigration { try vault.keyFile?.validate(vault.key) }
             return vault
         }
-        let vault = try load(id, createKey, interactive)
+        let vault = try load?(id, createKey, interactive)
+            ?? GatewayVault.load(id, createKey: createKey, interactive: interactive)
         cached = (id, vault)
         return vault
     }
@@ -160,10 +165,10 @@ actor GatewayCertificateManager {
             entry.1.pin = fingerprint
             cached = entry
         }
-        if let file = entry.1.pendingMigration {
+        if entry.1.pendingMigration, let file = entry.1.keyFile {
             guard backup == "ready" else { throw LANHTTPS.Failure("backup-unreadable") }
             try file.install(entry.1.key)
-            entry.1.pendingMigration = nil
+            entry.1.pendingMigration = false
             cached = entry
         }
     }
@@ -174,8 +179,12 @@ actor GatewayCertificateManager {
             if cached?.0 == id || restore {
                 vault = try unlock(id, interactive: interactive)
             } else {
-                // A read-only diagnostic must not replace a staged identity.
-                vault = try load(id, false, interactive)
+                // Opening Certificates or running doctor after a denial must
+                // neither ask for access again nor commit a staged identity.
+                vault = try load?(id, false, interactive)
+                    ?? GatewayVault.load(id, createKey: false, interactive: false) { _, _ in
+                        throw LANHTTPS.Failure("keychain-pending")
+                    }
             }
             return try vault.check(restore: restore)
         } catch { return .failed(error) }

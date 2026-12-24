@@ -50,6 +50,11 @@ struct GatewayKeyFile: Sendable {
         return data
     }
 
+    func validate(_ key: Data) throws {
+        guard let stored = try read() else { throw LANHTTPS.Failure("key-file-missing") }
+        guard stored == key else { throw LANHTTPS.Failure("key-file-invalid") }
+    }
+
     func install(_ key: Data) throws {
         guard key.count == 32 else { throw LANHTTPS.Failure("key-file-invalid") }
         _ = try checkDirectory(home, create: true, privateMode: false)
@@ -61,7 +66,7 @@ struct GatewayKeyFile: Sendable {
         } catch {
             throw LANHTTPS.Failure("key-file-io")
         }
-        guard try read() == key else { throw LANHTTPS.Failure("key-file-invalid") }
+        try validate(key)
         // A lost local key is not an invitation to generate a new CA or query
         // the login keychain again.
         UserDefaults.standard.set(true, forKey: marker)

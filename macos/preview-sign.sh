@@ -41,10 +41,10 @@ trap cleanup EXIT
 # The test branch can never sign as the main branch, or publish test credentials.
 if [[ "$GITHUB_REF" == refs/heads/main ]]; then
     expected=$(cat macos/Packaging/PreviewSigning.sha256)
-    cn="TailRemote Private Code Signing"
+    cn="SilkDesk Private Code Signing"
 elif [[ "$GITHUB_REF" == refs/heads/lan-https && "$GITHUB_EVENT_NAME" == push ]]; then
-    cn="TailRemote CI Fixture"
-    "$openssl" req -newkey rsa:3072 -nodes -x509 -sha256 -days 2 -subj '/CN=TailRemote CI Fixture/O=TailRemote Preview' \
+    cn="SilkDesk CI Fixture"
+    "$openssl" req -newkey rsa:3072 -nodes -x509 -sha256 -days 2 -subj '/CN=SilkDesk CI Fixture/O=SilkDesk Preview' \
         -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature' \
         -addext 'extendedKeyUsage=critical,codeSigning' -keyout "$dir/test.key" -out "$dir/test.crt"
     expected=$("$openssl" x509 -in "$dir/test.crt" -outform DER | shasum -a 256 | awk '{print $1}')
@@ -94,7 +94,7 @@ sign() {
     /usr/bin/codesign --force --sign "$cn" --timestamp=none --identifier "$1" "$2"
 }
 for app in "$@"; do
-    sign com.reddawn.tailremote.shield "$app/Contents/Helpers/TailRemoteShield"
-    sign com.reddawn.tailremote.gateway "$app/Contents/Helpers/TailRemoteGateway"
-    sign com.reddawn.tailremote "$app"
+    sign org.eu.doufei.silkdesk.shield "$app/Contents/Helpers/SilkDeskShield"
+    sign org.eu.doufei.silkdesk.gateway "$app/Contents/Helpers/SilkDeskGateway"
+    sign org.eu.doufei.silkdesk "$app"
 done

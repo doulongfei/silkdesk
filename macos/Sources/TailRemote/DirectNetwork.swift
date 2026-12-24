@@ -418,7 +418,7 @@ enum SettingsStore {
             return URL(fileURLWithPath: override)
         }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appending(path: "TailRemote/settings.json")
+        return support.appending(path: "SilkDesk/settings.json")
     }
 
     static func loadDirectNetwork(

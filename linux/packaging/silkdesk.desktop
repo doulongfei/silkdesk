@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=TailRemote
+Name=SilkDesk
 Comment=Zero-client remote desktop over Tailscale
-Exec=/usr/bin/tailremote panel
-Icon=tailremote
-StartupWMClass=tailremote
+Exec=/usr/bin/silkdesk panel
+Icon=silkdesk
+StartupWMClass=silkdesk
 Terminal=false
 Categories=Network;RemoteAccess;

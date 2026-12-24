@@ -27,7 +27,7 @@ struct PrivacyPreferences: Equatable {
 
     static var picture: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TailRemote", isDirectory: true).appendingPathComponent("Privacy.jpg")
+            .appendingPathComponent("SilkDesk", isDirectory: true).appendingPathComponent("Privacy.jpg")
     }
 }
 

@@ -14,14 +14,14 @@ struct GatewayVault: Sendable {
     static func load(_ id: UUID, createKey: Bool, interactive: Bool) throws -> Self {
         let url = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                               appropriateFor: nil, create: createKey)
-            .appendingPathComponent("TailRemote/Gateway/" + id.uuidString, isDirectory: true)
+            .appendingPathComponent("SilkDesk/Gateway/" + id.uuidString, isDirectory: true)
         let pin = UserDefaults.standard.data(forKey: pinKey(id))
         if UserDefaults.standard.object(forKey: pinKey(id)) != nil && pin?.count != 32 {
             throw LANHTTPS.Failure("invalid-pin")
         }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.reddawn.tailremote.gateway",
+            kSecAttrService as String: "org.eu.doufei.silkdesk.gateway",
             kSecAttrAccount as String: id.uuidString
         ]
         var item: CFTypeRef?
@@ -56,7 +56,7 @@ struct GatewayVault: Sendable {
         let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         var create = query
         create[kSecValueData as String] = key
-        create[kSecAttrLabel as String] = "TailRemote LAN (\(id.uuidString.prefix(8)))"
+        create[kSecAttrLabel as String] = "SilkDesk LAN (\(id.uuidString.prefix(8)))"
         let status = SecItemAdd(create as CFDictionary, nil)
         guard status == errSecSuccess else { throw LANHTTPS.Failure(Self.keyError(status)) }
         return Self(directory: url, key: key)
@@ -71,7 +71,7 @@ struct GatewayVault: Sendable {
         }
     }
 
-    func check(restore: Bool, binary: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")) throws -> VaultReport {
+    func check(restore: Bool, binary: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SilkDeskGateway")) throws -> VaultReport {
         guard let pin else { throw LANHTTPS.Failure("invalid-pin") }
         let task = Process(), input = Pipe(), output = Pipe()
         task.executableURL = binary

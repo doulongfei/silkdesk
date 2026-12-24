@@ -33,7 +33,7 @@ enum GatewayHealthMonitor {
     static func checked(_ reply: GatewayReply, for plan: GatewayPlan) throws -> GatewayStatus {
         guard let root = reply.root, SecCertificateCreateWithData(nil, root as CFData) != nil,
               let list = reply.ready, !list.isEmpty else {
-            throw LANHTTPS.Failure("TailRemoteGateway · " + (reply.error ?? "invalid health response"))
+            throw LANHTTPS.Failure("SilkDeskGateway · " + (reply.error ?? "invalid health response"))
         }
         let active = plan.addresses.filter { list.contains($0.ip) }
         guard active.count == list.count else { throw LANHTTPS.Failure("Gateway address mismatch") }

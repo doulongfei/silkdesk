@@ -16,7 +16,7 @@ import (
 	"github.com/caddyserver/caddy/v2"
 	_ "github.com/caddyserver/caddy/v2/modules/caddypki"
 	_ "github.com/caddyserver/caddy/v2/modules/caddytls"
-	"github.com/doulongfei/tailremote/lan-gateway/internal/control"
+	"github.com/doulongfei/silkdesk/lan-gateway/internal/control"
 )
 
 func init() { caddy.RegisterModule(storageModule{}); caddy.RegisterModule(ingress{}) }

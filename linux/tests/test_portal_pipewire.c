@@ -259,7 +259,7 @@ static void test_virtual_restore_token_isolation(void) {
     TR_CHECK(strcmp(phys_path, virt_path) != 0);
 
     char cfg_dir[512];
-    snprintf(cfg_dir, sizeof(cfg_dir), "%s/tailremote", tmpdir);
+    snprintf(cfg_dir, sizeof(cfg_dir), "%s/silkdesk", tmpdir);
     TR_CHECK(mkdir(cfg_dir, 0700) == 0);
 
     TR_CHECK(tr_portal_token_save("phys-token-111"));

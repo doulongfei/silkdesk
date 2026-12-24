@@ -1,4 +1,4 @@
-name: Mac Immersive preview
+name: SilkDesk macOS Beta
 on:
   workflow_dispatch:
     inputs:
@@ -11,44 +11,23 @@ on:
         type: boolean
         default: false
   push:
-    branches: [main, lan-https]
+    branches: [main]
     paths:
       - '.github/workflows/mac-preview.yml'
+      - 'brand/**'
       - 'web/**'
       - 'macos/**'
       - 'lan-gateway/**'
       - 'tailrtc/**'
-      - 'tests/*.test.mjs'
-      - 'tests/macos/preview_fixture.sh'
+      - 'scripts/brand.py'
+      - 'scripts/sign-feed.mjs'
+      - 'scripts/minify-web.py'
 permissions:
   contents: read
 jobs:
-  signing-fixture:
-    if: github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]')
-    runs-on: macos-26-intel
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Test signing, mounted upgrades and negative cases with disposable keys
-        run: |
-          export PREVIEW_OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
-          test -x "$PREVIEW_OPENSSL"
-          bash tests/macos/preview_fixture.sh
-  viewer-smoke:
-    if: github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Run browser regression tests before promoting the signed build
-        run: python3 tests/web_smoke.py
   package:
-    if: github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lan-https' && github.event_name == 'push' && contains(github.event.head_commit.message, '[signing-test]'))
-    environment: ${{ github.ref == 'refs/heads/main' && 'mac-preview-signing' || 'mac-preview-fixture' }}
+    if: github.repository == 'doulongfei/silkdesk' && github.ref == 'refs/heads/main'
+    environment: silkdesk-signing
     env:
       PAIR: ${{ inputs.pair || contains(github.event.head_commit.message, '[permission-pair]') }}
     runs-on: ${{ (inputs.cross || contains(github.event.head_commit.message, '[cross-arm64]')) && 'macos-26-intel' || 'macos-26' }}
@@ -57,6 +36,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Verify beta identity
+        run: |
+          python3 scripts/brand.py --check
+          test "$(node -p "require('./brand/product.json').channel")" = beta
+          echo "VERSION=$(node -p "require('./brand/product.json').version")" >> "$GITHUB_ENV"
       - name: Locate OpenSSL before using any credentials
         run: |
           tool="$(brew --prefix openssl@3)/bin/openssl"
@@ -108,19 +92,18 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/tools" --no-save --ignore-scripts "esbuild@$ESBUILD_VERSION"
           export ESBUILD_PATH="$RUNNER_TEMP/tools/node_modules/.bin/esbuild"
           ./tailrtc/scripts/build_mbedtls_min.sh
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 2.4.0' macos/Packaging/Info.plist
           labels=(A)
           if [[ "$PAIR" == true ]]; then labels+=(B); fi
           revision=0
           for label in "${labels[@]}"; do
             revision=$((revision+1))
             echo "Compiling preview $GITHUB_RUN_NUMBER$label"
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 240.$GITHUB_RUN_NUMBER.$revision" macos/Packaging/Info.plist
-            /usr/libexec/PlistBuddy -c "Delete :TailRemotePreview" macos/Packaging/Info.plist 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :TailRemotePreview string $GITHUB_RUN_NUMBER$label" macos/Packaging/Info.plist
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion 1.$GITHUB_RUN_NUMBER.$revision" macos/Packaging/Info.plist
+            /usr/libexec/PlistBuddy -c "Delete :SilkDeskPreview" macos/Packaging/Info.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :SilkDeskPreview string $GITHUB_RUN_NUMBER$label" macos/Packaging/Info.plist
             if [[ $label == B ]]; then rm -rf macos/.build; fi
             ./macos/build.sh --release
-            ditto macos/.build/TailRemote.app "$RUNNER_TEMP/preview-$label/TailRemote.app"
+            ditto macos/.build/SilkDesk.app "$RUNNER_TEMP/preview-$label/SilkDesk.app"
           done
       - name: Seal all three executables and discard temporary keychain
         timeout-minutes: 4
@@ -128,22 +111,22 @@ jobs:
           PREVIEW_P12: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12 || '' }}
           PREVIEW_P12_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12_PASSWORD || '' }}
         run: |
-          apps=("$RUNNER_TEMP/preview-A/TailRemote.app")
-          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/TailRemote.app"); fi
+          apps=("$RUNNER_TEMP/preview-A/SilkDesk.app")
+          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/SilkDesk.app"); fi
           bash macos/preview-sign.sh "${apps[@]}"
       - name: Check signatures without access to signing credentials
         run: |
-          apps=("$RUNNER_TEMP/preview-A/TailRemote.app")
-          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/TailRemote.app"); fi
+          apps=("$RUNNER_TEMP/preview-A/SilkDesk.app")
+          if [[ "$PAIR" == true ]]; then apps+=("$RUNNER_TEMP/preview-B/SilkDesk.app"); fi
           bash macos/preview-verify.sh "$(cat "$RUNNER_TEMP/expected-leaf")" "${apps[@]}"
       - name: Verify LAN and keyboard assets, executable and launch
         run: |
           set -euo pipefail
-          for app in "$RUNNER_TEMP"/preview-*/TailRemote.app; do
-            bin="$app/Contents/MacOS/TailRemote"
+          for app in "$RUNNER_TEMP"/preview-*/SilkDesk.app; do
+            bin="$app/Contents/MacOS/SilkDesk"
             codesign --verify --deep --strict --verbose=2 "$app"
             test "$(xcrun lipo -archs "$bin")" = arm64
-            grep -F -q 'tailremote.desktopKeys' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'silkdesk.desktopKeys' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'lanPerformance' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'framesCaptured' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'lockedScreen' "$app/Contents/Resources/Web/index.html"
@@ -152,10 +135,10 @@ jobs:
             grep -F -q 'keyboardButton' "$app/Contents/Resources/Web/index.html"
             grep -F -q 'symmetricKeys' "$app/Contents/Resources/Web/"*.js
             test -s "$app/Contents/Resources/Web/icon-512.png"
-            grep -F -q 'tailremote.desktopKeys.v2' "$app/Contents/Resources/Web/"*.js
+            grep -F -q 'silkdesk.desktopKeys.v2' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'temporaryCapture' "$app/Contents/Resources/Web/"*.js
             grep -F -q 'onceControl' "$app/Contents/Resources/Web/"*.js
-            helper="$app/Contents/Helpers/TailRemoteGateway"
+            helper="$app/Contents/Helpers/SilkDeskGateway"
             test -x "$helper"
             test "$(xcrun lipo -archs "$helper")" = arm64
             codesign --verify --strict "$helper"
@@ -182,10 +165,23 @@ jobs:
           labels=(A)
           if [[ "$PAIR" == true ]]; then labels+=(B); fi
           bash macos/preview-package.sh "${labels[@]}"
+      - name: Package the checked app for in-app updates
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/preview-A"
+          ditto -c -k --keepParent SilkDesk.app "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-arm64.zip"
+          ditto -x -k "$GITHUB_WORKSPACE/dist/SilkDesk-$VERSION-arm64.zip" "$RUNNER_TEMP/ota"
+          cd "$GITHUB_WORKSPACE"
+          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$RUNNER_TEMP/ota/SilkDesk.app"
+          diff -qr "$RUNNER_TEMP/preview-A/SilkDesk.app" "$RUNNER_TEMP/ota/SilkDesk.app"
+      - name: Sign and verify Beta metadata
+        env:
+          SILKDESK_UPDATE_KEY: ${{ secrets.SILKDESK_UPDATE_KEY }}
+        run: node scripts/sign-feed.mjs sign dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.ref == 'refs/heads/main'
         with:
-          name: TailRemote-Permissions-arm64
-          path: dist/*.dmg*
+          name: SilkDesk-Beta-arm64
+          path: dist/*
           if-no-files-found: error
           compression-level: 0

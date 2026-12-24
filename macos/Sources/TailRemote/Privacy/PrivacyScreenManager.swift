@@ -44,7 +44,7 @@ final class PrivacyScreenManager {
     private let output = OutputMute()
     private let recovery = LocalShieldRecovery()
     weak var engine: MediaEngine?
-    private let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteShield")
+    private let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SilkDeskShield")
     var installed: Bool { FileManager.default.isExecutableFile(atPath: executable.path) }
 
     var exclusion: PrivacyExclusion? {

@@ -162,7 +162,7 @@ test('a missing helper cannot silently erase the protection required by a Tailne
     else delete globalThis.sessionStorage;
   });
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true,
-    value: { getItem: key => key === 'tailremote.cover' ? '1' : null } });
+    value: { getItem: key => key === 'silkdesk.cover' ? '1' : null } });
   assert.equal(requiresCover({ privacyScreen: false }), true);
   assert.equal(requiresCover({ privacyScreen: true }), true);
   assert.equal(requiresCover({ directLoginID: 'another-login' }), false);

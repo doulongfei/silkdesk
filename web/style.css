@@ -2163,3 +2163,5 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 @media(max-width: 720px) {
   #toolbar #privacyButton span { display: none; }
 }
+
+.sourceLink{font:500 12px/1.4 system-ui;color:#95dfef;text-decoration:underline;text-underline-offset:3px;pointer-events:auto}

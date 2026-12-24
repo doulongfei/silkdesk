@@ -447,7 +447,7 @@ void tr_host_handle_device(tr_host_t *host, tailhttp_conn_t *conn,
     tr_jb_t jb;
     tr_jb_init(&jb, 256);
     tr_jb_obj_begin(&jb);
-    tr_jb_kv_str(&jb, "service", "tailremote");
+    tr_jb_kv_str(&jb, "service", "silkdesk");
     tr_jb_kv_str(&jb, "name", hostname);
     tr_jb_kv_str(&jb, "deviceType", host->device_type ? host->device_type : "desktop");
     tr_jb_kv_str(&jb, "language", "en");

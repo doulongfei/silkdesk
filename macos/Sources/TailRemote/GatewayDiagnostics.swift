@@ -13,7 +13,7 @@ enum GatewayFault {
     // Never forward arbitrary filesystem or process errors through diagnostics.
     static func code(_ raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "none" }
-        let prefix = "TailRemoteGateway · "
+        let prefix = "SilkDeskGateway · "
         let value = raw.hasPrefix(prefix) ? String(raw.dropFirst(prefix.count)) : raw
         if persistent.contains(value) || ["addresses", "bind", "reload", "listener-or-key",
            "certificate", "backend", "tls-check", "helper-error", "configuration"].contains(value) { return value }

@@ -68,7 +68,7 @@ struct UpdateManifest: Sendable {
         let rawVersion = (dict["version"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let topVersion = rawVersion?.isEmpty == false ? rawVersion : nil
         guard let rawPlatforms = dict["platforms"] as? [String: Any] else {
-            throw NSError(domain: "TailRemoteUpdater", code: 1, userInfo: [
+            throw NSError(domain: "SilkDeskUpdater", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Invalid update manifest."
             ])
         }
@@ -77,7 +77,7 @@ struct UpdateManifest: Sendable {
             if let obj = v as? [String: Any], let asset = PlatformAsset(dictionary: obj) { parsedPlatforms[k] = asset }
         }
         guard topVersion != nil || parsedPlatforms.values.contains(where: { $0.version != nil }) else {
-            throw NSError(domain: "TailRemoteUpdater", code: 1, userInfo: [
+            throw NSError(domain: "SilkDeskUpdater", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Invalid update manifest."
             ])
         }
@@ -110,45 +110,38 @@ struct UpdateRelease: Equatable, Sendable {
     let sha256: String
 }
 
+// Accept the actual release grammar only. A stable release sorts after
+// every beta of the same numeric version. Compare beta counters numerically.
 enum SemVer {
     static func parseStrict(_ raw: String) -> [Int]? {
-        var cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.hasPrefix("v") || cleaned.hasPrefix("V") {
-            cleaned.removeFirst()
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.first == "v" || value.first == "V" { value.removeFirst() }
+        let parts = value.components(separatedBy: "-beta.")
+        guard parts.count <= 2 else { return nil }
+        func number(_ str: String) -> Int? {
+            guard !str.isEmpty, str.utf8.allSatisfy({ (48...57).contains($0) }),
+                  str == "0" || str.first != "0" else { return nil }
+            return Int(str)
         }
-        if let suffixStart = cleaned.firstIndex(where: { $0 == "-" || $0 == "+" }) {
-            cleaned = String(cleaned[..<suffixStart])
-        }
-        guard !cleaned.isEmpty else { return nil }
-        let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
-        guard !parts.isEmpty else { return nil }
-        var numbers: [Int] = []
-        numbers.reserveCapacity(parts.count)
-        for part in parts {
-            guard !part.isEmpty,
-                  part.allSatisfy({ $0 >= "0" && $0 <= "9" }),
-                  let value = Int(part), value >= 0 else {
-                return nil
-            }
-            numbers.append(value)
-        }
-        return numbers
+        let core = parts[0].components(separatedBy: ".")
+        guard core.count == 3 else { return nil }
+        var order = core.compactMap(number)
+        guard order.count == 3 else { return nil }
+        if parts.count == 2 {
+            guard let n = number(parts[1]), n > 0 else { return nil }
+            order += [0, n]
+        } else { order += [1, 0] }
+        return order
     }
 
     static func isNewer(_ remote: String, than local: String) -> Bool {
         guard let r = parseStrict(remote), let l = parseStrict(local) else { return false }
-        let count = max(r.count, l.count)
-        for i in 0..<count {
-            let rv = i < r.count ? r[i] : 0
-            let lv = i < l.count ? l[i] : 0
-            if rv != lv { return rv > lv }
-        }
-        return false
+        return l.lexicographicallyPrecedes(r)
     }
 }
 
 struct InstalledAppBundle: Equatable, Sendable {
-    static let expectedBundleIdentifier = "com.reddawn.tailremote"
+    static let expectedBundleIdentifier = Product.bundleID
     static let expectedPackageType = "APPL"
 
     let bundleURL: URL
@@ -231,7 +224,7 @@ struct InstalledAppBundle: Equatable, Sendable {
         }
         let execURL = macosURL.appendingPathComponent(bundleExec, isDirectory: false)
         guard lstatMode(execURL.path) == S_IFREG else { return nil }
-        guard let rawVersion = (plist["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let rawVersion = ((plist["SilkDeskVersion"] ?? plist["CFBundleShortVersionString"]) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
               SemVer.parseStrict(rawVersion) != nil else {
             return nil
         }

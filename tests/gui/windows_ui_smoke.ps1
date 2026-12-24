@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ExePath = (Join-Path $env:LOCALAPPDATA 'TailRemoteBuild\build-x64\Release\TailRemote.exe'),
+    [string]$ExePath = (Join-Path $env:LOCALAPPDATA 'SilkDeskBuild\build-x64\Release\SilkDesk.exe'),
     [int]$Seed = 133742,
     [int]$FuzzActions = 220,
     [int]$LeakCycles = 20,
@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path -LiteralPath $ExePath)) {
-    throw "Release TailRemote.exe not found at: $ExePath"
+    throw "Release SilkDesk.exe not found at: $ExePath"
 }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
 
@@ -634,11 +634,11 @@ function Start-IsolatedPanel {
     $proc = [System.Diagnostics.Process]::Start($psi)
     if (-not $proc) { throw "Failed to launch $ExePath --panel" }
     try {
-        $hwnd = Wait-Until -Label 'TailRemote.NativePanel window' -TimeoutMs 5000 -Condition {
+        $hwnd = Wait-Until -Label 'SilkDesk.NativePanel window' -TimeoutMs 5000 -Condition {
             if ($proc.HasExited) {
-                throw "TailRemote.exe exited prematurely during startup (exit code 0x$($proc.ExitCode.ToString('X8')))"
+                throw "SilkDesk.exe exited prematurely during startup (exit code 0x$($proc.ExitCode.ToString('X8')))"
             }
-            $h = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.NativePanel')
+            $h = [WinGuiHarness]::FindWindowForPid($proc.Id, 'SilkDesk.NativePanel')
             if ($h -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($h)) { return $h }
             return $null
         }
@@ -667,12 +667,12 @@ function Close-IsolatedPanel {
         if (-not $proc.WaitForExit(4000)) {
             $proc.Kill()
             $proc.WaitForExit(2000) | Out-Null
-            throw "TailRemote.exe did not exit cleanly within 4s"
+            throw "SilkDesk.exe did not exit cleanly within 4s"
         }
     }
     $code = $proc.ExitCode
     if ($code -ne 0) {
-        throw "TailRemote.exe exited with non-zero code: $code (0x$($code.ToString('X8')))"
+        throw "SilkDesk.exe exited with non-zero code: $code (0x$($code.ToString('X8')))"
     }
 }
 
@@ -693,11 +693,11 @@ try {
         throw "Expected 0 child HWNDs in single-surface D2D panel, got $childCount"
     }
     if (-not [WinGuiHarness]::IsPerMonitorV2($hwnd)) {
-        throw "Expected PerMonitorV2 DPI awareness on TailRemote.NativePanel"
+        throw "Expected PerMonitorV2 DPI awareness on SilkDesk.NativePanel"
     }
     $rootAid = $uia.GetRootAutomationId($hwnd)
-    if ($rootAid -ne 'TailRemotePanel') {
-        throw "Expected UIA root AutomationId 'TailRemotePanel', got '$rootAid'"
+    if ($rootAid -ne 'SilkDeskPanel') {
+        throw "Expected UIA root AutomationId 'SilkDeskPanel', got '$rootAid'"
     }
 
     $snap = Wait-Until -Label 'UIA controls ready' -TimeoutMs 5000 -Condition {
@@ -757,7 +757,7 @@ try {
     $dupPsi.EnvironmentVariables['TAILREMOTE_PANEL_PORT'] = "$($server.Port)"
     $dupProc = [System.Diagnostics.Process]::Start($dupPsi)
     if (-not $dupProc) {
-        throw "Failed to launch duplicate TailRemote.exe --panel"
+        throw "Failed to launch duplicate SilkDesk.exe --panel"
     }
     try {
         if (-not $dupProc.WaitForExit(3000)) {
@@ -787,15 +787,15 @@ try {
     $openClosePopover = {
         param([int]$TargetPid, [IntPtr]$PanelHwnd)
         [void]$uia.Invoke($PanelHwnd, 'DirPortPill')
-        $pop = Wait-Until -Label 'TailRemote.PortPopover open' -TimeoutMs 2500 -Condition {
-            $p = [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.PortPopover')
+        $pop = Wait-Until -Label 'SilkDesk.PortPopover open' -TimeoutMs 2500 -Condition {
+            $p = [WinGuiHarness]::FindWindowForPid($TargetPid, 'SilkDesk.PortPopover')
             if ($p -ne [IntPtr]::Zero -and [WinGuiHarness]::IsWindowVisible($p)) { return $p }
             return $null
         }
         [void][WinGuiHarness]::PingWindow($pop, 2000)
         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
-        Wait-Until -Label 'TailRemote.PortPopover close' -TimeoutMs 2500 -Condition {
-            return [WinGuiHarness]::FindWindowForPid($TargetPid, 'TailRemote.PortPopover') -eq [IntPtr]::Zero
+        Wait-Until -Label 'SilkDesk.PortPopover close' -TimeoutMs 2500 -Condition {
+            return [WinGuiHarness]::FindWindowForPid($TargetPid, 'SilkDesk.PortPopover') -eq [IntPtr]::Zero
         } | Out-Null
     }
 
@@ -906,7 +906,7 @@ try {
                 $s = $uia.Snapshot($hwnd)
                 if ($s.ContainsKey('DirPortPill') -and $s['DirPortPill'].Enabled) {
                     [void]$uia.Invoke($hwnd, 'DirPortPill')
-                    $pop = [WinGuiHarness]::FindWindowForPid($proc.Id, 'TailRemote.PortPopover')
+                    $pop = [WinGuiHarness]::FindWindowForPid($proc.Id, 'SilkDesk.PortPopover')
                     if ($pop -ne [IntPtr]::Zero) {
                         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
                     }
@@ -958,7 +958,7 @@ try {
             $reopenCount++
         }
         if (($i % 25) -eq 0) {
-            $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.PortPopover')
+            $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'SilkDesk.PortPopover')
             if ($pop -ne [IntPtr]::Zero) {
                 [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
             }
@@ -968,7 +968,7 @@ try {
         }
     }
 
-    $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'TailRemote.PortPopover')
+    $pop = [WinGuiHarness]::FindWindowForPid($activeSession.Proc.Id, 'SilkDesk.PortPopover')
     if ($pop -ne [IntPtr]::Zero) {
         [void][WinGuiHarness]::PostMessageW($pop, [WinGuiHarness]::WM_CLOSE, [IntPtr]::Zero, [IntPtr]::Zero)
     }

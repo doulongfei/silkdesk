@@ -133,7 +133,7 @@ void tr_host_handle_peers(tr_host_t *host, tailhttp_conn_t *conn, const tailhttp
             continue;
         }
         const char *svc = tr_jv_str(tr_jv_get(root, "service"), "");
-        if (strcmp(svc, "tailremote") != 0) {
+        if (strcmp(svc, "silkdesk") != 0) {
             tr_json_free(root);
             continue;
         }

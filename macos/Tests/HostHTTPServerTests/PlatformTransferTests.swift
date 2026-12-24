@@ -115,7 +115,7 @@ final class PlatformTransferTests: XCTestCase {
 
     func testPollEmitsMultiFileClipboardBatchAndSkipsDirsAndEmptyFiles() throws {
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tailremote-multi-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("silkdesk-multi-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
@@ -208,7 +208,7 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertNil(PlatformTransfer.parseSafeRelativePath("dir/\u{202E}", percentDecode: false))
 
         let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tailremote-bidi-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("silkdesk-bidi-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 

@@ -117,7 +117,7 @@ void tr_panel_theme_from_portal(tr_desktop_env_t desktop,
 
     if (want_light) {
         out->detected = true;
-        snprintf(out->theme_name, sizeof(out->theme_name), "%s", "TailRemote Light");
+        snprintf(out->theme_name, sizeof(out->theme_name), "%s", "SilkDesk Light");
         snprintf(out->bg, sizeof(out->bg), "%s", "#F5F6F8");
         snprintf(out->fg, sizeof(out->fg), "%s", "#111827");
         snprintf(out->accent, sizeof(out->accent), "%s", "#1D6CE0");
@@ -129,7 +129,7 @@ void tr_panel_theme_from_portal(tr_desktop_env_t desktop,
         }
     } else if (use_accent) {
         out->detected = true;
-        snprintf(out->theme_name, sizeof(out->theme_name), "%s", "TailRemote Dark");
+        snprintf(out->theme_name, sizeof(out->theme_name), "%s", "SilkDesk Dark");
         snprintf(out->bg, sizeof(out->bg), "%s", "#121316");
         snprintf(out->fg, sizeof(out->fg), "%s", "#F4F5F7");
         format_rgb_hex(portal->accent_r, portal->accent_g, portal->accent_b, out->accent);

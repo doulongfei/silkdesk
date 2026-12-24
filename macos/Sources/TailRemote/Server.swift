@@ -142,9 +142,9 @@ actor HostHTTPServer {
     private var remoteOrigin: String?
     private var remoteAvailable = false
 
-    /// Thread-safe lazily-cached 180×180 PNG rendered once from `TailRemote.icns` in the app bundle.
+    /// Thread-safe lazily-cached 180×180 PNG rendered once from `SilkDesk.icns` in the app bundle.
     static let cachedAppleTouchIconPNG: Data? = {
-        guard let url = Bundle.main.url(forResource: "TailRemote", withExtension: "icns") else {
+        guard let url = Bundle.main.url(forResource: "SilkDesk", withExtension: "icns") else {
             return nil
         }
         return renderAppleTouchIconPNG(from: url)
@@ -316,7 +316,7 @@ actor HostHTTPServer {
             do { try await newServer.run { request in await self.httpResponseDirect(to: request) } }
             catch is CancellationError { }
             catch {
-                NSLog("TailRemote Direct HTTP: %@", error.localizedDescription)
+                NSLog("SilkDesk Direct HTTP: %@", error.localizedDescription)
             }
         }
         do {
@@ -374,7 +374,7 @@ actor HostHTTPServer {
                     await self.httpResponseDirect(to: request, tlsAuthority: config.authority)
                 }
             } catch is CancellationError {} catch {
-                NSLog("TailRemote HTTPS: %@", error.localizedDescription)
+                NSLog("SilkDesk HTTPS: %@", error.localizedDescription)
             }
         }
         do {
@@ -533,7 +533,7 @@ actor HostHTTPServer {
         if !local && !remoteAvailable {
             if request.path.hasPrefix("/api/") && request.method != "GET",
                !originMatches(headers["origin"], expected: origin) {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from SilkDesk.", status: 403)
             }
             return .error(
                 TSAccess.AccessError.reconnecting.errorDescription ?? "Tailscale is reconnecting...",
@@ -693,7 +693,7 @@ actor HostHTTPServer {
         }
         if request.path == "/api/files/upload" && request.method == "POST" {
             guard originMatches(request.headers["origin"], expected: origin) else {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from SilkDesk.", status: 403)
             }
             return await handleFileUpload(request, authorized: authorized)
         }
@@ -704,7 +704,7 @@ actor HostHTTPServer {
         }
         if request.path.hasPrefix("/api/") {
             if request.method != "GET" && !originMatches(request.headers["origin"], expected: origin) {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from SilkDesk.", status: 403)
             }
             // JSON can encode each clipboard byte as a six-byte Unicode escape.
             let maxBytes = request.path == "/api/clipboard" ? (12 * 1024 * 1024 + 4096) : (512 * 1024)

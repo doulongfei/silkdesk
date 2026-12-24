@@ -169,7 +169,7 @@ export function installLock({ api, t, shutdown, privacy, verified }) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (locked) void inspect(); else void watch.tick(true); } });
   window.addEventListener('online', () => { if (locked) void inspect(); else void watch.tick(true); });
   window.addEventListener('pageshow', () => void watch.tick(true));
-  window.addEventListener('tailremote:locked', show);
+  window.addEventListener('silkdesk:locked', show);
   return {
     get locked() { return locked; },
     get shielded() { return locked || guard.open; },

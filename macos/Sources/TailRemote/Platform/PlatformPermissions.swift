@@ -32,7 +32,7 @@ enum PlatformPermissions {
     // Reconnect and capture recovery are never permission-request paths.
     static func requireScreenAccess() throws {
         guard CGPreflightScreenCaptureAccess() else {
-            throw MediaError("Enable Screen Recording in TailRemote on the Mac before connecting.")
+            throw MediaError("Enable Screen Recording in SilkDesk on the Mac before connecting.")
         }
     }
 

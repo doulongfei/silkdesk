@@ -311,7 +311,7 @@ void tr_panel_render(const tr_gfx_t *g, cairo_t *cr, double scale_x, double scal
         tr_text_style_t f_empty = f_hint;
         f_empty.align = TR_PANGO_ALIGN_CENTER;
         tr_panel_draw_text_box(g, cr,
-                               st->peers_scanning ? "Scanning devices..." : "No TailRemote devices found",
+                               st->peers_scanning ? "Scanning devices..." : "No SilkDesk devices found",
                                l->peers_card.x + 16.0, l->peers_card.y + l->peers_card.h * 0.5 - 12.0,
                                l->peers_card.w - 32.0, 24.0, &f_empty, pal->fg_muted);
     } else {

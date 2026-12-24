@@ -543,6 +543,18 @@ def _minify_dir(web_dir: str, use_esbuild: bool = True, export_i18n_dir: str | N
             return 1
         if export_i18n_dir:
             _export_i18n_packs(packs, export_i18n_dir)
+        # Ship translations in the local viewer. No CDN request or dependency on
+        # the availability of a third-party server on an isolated network.
+        module = os.path.join(web_dir, "i18n.js")
+        if os.path.isfile(module):
+            with open(module, encoding="utf-8") as f:
+                js = f.read()
+            marker = "const bundledLocales = {};"
+            if js.count(marker) != 1:
+                raise ValueError("Missing local translation insertion point")
+            translated = {k: json.loads(v) for k, v in packs.items()}
+            with open(module, "w", encoding="utf-8") as f:
+                f.write(js.replace(marker, "const bundledLocales = " + json.dumps(translated, ensure_ascii=False) + ";"))
         shutil.rmtree(i18n_dir)
 
     bundled_js = False

@@ -50,11 +50,11 @@ static const struct wl_buffer_listener g_buffer_listener = {
 static int create_shm_fd(size_t size) {
     int fd = -1;
 #ifdef SYS_memfd_create
-    fd = (int)syscall(SYS_memfd_create, "tailremote-panel", 1U /* MFD_CLOEXEC */);
+    fd = (int)syscall(SYS_memfd_create, "silkdesk-panel", 1U /* MFD_CLOEXEC */);
 #endif
     if (fd < 0) {
         char name[64];
-        snprintf(name, sizeof(name), "/tailremote-panel-%d-%ld", (int)getpid(), (long)tr_panel_monotonic_ms());
+        snprintf(name, sizeof(name), "/silkdesk-panel-%d-%ld", (int)getpid(), (long)tr_panel_monotonic_ms());
         fd = shm_open(name, O_RDWR | O_CREAT | O_EXCL, 0600);
         if (fd >= 0) {
             shm_unlink(name);
@@ -329,8 +329,8 @@ bool tr_panel_wayland_create_window(tr_wl_panel_t *p) {
     p->xdg_toplevel = xdg_surface_get_toplevel(p->xdg_surface);
     if (!p->xdg_toplevel) return false;
     xdg_toplevel_add_listener(p->xdg_toplevel, &tr_panel_xdg_toplevel_listener, p);
-    xdg_toplevel_set_title(p->xdg_toplevel, "TailRemote");
-    xdg_toplevel_set_app_id(p->xdg_toplevel, "tailremote");
+    xdg_toplevel_set_title(p->xdg_toplevel, "SilkDesk");
+    xdg_toplevel_set_app_id(p->xdg_toplevel, "silkdesk");
     p->pref_w = 0;
     p->pref_h = 0;
     tr_panel_sync_size_limits(p);
@@ -426,7 +426,7 @@ int tr_panel_run(const tr_panel_config_t *cfg) {
     p.wd_theme = -1;
 
     if (!tr_panel_gfx_load(&p.gfx)) {
-        fprintf(stderr, "TailRemote Hub UI requires libcairo.so.2 (install cairo + pango).\n");
+        fprintf(stderr, "SilkDesk Hub UI requires libcairo.so.2 (install cairo + pango).\n");
         return 1;
     }
 

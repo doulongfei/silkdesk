@@ -194,7 +194,7 @@ final class LANHTTPSMenu: NSObject {
         guard let root else { return }
         let fingerprint = SHA256.hash(data: root).map { String(format: "%02X", $0) }.joined()
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "TailRemote-Root-\(fingerprint.prefix(8)).cer"
+        panel.nameFieldStringValue = "SilkDesk-Root-\(fingerprint.prefix(8)).cer"
         panel.message = tr("Verify before trusting. Public certificate only.", "安装前请核对指纹。仅导出公开根证书。") + "\nSHA-256  " + fingerprint
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try root.write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
@@ -254,7 +254,7 @@ final class LANHTTPSMenu: NSObject {
     @objc private func exportCertificate() {
         guard let active else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "TailRemote-\(active.host).cer"
+        panel.nameFieldStringValue = "SilkDesk-\(active.host).cer"
         panel.message = "\(active.url)\nSHA-256  \(active.fingerprint)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try active.certificates[0].write(to: url, options: .atomic) }

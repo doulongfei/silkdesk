@@ -24,7 +24,7 @@ final class MediaTransportTests: XCTestCase {
     override class func tearDown() {
         let header = """
         ================================================================================
-        TailRemote Media Transport Scorecard (Backend: tailrtc)
+        SilkDesk Media Transport Scorecard (Backend: tailrtc)
         ================================================================================
         """
         print("\n" + header)
@@ -258,7 +258,7 @@ final class MediaTransportTests: XCTestCase {
         XCTAssertGreaterThan(collector.latencyP50Ms, 0.0, "Expected positive capture-to-render latency")
         XCTAssertLessThan(collector.latencyP95Ms, 150.0, "Expected clean LAN p95 capture-to-render latency < 150 ms, got \(collector.latencyP95Ms)")
         XCTAssertGreaterThan(framesEncoded, 0)
-        XCTAssertEqual(encoderName, "VideoToolbox Low Latency", "Expected TailRemote VideoToolbox Low Latency encoder, got \(encoderName)")
+        XCTAssertEqual(encoderName, "VideoToolbox Low Latency", "Expected SilkDesk VideoToolbox Low Latency encoder, got \(encoderName)")
         XCTAssertTrue(inbound.videoCodecMime.lowercased().contains("h264"), "Expected H264 codec, got \(inbound.videoCodecMime)")
 
         recordScore(String(
@@ -352,7 +352,7 @@ final class MediaTransportTests: XCTestCase {
         XCTAssertEqual(receivedSmall, hostToClient)
 
         // 64 KiB escaped JSON clipboard payload + ordering sentinel
-        let rawBody = String(repeating: #"Line \"quoted\" \n TailRemote-Clip-0123456789ABCDEF "#, count: 1400)
+        let rawBody = String(repeating: #"Line \"quoted\" \n SilkDesk-Clip-0123456789ABCDEF "#, count: 1400)
         let clipboardDict: [String: Any] = ["type": "clipboard", "text": rawBody]
         let clipboardJSONData = try JSONSerialization.data(withJSONObject: clipboardDict)
         let clipboardPayload = String(decoding: clipboardJSONData, as: UTF8.self)

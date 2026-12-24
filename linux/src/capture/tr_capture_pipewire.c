@@ -404,7 +404,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
     atomic_init(&pw->has_loop_tid, false);
     tr_pw_cursor_state_init(&pw->cursor, show_cursor);
 
-    pw->loop = pw_thread_loop_new("tailremote-pw-cap", NULL);
+    pw->loop = pw_thread_loop_new("silkdesk-pw-cap", NULL);
     if (!pw->loop) {
         close(pw_fd);
         tr_pw_cursor_state_destroy(&pw->cursor);
@@ -435,7 +435,7 @@ tr_capture_pw_t *tr_capture_pw_create_ex(tr_portal_session_t *portal,
         PW_KEY_MEDIA_CATEGORY, "Capture",
         PW_KEY_MEDIA_ROLE, "Screen",
         NULL);
-    pw->stream = pw_stream_new(pw->core, "tailremote-screencast", props);
+    pw->stream = pw_stream_new(pw->core, "silkdesk-screencast", props);
     if (!pw->stream) {
         goto fail_locked;
     }

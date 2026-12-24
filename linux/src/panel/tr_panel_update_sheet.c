@@ -251,7 +251,7 @@ void tr_panel_draw_update_sheet(const tr_gfx_t *g, cairo_t *cr,
     double tx = card.x + pad + 28.0;
     double tw = card.x + card.w - pad - tx;
     char title[96];
-    snprintf(title, sizeof(title), "TailRemote v%s",
+    snprintf(title, sizeof(title), "SilkDesk v%s",
              st->update_latest[0] ? st->update_latest : TAILREMOTE_VERSION);
     tr_panel_draw_text_box(g, cr, title, tx, card.y + pad, tw, 22.0, &f_title, pal->fg);
 
@@ -260,7 +260,7 @@ void tr_panel_draw_update_sheet(const tr_gfx_t *g, cairo_t *cr,
 
     const char *notes = st->update_notes[0]
                             ? st->update_notes
-                            : "A new version of TailRemote is ready to install.";
+                            : "A new version of SilkDesk is ready to install.";
     double notes_y = div_y + 10.0;
     double notes_h = l->update_sheet_now_btn.y - notes_y - 12.0;
     draw_wrapped_text(g, cr, notes, card.x + pad, notes_y, card.w - 2.0 * pad, notes_h,

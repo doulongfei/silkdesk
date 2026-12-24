@@ -22,7 +22,7 @@ actor AccessCode {
     init(binary: URL? = nil) {
         self.binary = binary ?? ProcessInfo.processInfo.environment["TR_GATEWAY_TEST_BINARY"]
             .flatMap { path in Bundle.main.bundleURL.pathExtension == "app" ? nil : URL(fileURLWithPath: path) }
-            ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")
+            ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SilkDeskGateway")
     }
 
     func process(_ value: String, against record: String = "") throws -> String {

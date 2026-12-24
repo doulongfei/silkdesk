@@ -120,9 +120,9 @@ extension HostHTTPServer {
                     (zh ? "继续将结束当前浏览器的登录，并切换到邀请会话。" : "Continuing ends this browser’s current login and replaces it with the invited session.")
                 let html = """
                 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>TailRemote</title><style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:17px system-ui;margin:18vh auto;padding:24px;max-width:26em}
+                <title>SilkDesk</title><style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:17px system-ui;margin:18vh auto;padding:24px;max-width:26em}
                 h1{font-size:24px}p{line-height:1.6}button{background:#0864ca;border:0;border-radius:10px;color:white;font:inherit;padding:12px 22px;cursor:pointer}</style>
-                <main>TailRemote<h1>\(title)</h1><p>\(warning)</p>
+                <main>SilkDesk<h1>\(title)</h1><p>\(warning)</p>
                 <form method="post"><input type="hidden" name="login" value="\(active?.id.uuidString ?? "none")">
                 <button type="submit">\(zh ? "确认连接" : "Confirm connection")</button></form></main>
                 """
@@ -198,7 +198,7 @@ extension HostHTTPServer {
         // Handle POST /api/auth before checking cookie.
         if request.path == "/api/auth" && request.method == "POST" {
             guard originMatches(headers["origin"], expected: origin) else {
-                return .error("Open this action from TailRemote.", status: 403)
+                return .error("Open this action from SilkDesk.", status: 403)
             }
             return await handleDirectAuth(request, peerIP: peerIP, secure: secure, scope: scope)
         }

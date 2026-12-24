@@ -90,16 +90,7 @@ static void syncPeerNameTooltip(int idx) {
 }
 
 void openTroubleshootingDocs() {
-    const wchar_t *path = L"/docs#troubleshooting";
-    if (model.language == "zh-Hans") path = L"/zh/docs#troubleshooting";
-    else if (model.language == "zh-Hant") path = L"/zh-tw/docs#troubleshooting";
-    else if (model.language == "ja") path = L"/ja/docs#troubleshooting";
-    else if (model.language == "ko") path = L"/ko/docs#troubleshooting";
-    else if (model.language == "de") path = L"/de/docs#troubleshooting";
-    else if (model.language == "fr") path = L"/fr/docs#troubleshooting";
-    else if (model.language == "es") path = L"/es/docs#troubleshooting";
-    else if (model.language == "pt") path = L"/pt/docs#troubleshooting";
-    std::wstring url = std::wstring(L"https://tailremote.com") + path;
+    const std::wstring url = L"https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md";
     openUrl(url);
 }
 
@@ -447,8 +438,8 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
         startupShowVddGuide = true;
 
     std::wstring mutexName = panel::isIsolated()
-        ? (L"Local\\TailRemote.NativePanel." + std::to_wstring(panel::apiPort()))
-        : L"Local\\TailRemote.NativePanel";
+        ? (L"Local\\SilkDesk.NativePanel." + std::to_wstring(panel::apiPort()))
+        : L"Local\\SilkDesk.NativePanel";
     HANDLE mutex = CreateMutexW(nullptr, FALSE, mutexName.c_str());
     if (!mutex)
         return 1;
@@ -491,7 +482,7 @@ int runPanel(HINSTANCE instance, std::wstring_view argStr, int show) {
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     auto w = CreateWindowExW(
-        0, mainClass, L"TailRemote",
+        0, mainClass, L"SilkDesk",
         WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, std::min<int>(initW, work.right - work.left),
         std::min<int>(initH, work.bottom - work.top), nullptr, nullptr, instance, nullptr);

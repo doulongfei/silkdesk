@@ -322,11 +322,11 @@ final class HubViewController: NSViewController {
         approvalRow.isHidden = !state.loginApproval && !state.daemonApproval
         if !approvalRow.isHidden {
             if state.loginApproval && state.daemonApproval {
-                approvalText.stringValue = lanText("登录启动和锁屏输入待批准。请在登录项与后台活动中允许 TailRemote。", "Allow TailRemote at login and in the background. Lock Screen input needs admin approval.")
+                approvalText.stringValue = lanText("登录启动和锁屏输入待批准。请在登录项与后台活动中允许 SilkDesk。", "Allow SilkDesk at login and in the background. Lock Screen input needs admin approval.")
             } else if state.daemonApproval {
-                approvalText.stringValue = lanText("锁屏输入待批准。请由管理员允许 TailRemote 在后台运行。", "Lock Screen input needs admin approval for background activity.")
+                approvalText.stringValue = lanText("锁屏输入待批准。请由管理员允许 SilkDesk 在后台运行。", "Lock Screen input needs admin approval for background activity.")
             } else {
-                approvalText.stringValue = lanText("登录启动待批准。请在登录项中允许 TailRemote。", "Allow TailRemote in Login Items to launch at login.")
+                approvalText.stringValue = lanText("登录启动待批准。请在登录项中允许 SilkDesk。", "Allow SilkDesk in Login Items to launch at login.")
             }
             approvalButton.configure(title: lanText("打开系统设置", "Open Settings"), leadingSymbol: "gearshape")
         }
@@ -493,11 +493,11 @@ final class HubViewController: NSViewController {
             }
         case .idle, .checking:
             let btn = makeFooterHoverControl(hoverTint: .labelColor, hoverAlpha: 0.06)
-            let suffix = Bundle.main.object(forInfoDictionaryKey: "TailRemotePreview") as? String
+            let suffix = Bundle.main.object(forInfoDictionaryKey: "SilkDeskPreview") as? String
             let title = "v\(state.appVersion)" + (suffix.map { " · " + $0 } ?? "")
             let versionLabel = HubTheme.makeLabel(title, size: 12, weight: .medium, monospaced: true, color: .secondaryLabelColor)
             let build = model.permissions.identity.build
-            if !build.isEmpty { versionLabel.toolTip = "TailRemote \(state.appVersion) (\(build))" }
+            if !build.isEmpty { versionLabel.toolTip = "SilkDesk \(state.appVersion) (\(build))" }
             versionLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
             let stack = HubTheme.makeStack([versionLabel], orientation: .horizontal, alignment: .centerY, spacing: 5)
             if case .checking = state.updaterState {
@@ -611,12 +611,7 @@ final class HubViewController: NSViewController {
     }
 
     private func troubleshootingURL() -> URL {
-        let map = [
-            "zh-Hans": "/zh", "zh-Hant": "/zh-tw", "ja": "/ja", "ko": "/ko",
-            "de": "/de", "fr": "/fr", "es": "/es", "pt": "/pt"
-        ]
-        let prefix = map[AppLanguage.shared.resolvedCode] ?? ""
-        return URL(string: "https://tailremote.com\(prefix)/docs#troubleshooting")!
+        return URL(string: "https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md")!
     }
 
     @objc private func toggleRemoteUnlock(_ sender: NSButton) {

@@ -68,7 +68,7 @@ static int shm_buf_ensure(struct wl_shm *shm, shm_buf_t *b,
         return -1;
     }
 
-    int fd = memfd_create("tailremote-shm", MFD_CLOEXEC);
+    int fd = memfd_create("silkdesk-shm", MFD_CLOEXEC);
     if (fd < 0) {
         return -1;
     }

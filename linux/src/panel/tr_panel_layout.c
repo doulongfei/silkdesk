@@ -107,7 +107,7 @@ static void format_theme_display_name(const char *raw, char *out, size_t cap) {
 void tr_panel_build_palette(const tr_omarchy_theme_t *theme, tr_palette_t *p) {
     memset(p, 0, sizeof(*p));
 
-    /* TailRemote refined dark fallback (#121316 bg, #1B1D22 surface, #F4F5F7 fg, #1D6CE0 accent, #22C55E emerald) */
+    /* SilkDesk refined dark fallback (#121316 bg, #1B1D22 surface, #F4F5F7 fg, #1D6CE0 accent, #22C55E emerald) */
     tr_rgba_t bg = tr_panel_rgba_make(0x12 / 255.0, 0x13 / 255.0, 0x16 / 255.0, 1.0);
     tr_rgba_t fg = tr_panel_rgba_make(0xF4 / 255.0, 0xF5 / 255.0, 0xF7 / 255.0, 1.0);
     tr_rgba_t accent = tr_panel_rgba_make(0x1D / 255.0, 0x6C / 255.0, 0xE0 / 255.0, 1.0);

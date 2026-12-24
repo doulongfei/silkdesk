@@ -77,7 +77,7 @@ final class PeersAuthTests: XCTestCase {
     }
 
     func testPeersEndpointAuthBoundaries() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-peers-auth-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("SilkDesk-peers-auth-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<html></html>".utf8).write(to: webRoot.appendingPathComponent("index.html"))

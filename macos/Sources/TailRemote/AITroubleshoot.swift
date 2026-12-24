@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum AITroubleshoot {
-    static let skillURL = "https://tailremote.com/SKILL.md"
+    static let skillURL = "https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md"
 
     static func redact(_ text: String) -> String {
         guard let regex = try? NSRegularExpression(
@@ -25,7 +25,7 @@ enum AITroubleshoot {
     }
 
     static var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        (Bundle.main.infoDictionary?["SilkDeskVersion"] as? String) ?? Product.release
     }
 
     static func buildPrompt(

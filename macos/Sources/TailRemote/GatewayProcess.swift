@@ -16,7 +16,7 @@ final class GatewayProcess: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
-    private let channel = DispatchQueue(label: "com.reddawn.tailremote.gateway.ipc")
+    private let channel = DispatchQueue(label: "org.eu.doufei.silkdesk.gateway.ipc")
 
     init(binary: URL, launch: GatewayLaunch) throws {
         process.executableURL = binary

@@ -4,9 +4,9 @@ import Foundation
 @MainActor
 final class AppUpdater {
     static let shared = AppUpdater()
-    static let didChangeNotification = Notification.Name("TailRemoteAppUpdaterDidChange")
+    static let didChangeNotification = Notification.Name("SilkDeskAppUpdaterDidChange")
 
-    static let manifestURL = URL(string: "https://updates.tailremote.com/latest.json")!
+    static let manifestURL = Product.updates
 
     enum State: Equatable {
         case idle
@@ -29,11 +29,14 @@ final class AppUpdater {
     let makeSessionConfiguration: () -> URLSessionConfiguration
     private let executableURLProvider: @Sendable () -> URL?
     private let cachedInitialVersion: String?
+    let manifestKey: Data
 
     init(
+        manifestKey: Data = Product.updateKey,
         makeSessionConfiguration: @escaping () -> URLSessionConfiguration = { .ephemeral },
         executableURLProvider: @escaping @Sendable () -> URL? = { InstalledAppBundle.currentProcessExecutableURL() }
     ) {
+        self.manifestKey = manifestKey
         self.makeSessionConfiguration = makeSessionConfiguration
         self.executableURLProvider = executableURLProvider
         self.cachedInitialVersion = InstalledAppBundle.resolve(executableURL: executableURLProvider())?.version
@@ -84,8 +87,8 @@ final class AppUpdater {
 
     private func requireInstalledApp() throws -> InstalledAppBundle {
         guard let installed = resolveInstalledApp() else {
-            throw NSError(domain: "TailRemoteUpdater", code: 10, userInfo: [
-                NSLocalizedDescriptionKey: "Automatic updates are only available when running from TailRemote.app."
+            throw NSError(domain: "SilkDeskUpdater", code: 10, userInfo: [
+                NSLocalizedDescriptionKey: "Automatic updates are only available when running from SilkDesk.app."
             ])
         }
         return installed
@@ -130,7 +133,7 @@ final class AppUpdater {
         }
         guard let installed = resolveInstalledApp() else {
             if manual {
-                let message = "Automatic updates are only available when running from TailRemote.app."
+                let message = "Automatic updates are only available when running from SilkDesk.app."
                 state = .idle
                 if showAlerts {
                     showErrorAlert(
@@ -206,7 +209,7 @@ final class AppUpdater {
                         )
                     }
                 } else {
-                    NSLog("TailRemote update check: %@", error.localizedDescription)
+                    NSLog("SilkDesk update check: %@", error.localizedDescription)
                 }
                 completion?(error.localizedDescription)
             }
@@ -241,7 +244,7 @@ final class AppUpdater {
         }
         let opID = cancelActiveOperation()
         guard let installed = resolveInstalledApp() else {
-            state = .error("Automatic updates are only available when running from TailRemote.app.")
+            state = .error("Automatic updates are only available when running from SilkDesk.app.")
             return
         }
         lastCheckedAt = Date()
@@ -260,7 +263,7 @@ final class AppUpdater {
             case .failure(let error):
                 if let urlError = error as? URLError, urlError.code == .cancelled { return }
                 self.state = .error(error.localizedDescription)
-                NSLog("TailRemote update retry failed: %@", error.localizedDescription)
+                NSLog("SilkDesk update retry failed: %@", error.localizedDescription)
             }
         }
         activeCancel = { task.cancel() }
@@ -295,14 +298,14 @@ final class AppUpdater {
         do {
             target = try requireInstalledApp()
             guard SemVer.isNewer(release.version, than: target.version) else {
-                throw NSError(domain: "TailRemoteUpdater", code: 11, userInfo: [
+                throw NSError(domain: "SilkDeskUpdater", code: 11, userInfo: [
                     NSLocalizedDescriptionKey: "Update version \(release.version) is not newer than installed version \(target.version)."
                 ])
             }
             try Self.checkInstallWritable(for: target)
         } catch {
             state = .error(error.localizedDescription)
-            NSLog("TailRemote update install rejected: %@", error.localizedDescription)
+            NSLog("SilkDesk update install rejected: %@", error.localizedDescription)
             return
         }
         state = .downloading(version: release.version, progress: 0)
@@ -333,13 +336,13 @@ final class AppUpdater {
                         self.state = .available(release)
                     } else {
                         self.state = .error(error.localizedDescription)
-                        NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                        NSLog("SilkDesk update install failed: %@", error.localizedDescription)
                     }
                 case .success(let zipURL):
                     self.state = .verifying
                     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let stagedResult = Result {
-                            try Self.verifyAndStageUpdate(zipURL: zipURL, expectedHex: release.sha256, installedApp: target)
+                            try Self.verifyAndStageUpdate(zipURL: zipURL, expectedHex: release.sha256, installedApp: target, expectedVersion: release.version)
                         }
                         try? FileManager.default.removeItem(at: zipURL)
                         DispatchQueue.main.async {
@@ -354,7 +357,7 @@ final class AppUpdater {
                             switch stagedResult {
                             case .failure(let error):
                                 self.state = .error(error.localizedDescription)
-                                NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                                NSLog("SilkDesk update install failed: %@", error.localizedDescription)
                             case .success(let staged):
                                 var helperLaunched = false
                                 defer {
@@ -363,8 +366,8 @@ final class AppUpdater {
                                 do {
                                     let liveTarget = try self.requireInstalledApp()
                                     guard liveTarget.bundleURL == target.bundleURL else {
-                                        throw NSError(domain: "TailRemoteUpdater", code: 12, userInfo: [
-                                            NSLocalizedDescriptionKey: "Installed TailRemote.app location changed during update verification."
+                                        throw NSError(domain: "SilkDeskUpdater", code: 12, userInfo: [
+                                            NSLocalizedDescriptionKey: "Installed SilkDesk.app location changed during update verification."
                                         ])
                                     }
                                     try Self.checkInstallWritable(for: liveTarget)
@@ -380,7 +383,7 @@ final class AppUpdater {
                                     }
                                 } catch {
                                     self.state = .error(error.localizedDescription)
-                                    NSLog("TailRemote update install failed: %@", error.localizedDescription)
+                                    NSLog("SilkDesk update install failed: %@", error.localizedDescription)
                                 }
                             }
                         }

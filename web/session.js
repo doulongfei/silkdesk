@@ -262,7 +262,7 @@ export function initSession({
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
     if (session === current) {
-      window.dispatchEvent(new Event('tailremote:retired'));
+      window.dispatchEvent(new Event('silkdesk:retired'));
       clearTimeout(pauseResumeTimer);
       pauseResumeTimer = null;
       pauseResumeAttempts = 0;
@@ -303,7 +303,7 @@ export function initSession({
   };
 
   const tabId = Math.random().toString(36).slice(2);
-  const tabChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tailremote.sessions') : null;
+  const tabChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('silkdesk.sessions') : null;
   const claimTab = (displayId) => tabChannel?.postMessage({ type: 'claim', tabId, displayId });
   if (tabChannel) {
     tabChannel.onmessage = ({ data }) => {
@@ -429,12 +429,12 @@ export function initSession({
           return;
         }
         if (data === 'privacy-changed' || data === 'display-configuration-changed') {
-          window.dispatchEvent(new Event('tailremote:privacy'));
+          window.dispatchEvent(new Event('silkdesk:privacy'));
           if (data === 'privacy-changed') return;
         }
         if (data === 'privacy-emergency') { directionSwitched(t('shield.disconnected')); return; }
         if (data === 'direct-locked' && getHost()?.directLock) {
-          window.dispatchEvent(new Event('tailremote:locked'));
+          window.dispatchEvent(new Event('silkdesk:locked'));
           return;
         }
         if (data === 'display-configuration-changed') {
@@ -621,7 +621,7 @@ export function initSession({
       };
       pc.onconnectionstatechange = () => {
         if (current !== session) return;
-        window.dispatchEvent(new Event('tailremote:privacy'));
+        window.dispatchEvent(new Event('silkdesk:privacy'));
         lastConnState = pc.connectionState || 'none';
         lastIceState = pc.iceConnectionState || lastIceState;
         if (pc.connectionState === 'connected') {
@@ -746,7 +746,7 @@ export function initSession({
       if (error.status === 401 || error.authRequired) {
         suppressAutoReconnect = true;
         clearAutoReconnect(true);
-        if (getHost()?.directLock) window.dispatchEvent(new Event('tailremote:locked'));
+        if (getHost()?.directLock) window.dispatchEvent(new Event('silkdesk:locked'));
         else ov()?.showAuth();
       } else if (error.code === 'reverse-control') {
         suppressAutoReconnect = true;

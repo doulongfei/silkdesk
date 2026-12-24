@@ -2,12 +2,12 @@ import XCTest
 @testable import TailRemote
 
 final class PermissionHistoryTests: XCTestCase {
-    private func identity(_ build: String, dr: String? = "stable", path: String = "/Applications/TailRemote.app") -> PermissionIdentity {
-        PermissionIdentity(bundleID: "com.reddawn.tailremote", teamID: nil, requirement: dr, path: path, build: build)
+    private func identity(_ build: String, dr: String? = "stable", path: String = "/Applications/SilkDesk.app") -> PermissionIdentity {
+        PermissionIdentity(bundleID: "org.eu.doufei.silkdesk", teamID: nil, requirement: dr, path: path, build: build)
     }
 
     @MainActor private func scenario(_ body: (UserDefaults) -> Void) {
-        let suite = "TailRemotePermissionTests." + UUID().uuidString
+        let suite = "SilkDeskPermissionTests." + UUID().uuidString
         let db = UserDefaults(suiteName: suite)!
         defer { db.removePersistentDomain(forName: suite) }
         body(db)
@@ -15,8 +15,8 @@ final class PermissionHistoryTests: XCTestCase {
 
     @MainActor func testOldPromptIsOnlyAHintAndCannotSuppressNewRequest() async {
         scenario { db in
-            db.set(true, forKey: "TailRemote.screenPermissionPrompted")
-            db.set(true, forKey: "TailRemote.controlPermissionPrompted")
+            db.set(true, forKey: "SilkDesk.screenPermissionPrompted")
+            db.set(true, forKey: "SilkDesk.controlPermissionPrompted")
             db.set("unchanged", forKey: "unrelated")
             let h = PermissionHistory(defaults: db, identity: identity("A"))
             h.observe(screen: false, control: false)
@@ -93,11 +93,11 @@ final class PermissionHistoryTests: XCTestCase {
     @MainActor func testMovedCopyOrUnknownRequirementCannotAssertSignatureChange() async {
         scenario { db in
             PermissionHistory(defaults: db, identity: identity("A")).observe(screen: true, control: true)
-            let moved = identity("A", dr: nil, path: "/Users/test/Applications/TailRemote.app")
+            let moved = identity("A", dr: nil, path: "/Users/test/Applications/SilkDesk.app")
             let h = PermissionHistory(defaults: db, identity: moved, satisfies: { _ in nil })
             h.observe(screen: false, control: false)
             XCTAssertEqual(h.status.screen, .recoverySuggested)
-            XCTAssertEqual(h.lastGrant(.control)?.path, "/Applications/TailRemote.app")
+            XCTAssertEqual(h.lastGrant(.control)?.path, "/Applications/SilkDesk.app")
             XCTAssertEqual(h.action(.screen, granted: false), .request)
         }
     }
@@ -117,8 +117,8 @@ final class PermissionHistoryTests: XCTestCase {
     func testCommandsAreScopedAndOnlyProvidedForMissingRows() {
         let all = PermissionStatus()
         XCTAssertEqual(all.missing, [.screen, .control])
-        XCTAssertEqual(PermissionStatus(screen: .granted).commands, "/usr/bin/tccutil reset Accessibility com.reddawn.tailremote")
-        XCTAssertEqual(PermissionStatus(control: .granted).commands, "/usr/bin/tccutil reset ScreenCapture com.reddawn.tailremote")
+        XCTAssertEqual(PermissionStatus(screen: .granted).commands, "/usr/bin/tccutil reset Accessibility org.eu.doufei.silkdesk")
+        XCTAssertEqual(PermissionStatus(control: .granted).commands, "/usr/bin/tccutil reset ScreenCapture org.eu.doufei.silkdesk")
         XCTAssertTrue(PermissionStatus(screen: .granted, control: .granted).commands.isEmpty)
     }
 

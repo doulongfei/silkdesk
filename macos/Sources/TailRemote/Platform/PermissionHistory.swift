@@ -4,12 +4,12 @@ import Security
 enum MacPermission: String, CaseIterable {
     case screen, control
 
-    var legacyKey: String { "TailRemote.\(rawValue)PermissionPrompted" }
+    var legacyKey: String { "SilkDesk.\(rawValue)PermissionPrompted" }
     var service: String { self == .screen ? "ScreenCapture" : "Accessibility" }
     var settings: URL { URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(service)")! }
 
     // Fixed literals only. Never passed to a shell or a remote API.
-    var resetCommand: String { "/usr/bin/tccutil reset \(service) com.reddawn.tailremote" }
+    var resetCommand: String { "/usr/bin/tccutil reset \(service) org.eu.doufei.silkdesk" }
 }
 
 struct PermissionIdentity: Codable, Equatable {
@@ -123,7 +123,7 @@ final class PermissionHistory {
         }
     }
 
-    private static func key(_ kind: MacPermission) -> String { "TailRemote.permissions.v1." + kind.rawValue }
+    private static func key(_ kind: MacPermission) -> String { "SilkDesk.permissions.v1." + kind.rawValue }
     private func save(_ record: Record, _ kind: MacPermission) {
         guard records[kind] != record, let data = try? JSONEncoder().encode(record) else { return }
         defaults.set(data, forKey: Self.key(kind))

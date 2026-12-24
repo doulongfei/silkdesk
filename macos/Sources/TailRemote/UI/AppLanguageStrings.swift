@@ -32,9 +32,9 @@ extension AppLanguage {
         "alert.checkTailscale": "Check that both devices are connected to Tailscale.",
         "alert.launchAtLoginFailed": "Could not update Launch at Login",
         "alert.remoteUnlockFailed": "Could not update Remote Unlock",
-        "alert.launchAtLoginSummary": "macOS could not update the login item for TailRemote.",
+        "alert.launchAtLoginSummary": "macOS could not update the login item for SilkDesk.",
         "alert.remoteUnlockSummary": "macOS could not update the Remote Unlock background service.",
-        "alert.loginItemRequiresApproval": "Enable TailRemote under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
+        "alert.loginItemRequiresApproval": "Enable SilkDesk under Allow in the Background (or Background App Activity) in System Settings → General → Login Items & Extensions, then try again.",
         "ai.directFailed": "Direct network couldn’t start on this port.",
         "ai.tailscaleFailed": "Tailscale connection hit an unexpected issue.",
         "tailscale.tunRequired": "Tailscale requires TUN mode (userspace unsupported).",
@@ -116,17 +116,17 @@ extension AppLanguage {
 
     private static let rawTables: [(String, String)] = [
         ("en", """
-        TailRemote · Local
-        TailRemote · {count} connected
+        SilkDesk · Local
+        SilkDesk · {count} connected
         Looking for desktops…
-        No other TailRemote desktops online
+        No other SilkDesk desktops online
         {name} · Controlling this Mac
         {name} · Unavailable
-        Open TailRemote…
+        Open SilkDesk…
         Connect to Tailscale
         Check for Updates…
         Update Available (v{version})…
-        Quit TailRemote
+        Quit SilkDesk
         {count} connected
         Ready
         Setup needed
@@ -157,7 +157,7 @@ extension AppLanguage {
         My Devices
         Looking for your other devices…
         No other devices yet
-        Open TailRemote on another computer to connect in one click, or scan the QR code above from your phone.
+        Open SilkDesk on another computer to connect in one click, or scan the QR code above from your phone.
         Controlling this Mac
         Online
         Offline
@@ -171,7 +171,7 @@ extension AppLanguage {
         Verifying update…
         Installing & restarting…
         You’re up to date
-        TailRemote {version} is currently the newest version available.
+        SilkDesk {version} is currently the newest version available.
         OK
         Update Available (v{version})
         Update Now
@@ -188,17 +188,17 @@ extension AppLanguage {
         {n}d ago
         """),
         ("zh-Hans", """
-        TailRemote · 仅本地
-        TailRemote · {count} 个连接
+        SilkDesk · 仅本地
+        SilkDesk · {count} 个连接
         正在查找设备…
-        暂无其他在线的 TailRemote 设备
+        暂无其他在线的 SilkDesk 设备
         {name} · 正在控制此 Mac
         {name} · 不可用
-        打开 TailRemote…
+        打开 SilkDesk…
         连接 Tailscale
         检查更新…
         发现新版本 (v{version})…
-        退出 TailRemote
+        退出 SilkDesk
         {count} 个连接
         就绪
         待授权
@@ -229,7 +229,7 @@ extension AppLanguage {
         我的设备
         正在查找其他设备…
         暂无其他设备
-        在另一台电脑打开 TailRemote 即可一键连接，或用手机扫描上方二维码。
+        在另一台电脑打开 SilkDesk 即可一键连接，或用手机扫描上方二维码。
         正在控制此 Mac
         在线
         离线
@@ -243,7 +243,7 @@ extension AppLanguage {
         正在校验安装包…
         正在安装并重启…
         已是最新版本
-        TailRemote {version} 已是当前最新版本。
+        SilkDesk {version} 已是当前最新版本。
         好
         发现新版本 (v{version})
         立即更新
@@ -260,17 +260,17 @@ extension AppLanguage {
         {n} 天前
         """),
         ("zh-Hant", """
-        TailRemote · 僅本機
-        TailRemote · {count} 個已連線
+        SilkDesk · 僅本機
+        SilkDesk · {count} 個已連線
         正在搜尋裝置…
-        目前無其他線上 TailRemote 裝置
+        目前無其他線上 SilkDesk 裝置
         {name} · 正在控制此 Mac
         {name} · 無法使用
-        開啟 TailRemote…
+        開啟 SilkDesk…
         連線至 Tailscale
         檢查更新…
         有新版本可用 (v{version})…
-        結束 TailRemote
+        結束 SilkDesk
         {count} 個已連線
         就緒
         待授權
@@ -301,7 +301,7 @@ extension AppLanguage {
         我的裝置
         正在搜尋其他裝置…
         尚無其他裝置
-        在另一台電腦開啟 TailRemote 即可一鍵連線，或用手機掃描上方 QR 碼。
+        在另一台電腦開啟 SilkDesk 即可一鍵連線，或用手機掃描上方 QR 碼。
         正在控制此 Mac
         線上
         離線
@@ -315,7 +315,7 @@ extension AppLanguage {
         正在驗證更新…
         正在安裝並重新啟動…
         已是最新版本
-        TailRemote {version} 已是目前最新版本。
+        SilkDesk {version} 已是目前最新版本。
         好
         有新版本可用 (v{version})
         立即更新
@@ -332,17 +332,17 @@ extension AppLanguage {
         {n} 天前
         """),
         ("ja", """
-        TailRemote · ローカル
-        TailRemote · {count} 件接続中
+        SilkDesk · ローカル
+        SilkDesk · {count} 件接続中
         デバイスを検索中…
-        他にオンラインの TailRemote デバイスはありません
+        他にオンラインの SilkDesk デバイスはありません
         {name} · この Mac を操作中
         {name} · 利用不可
-        TailRemote を開く…
+        SilkDesk を開く…
         Tailscale に接続
         アップデートを確認…
         アップデートあり (v{version})…
-        TailRemote を終了
+        SilkDesk を終了
         {count} 件接続中
         準備完了
         設定が必要
@@ -373,7 +373,7 @@ extension AppLanguage {
         マイデバイス
         他のデバイスを検索中…
         他のデバイスはありません
-        別のコンピューターで TailRemote を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
+        別のコンピューターで SilkDesk を開いてワンクリックで接続するか、スマホで上の QR コードを読み取ってください。
         この Mac を操作中
         オンライン
         オフライン
@@ -387,7 +387,7 @@ extension AppLanguage {
         アップデートを検証中…
         インストールして再起動中…
         最新バージョンです
-        TailRemote {version} は現在最新です。
+        SilkDesk {version} は現在最新です。
         OK
         アップデートあり (v{version})
         今すぐアップデート
@@ -404,17 +404,17 @@ extension AppLanguage {
         {n}日前
         """),
         ("ko", """
-        TailRemote · 로컬
-        TailRemote · {count}개 연결됨
+        SilkDesk · 로컬
+        SilkDesk · {count}개 연결됨
         기기 검색 중…
-        온라인 상태인 다른 TailRemote 기기가 없습니다
+        온라인 상태인 다른 SilkDesk 기기가 없습니다
         {name} · 이 Mac 제어 중
         {name} · 사용 불가
-        TailRemote 열기…
+        SilkDesk 열기…
         Tailscale 연결
         업데이트 확인…
         업데이트 가능 (v{version})…
-        TailRemote 종료
+        SilkDesk 종료
         {count}개 연결됨
         준비됨
         설정 필요
@@ -445,7 +445,7 @@ extension AppLanguage {
         내 기기
         다른 기기 검색 중…
         다른 기기가 아직 없습니다
-        다른 컴퓨터에서 TailRemote를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
+        다른 컴퓨터에서 SilkDesk를 열어 원클릭으로 연결하거나 위 QR 코드를 스캔하세요.
         이 Mac 제어 중
         온라인
         오프라인
@@ -459,7 +459,7 @@ extension AppLanguage {
         업데이트 검증 중…
         설치 및 재시작 중…
         최신 버전입니다
-        현재 최신 버전(TailRemote {version})을 사용 중입니다.
+        현재 최신 버전(SilkDesk {version})을 사용 중입니다.
         확인
         업데이트 가능 (v{version})
         지금 업데이트
@@ -476,17 +476,17 @@ extension AppLanguage {
         {n}일 전
         """),
         ("de", """
-        TailRemote · Lokal
-        TailRemote · {count} verbunden
+        SilkDesk · Lokal
+        SilkDesk · {count} verbunden
         Suche nach Desktops…
-        Keine weiteren TailRemote-Geräte online
+        Keine weiteren SilkDesk-Geräte online
         {name} · Steuert diesen Mac
         {name} · Nicht verfügbar
-        TailRemote öffnen…
+        SilkDesk öffnen…
         Mit Tailscale verbinden
         Nach Updates suchen…
         Update verfügbar (v{version})…
-        TailRemote beenden
+        SilkDesk beenden
         {count} verbunden
         Bereit
         Einrichtung nötig
@@ -517,7 +517,7 @@ extension AppLanguage {
         Meine Geräte
         Suche nach anderen Geräten…
         Noch keine anderen Geräte
-        Öffne TailRemote auf einem anderen Computer oder scanne oben den QR-Code.
+        Öffne SilkDesk auf einem anderen Computer oder scanne oben den QR-Code.
         Steuert diesen Mac
         Online
         Offline
@@ -531,7 +531,7 @@ extension AppLanguage {
         Update wird überprüft…
         Wird installiert & neu gestartet…
         Auf dem neuesten Stand
-        TailRemote {version} ist die neueste Version.
+        SilkDesk {version} ist die neueste Version.
         OK
         Update verfügbar (v{version})
         Jetzt aktualisieren
@@ -548,17 +548,17 @@ extension AppLanguage {
         vor {n} T.
         """),
         ("fr", """
-        TailRemote · Local
-        TailRemote · {count} connecté(s)
+        SilkDesk · Local
+        SilkDesk · {count} connecté(s)
         Recherche d’appareils…
-        Aucun autre appareil TailRemote en ligne
+        Aucun autre appareil SilkDesk en ligne
         {name} · Contrôle ce Mac
         {name} · Indisponible
-        Ouvrir TailRemote…
+        Ouvrir SilkDesk…
         Se connecter à Tailscale
         Rechercher des mises à jour…
         Mise à jour disponible (v{version})…
-        Quitter TailRemote
+        Quitter SilkDesk
         {count} connecté(s)
         Prêt
         À configurer
@@ -589,7 +589,7 @@ extension AppLanguage {
         Mes appareils
         Recherche d’autres appareils…
         Aucun autre appareil
-        Ouvrez TailRemote sur un autre ordinateur ou scannez le QR code ci-dessus.
+        Ouvrez SilkDesk sur un autre ordinateur ou scannez le QR code ci-dessus.
         Contrôle ce Mac
         En ligne
         Hors ligne
@@ -603,7 +603,7 @@ extension AppLanguage {
         Vérification…
         Installation et redémarrage…
         À jour
-        TailRemote {version} est la dernière version disponible.
+        SilkDesk {version} est la dernière version disponible.
         OK
         Mise à jour disponible (v{version})
         Mettre à jour
@@ -620,17 +620,17 @@ extension AppLanguage {
         il y a {n} j
         """),
         ("es", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        SilkDesk · Local
+        SilkDesk · {count} conectado(s)
         Buscando equipos…
-        No hay otros equipos TailRemote en línea
+        No hay otros equipos SilkDesk en línea
         {name} · Controlando este Mac
         {name} · No disponible
-        Abrir TailRemote…
+        Abrir SilkDesk…
         Conectar a Tailscale
         Buscar actualizaciones…
         Actualización disponible (v{version})…
-        Salir de TailRemote
+        Salir de SilkDesk
         {count} conectado(s)
         Listo
         Sin configurar
@@ -661,7 +661,7 @@ extension AppLanguage {
         Mis dispositivos
         Buscando otros dispositivos…
         Aún no hay otros dispositivos
-        Abre TailRemote en otro equipo o escanea el código QR de arriba con tu teléfono.
+        Abre SilkDesk en otro equipo o escanea el código QR de arriba con tu teléfono.
         Controlando este Mac
         En línea
         Sin conexión
@@ -675,7 +675,7 @@ extension AppLanguage {
         Verificando actualización…
         Instalando y reiniciando…
         Estás al día
-        TailRemote {version} es la versión más reciente.
+        SilkDesk {version} es la versión más reciente.
         Aceptar
         Actualización disponible (v{version})
         Actualizar ahora
@@ -692,17 +692,17 @@ extension AppLanguage {
         hace {n} d
         """),
         ("pt", """
-        TailRemote · Local
-        TailRemote · {count} conectado(s)
+        SilkDesk · Local
+        SilkDesk · {count} conectado(s)
         Procurando computadores…
-        Nenhum outro computador TailRemote online
+        Nenhum outro computador SilkDesk online
         {name} · Controlando este Mac
         {name} · Indisponível
-        Abrir TailRemote…
+        Abrir SilkDesk…
         Conectar ao Tailscale
         Verificar atualizações…
         Atualização disponível (v{version})…
-        Encerrar TailRemote
+        Encerrar SilkDesk
         {count} conectado(s)
         Pronto
         Configurar
@@ -733,7 +733,7 @@ extension AppLanguage {
         Meus dispositivos
         Procurando outros dispositivos…
         Ainda não há outros dispositivos
-        Abra o TailRemote em outro computador para conectar com um clique, ou escaneie o código QR acima.
+        Abra o SilkDesk em outro computador para conectar com um clique, ou escaneie o código QR acima.
         Controlando este Mac
         Online
         Offline
@@ -747,7 +747,7 @@ extension AppLanguage {
         Verificando atualização…
         Instalando e reiniciando…
         Tudo atualizado
-        TailRemote {version} já é a versão mais recente.
+        SilkDesk {version} já é a versão mais recente.
         OK
         Atualização disponível (v{version})
         Atualizar agora

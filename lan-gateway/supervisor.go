@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/caddyserver/caddy/v2"
-	"github.com/doulongfei/tailremote/lan-gateway/internal/control"
-	"github.com/doulongfei/tailremote/lan-gateway/internal/health"
+	"github.com/doulongfei/silkdesk/lan-gateway/internal/control"
+	"github.com/doulongfei/silkdesk/lan-gateway/internal/health"
 )
 
 type supervisor struct {

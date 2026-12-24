@@ -1,3 +1,4 @@
+import CryptoKit
 import AppKit
 import CommonCrypto
 import Foundation
@@ -87,6 +88,7 @@ final class StubUpdaterURLProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class UpdaterMenuTests: XCTestCase {
+    let fixtureSigner = Curve25519.Signing.PrivateKey()
     private static var didFinishLaunching = false
     private var delegate: AppDelegate!
     private var updater: AppUpdater!
@@ -114,15 +116,16 @@ final class UpdaterMenuTests: XCTestCase {
         }
         initialWindowIDs = Set(NSApp.windows.map { ObjectIdentifier($0) })
         fixtureRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TailRemote-UpdaterTests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("SilkDesk-UpdaterTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: fixtureRoot, withIntermediateDirectories: true)
         let defaultApp = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("Applications/TailRemote.app", isDirectory: true),
+            at: fixtureRoot.appendingPathComponent("Applications/SilkDesk.app", isDirectory: true),
             version: "2.0.0"
         )
-        defaultExecutableURL = defaultApp.appendingPathComponent("Contents/MacOS/TailRemote")
+        defaultExecutableURL = defaultApp.appendingPathComponent("Contents/MacOS/SilkDesk")
         let execURL = defaultExecutableURL!
         updater = AppUpdater(
+            manifestKey: fixtureSigner.publicKey.rawRepresentation,
             makeSessionConfiguration: {
                 let config = URLSessionConfiguration.ephemeral
                 config.protocolClasses = [StubUpdaterURLProtocol.self]
@@ -160,7 +163,7 @@ final class UpdaterMenuTests: XCTestCase {
         version: String? = "2.0.0",
         bundleID: String = InstalledAppBundle.expectedBundleIdentifier,
         packageType: String = InstalledAppBundle.expectedPackageType,
-        executableName: String = "TailRemote",
+        executableName: String = "SilkDesk",
         actualExecutableName: String? = nil,
         adHocSign: Bool = false
     ) throws -> URL {
@@ -199,6 +202,7 @@ final class UpdaterMenuTests: XCTestCase {
 
     func makeTestUpdater(executableURL: URL?) -> AppUpdater {
         AppUpdater(
+            manifestKey: fixtureSigner.publicKey.rawRepresentation,
             makeSessionConfiguration: {
                 let config = URLSessionConfiguration.ephemeral
                 config.protocolClasses = [StubUpdaterURLProtocol.self]
@@ -236,19 +240,21 @@ final class UpdaterMenuTests: XCTestCase {
         XCTAssertEqual(ditto.terminationStatus, 0, "Expected ditto zip creation to succeed")
     }
 
-    func manifestJSON(version: String) -> Data {
+    func manifestJSON(version: String, channel: String = Product.channel, foreign: Bool = false) -> Data {
         let payload: [String: Any] = [
             "version": version,
+            "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
             "platforms": [
                 "macos": [
                     "version": version,
-                    "url": "https://updates.tailremote.com/downloads/TailRemote-\(version).zip",
+                    "url": (foreign ? "https://invalid.example/" : Product.downloadBase) + "v\(version)/SilkDesk-\(version)-arm64.zip",
                     "sha256": String(repeating: "a", count: 64),
                 ],
             ],
         ]
-        return try! JSONSerialization.data(withJSONObject: payload)
+        let bytes = try! JSONSerialization.data(withJSONObject: payload)
+        return try! JSONEncoder().encode(SignedUpdate.Envelope(payload: bytes, signature: fixtureSigner.signature(for: bytes)))
     }
 
     private func clickMenuItem(
@@ -489,15 +495,16 @@ final class UpdaterMenuTests: XCTestCase {
     }
 
     func testArm64XzOTASelectedOnMacOS14PlusAndFallsBackToZipOnMacOS13() throws {
-        let zipURL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64.zip"
+        let zipURL = "https://example.invalid/downloads/SilkDesk-2.4.0-arm64.zip"
         let zipSha = String(repeating: "a", count: 64)
-        let xzURL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64.tar.xz"
+        let xzURL = "https://example.invalid/downloads/SilkDesk-2.4.0-arm64.tar.xz"
         let xzSha = String(repeating: "b", count: 64)
-        let xzArm64URL = "https://updates.tailremote.com/downloads/TailRemote-2.4.0-arm64-bcj.tar.xz"
+        let xzArm64URL = "https://example.invalid/downloads/SilkDesk-2.4.0-arm64-bcj.tar.xz"
         let xzArm64Sha = String(repeating: "c", count: 64)
 
         let arm64OnlyPayload: [String: Any] = [
             "version": "2.4.0",
+            "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
             "platforms": [
                 "macos": [
@@ -530,6 +537,7 @@ final class UpdaterMenuTests: XCTestCase {
 
         let legacyXzPayload: [String: Any] = [
             "version": "2.4.0",
+            "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
             "platforms": [
                 "macos": [

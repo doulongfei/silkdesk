@@ -135,7 +135,7 @@ final class GatewayCoordinator {
             await server.stopGateway(preserveSessions: true)
             throw error
         }
-        let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/TailRemoteGateway")
+        let binary = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SilkDeskGateway")
         do {
             let result = try await server.updateGateway(plan, vault: vault, binary: binary)
             try await certificates.pin(result.root, id: options.identity)

@@ -115,7 +115,7 @@ enum HTTPBodyError: Error {
 }
 
 enum HTTPFileIO {
-    private static let queue = DispatchQueue(label: "com.reddawn.tailremote.http.fileio", qos: .utility, attributes: .concurrent)
+    private static let queue = DispatchQueue(label: "org.eu.doufei.silkdesk.http.fileio", qos: .utility, attributes: .concurrent)
 
     @inline(never)
     private static func runErased(_ operation: @escaping @Sendable () throws -> any Sendable) async throws -> any Sendable {
@@ -238,7 +238,7 @@ actor TailHTTPServer {
         guard !stopping else { connection.cancel(); return }
         let id = UUID()
         connections[id] = connection
-        let queue = DispatchQueue(label: "TailRemote.TailHTTPConnection", qos: .userInitiated)
+        let queue = DispatchQueue(label: "SilkDesk.TailHTTPConnection", qos: .userInitiated)
         connection.start(queue: queue)
         transfers[id] = Task {
             await TailHTTPConnection(connection, queue: queue, timeout: timeout, pacer: pacer).serve(handler)

@@ -33,7 +33,7 @@ DriverSpec mergeRemoteDriverManifest(const DriverSpec& pinned, std::string_view 
 DriverSpec pinnedDriverSpec();
 
 // Returns pinned 26.12.3 spec for Windows x64,
-// with approved HTTPS mirror URLs optionally updated from https://updates.tailremote.com/latest.json.
+// with approved HTTPS mirror URLs optionally updated from https://doulongfei.github.io/silkdesk/updates/stable.json.
 DriverSpec resolveDriverSpec();
 
 // Queries the Virtual Display Driver (Root\MttVDD) device state.
@@ -66,14 +66,14 @@ bool isProcessElevated();
 InstallResult downloadAndInstallDriverSilent(int initialWidth, int initialHeight, bool createDisplay);
 
 // Downloads driver zip (GitHub -> CF R2 fallback), verifies SHA-256 & Authenticode,
-// and launches elevated `TailRemote.exe --install-vdd` via UAC.
+// and launches elevated `SilkDesk.exe --install-vdd` via UAC.
 InstallResult downloadAndInstallDriver(HWND parentHwnd,
                                        int initialWidth,
                                        int initialHeight,
                                        bool createDisplay,
                                        const std::function<void(const std::string&)>& onStage = nullptr);
 
-// Elevated entry point for `TailRemote.exe --install-vdd <stageDir> <initialCount> <width> <height>`.
+// Elevated entry point for `SilkDesk.exe --install-vdd <stageDir> <initialCount> <width> <height>`.
 int runInstallVdd(const std::vector<std::wstring>& args);
 
 } // namespace tv::vdd

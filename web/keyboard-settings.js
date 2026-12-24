@@ -1,8 +1,8 @@
 import { sources } from './keyboard-mapping.js';
 import { actions, defaultBinding, validBinding, binding, conflict } from './keyboard-shortcuts.js';
 
-const storageKey = 'tailremote.desktopKeys.v2';
-const oldKey = 'tailremote.desktopKeys.v1';
+const storageKey = 'silkdesk.desktopKeys.v2';
+const oldKey = 'silkdesk.desktopKeys.v1';
 export function defaultSwap(stored, platform) {
   return stored == null ? /^Win/i.test(platform) : stored === '1';
 }

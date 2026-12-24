@@ -12,16 +12,16 @@ index=0
 for app in "$@"; do
     index=$((index+1))
     plist="$app/Contents/Info.plist"
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist") == com.reddawn.tailremote ]] || fail "bundle identifier"
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist") == org.eu.doufei.silkdesk ]] || fail "bundle identifier"
     build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
     [[ -n "$build" ]] || fail "missing build"
     echo "Verifying $build"
     codesign --verify --deep --strict --verbose=2 "$app"
     for component in app shield gateway; do
         case "$component" in
-            app) target=$app; binary="$app/Contents/MacOS/TailRemote"; id=com.reddawn.tailremote ;;
-            shield) target="$app/Contents/Helpers/TailRemoteShield"; binary=$target; id=com.reddawn.tailremote.shield ;;
-            gateway) target="$app/Contents/Helpers/TailRemoteGateway"; binary=$target; id=com.reddawn.tailremote.gateway ;;
+            app) target=$app; binary="$app/Contents/MacOS/SilkDesk"; id=org.eu.doufei.silkdesk ;;
+            shield) target="$app/Contents/Helpers/SilkDeskShield"; binary=$target; id=org.eu.doufei.silkdesk.shield ;;
+            gateway) target="$app/Contents/Helpers/SilkDeskGateway"; binary=$target; id=org.eu.doufei.silkdesk.gateway ;;
         esac
         [[ -x "$binary" && $(xcrun lipo -archs "$binary") == arm64 ]] || fail "expected arm64 executable"
         prefix="$dir/$index-$component"

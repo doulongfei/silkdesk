@@ -85,7 +85,7 @@ struct LANHTTPS: Codable, Equatable, Sendable {
         distinguished_name = dn
         x509_extensions = server
         [dn]
-        CN = TailRemote LAN
+        CN = SilkDesk LAN
         [server]
         subjectAltName = \(san):\(host)
         basicConstraints = critical,CA:FALSE
@@ -110,7 +110,7 @@ struct LANHTTPS: Codable, Equatable, Sendable {
         }
         try openssl(["req", "-x509", "-newkey", "rsa:2048", "-sha256", "-days", "180",
                      "-config", "request.cnf", "-passout", "stdin", "-keyout", "key.pem", "-out", "cert.pem"])
-        try openssl(["pkcs12", "-export", "-inkey", "key.pem", "-in", "cert.pem", "-name", "TailRemote LAN \(host)",
+        try openssl(["pkcs12", "-export", "-inkey", "key.pem", "-in", "cert.pem", "-name", "SilkDesk LAN \(host)",
                      "-passin", "stdin", "-passout", "stdin", "-out", "server.p12"])
         return try load(Data(contentsOf: dir.appendingPathComponent("server.p12")), password: password, host: host, port: port)
     }

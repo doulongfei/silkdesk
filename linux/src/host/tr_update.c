@@ -215,8 +215,8 @@ static bool normalize_sha256_hex(const char *raw, char out[65]) {
 
 static bool is_trusted_pkg_url(const char *url) {
     if (!tr_update_is_safe_url(url)) return false;
-    return strncmp(url, "https://github.com/LewisOrton/tailremote/releases/download/", 59) == 0 ||
-           strncmp(url, "https://dl.tailremote.com/releases/", 35) == 0;
+    static const char prefix[] = "https://github.com/doulongfei/silkdesk/releases/download/";
+    return strncmp(url, prefix, sizeof(prefix) - 1) == 0;
 }
 
 const char *tr_update_platform_key(void) {
@@ -285,7 +285,7 @@ bool tr_update_parse_manifest_for_platform(const char *json, size_t json_len,
         snprintf(out->release_url, sizeof(out->release_url), "%s", rel_url);
     } else {
         snprintf(out->release_url, sizeof(out->release_url),
-                 "https://github.com/LewisOrton/tailremote/releases/tag/v%s", norm_ver);
+                 "https://github.com/doulongfei/silkdesk/releases/tag/v%s", norm_ver);
     }
 
     if (tr_jv_is_obj(linux_plat)) {
@@ -338,11 +338,11 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
     } else if (is_deb) {
         const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         snprintf(url_buf, sizeof(url_buf),
-                 "https://github.com/LewisOrton/tailremote/releases/download/v%s/tailremote_%s_%s.deb",
+                 "https://github.com/doulongfei/silkdesk/releases/download/v%s/silkdesk_%s_%s.deb",
                  norm_ver, norm_ver, deb_arch);
     } else {
         snprintf(url_buf, sizeof(url_buf),
-                 "https://github.com/LewisOrton/tailremote/releases/download/v%s/tailremote-%s-1-x86_64.pkg.tar.zst",
+                 "https://github.com/doulongfei/silkdesk/releases/download/v%s/silkdesk-%s-1-x86_64.pkg.tar.zst",
                  norm_ver, norm_ver);
     }
 
@@ -359,22 +359,22 @@ bool tr_update_format_command_for_platform(const char *latest_version, const cha
         const char *deb_arch = strcmp(plat, "linux-deb-arm64") == 0 ? "arm64" : "amd64";
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-%s.deb\"; curl -fsSL -o \"$f\" '%s' && "
+                     "f=\"$d/silkdesk-%s-%s.deb\"; curl -fsSL -o \"$f\" '%s' && "
                      "%ssudo apt-get install -y \"$f\" && "
                      "systemctl --user daemon-reload && "
-                     "(! systemctl --user is-enabled --quiet tailremote-host.service || "
-                     "systemctl --user reenable tailremote-host.service) && "
-                     "systemctl --user restart tailremote-host.service)",
+                     "(! systemctl --user is-enabled --quiet silkdesk-host.service || "
+                     "systemctl --user reenable silkdesk-host.service) && "
+                     "systemctl --user restart silkdesk-host.service)",
                      norm_ver, deb_arch, url_buf, sha_clause);
     } else {
         n = snprintf(out, cap,
                      "d=$(mktemp -d) && (trap 'rm -rf \"$d\"' EXIT; "
-                     "f=\"$d/tailremote-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL -o \"$f\" '%s' && "
+                     "f=\"$d/silkdesk-%s-1-x86_64.pkg.tar.zst\"; curl -fsSL -o \"$f\" '%s' && "
                      "%ssudo pacman -U \"$f\" && "
                      "systemctl --user daemon-reload && "
-                     "(! systemctl --user is-enabled --quiet tailremote-host.service || "
-                     "systemctl --user reenable tailremote-host.service) && "
-                     "systemctl --user restart tailremote-host.service)",
+                     "(! systemctl --user is-enabled --quiet silkdesk-host.service || "
+                     "systemctl --user reenable silkdesk-host.service) && "
+                     "systemctl --user restart silkdesk-host.service)",
                      norm_ver, url_buf, sha_clause);
     }
     return n > 0 && (size_t)n < cap;
@@ -473,7 +473,7 @@ bool tr_update_fetch(const char *current_version, const atomic_bool *stop_flag,
     if (!tr_update_is_safe_url(url)) return false;
 
     char ua[96];
-    snprintf(ua, sizeof(ua), "TailRemote-Updater/%s", current_version);
+    snprintf(ua, sizeof(ua), "SilkDesk-Updater/%s", current_version);
 
     const char *argv[] = {
         "curl",

@@ -8,7 +8,7 @@ final class LocalManagementAuthTests: XCTestCase {
 
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("TailRemote-local-auth-\(UUID().uuidString)")
+            .appendingPathComponent("SilkDesk-local-auth-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 

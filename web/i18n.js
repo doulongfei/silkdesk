@@ -1,4 +1,4 @@
-export const I18N_VERSION = '7b5fcc04e517';
+export const I18N_VERSION = 'ea5bf2a7b013';
 
 export const SUPPORTED_LOCALES = [
   'en',
@@ -13,9 +13,9 @@ export const SUPPORTED_LOCALES = [
 ];
 
 const SUPPORTED_SET = new Set(SUPPORTED_LOCALES);
-const DEFAULT_CDN_BASE = 'https://dl.tailremote.com/i18n';
+const DEFAULT_CDN_BASE = '/i18n';
 const DEFAULT_FETCH_TIMEOUT_MS = 4000;
-const STORAGE_PREFIX = 'tailremote.i18n.';
+const STORAGE_PREFIX = 'silkdesk.i18n.';
 
 const EN_DICT = {
   "stage.aria": "Remote desktop",
@@ -58,7 +58,7 @@ const EN_DICT = {
   "conn.diagNoVideo": "Connected · waiting for video…",
   "conn.diagDecode": "Connected · starting video…",
   "conn.addVirtual": "Add virtual display",
-  "conn.sameDevice": "This is your own desktop. Choose another desktop from the TailRemote menu.",
+  "conn.sameDevice": "This is your own desktop. Choose another desktop from the SilkDesk menu.",
   "conn.displayGone": "This display is no longer connected.",
   "conn.needScreenPerm": "Enable Screen Recording on the host to view its desktop.",
   "conn.noDisplay": "No display connected on this device.",
@@ -106,7 +106,7 @@ const EN_DICT = {
   "panel.off": "Off",
   "panel.on": "On",
   "panel.sendCad": "Send Ctrl+Alt+Del",
-  "sas.requiresUnlock": "Enable Remote Unlock in the Windows TailRemote app to send Ctrl+Alt+Del.",
+  "sas.requiresUnlock": "Enable Remote Unlock in the Windows SilkDesk app to send Ctrl+Alt+Del.",
   "panel.advanced": "Advanced & diagnostics",
   "panel.codec": "Codec",
   "panel.hdr": "HDR",
@@ -124,7 +124,7 @@ const EN_DICT = {
   "time.dayAgo": "{n}d ago",
   "wol.sentVia": "Wake packet sent via {host}",
   "wol.failed": "Could not wake device",
-  "panel.relayFixPrompt": "Read https://tailremote.com/SKILL.md and diagnose why TailRemote on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
+  "panel.relayFixPrompt": "Read https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md and diagnose why SilkDesk on {host} is relayed via {path}{detail}, then help me switch to a direct P2P connection.",
   "mode.retina": "Retina",
   "mode.retinaAria": "Retina scaling",
   "mode.retinaNote": "macOS uses 1× or 2× scaling.",
@@ -251,7 +251,10 @@ function resolveTimeoutMs() {
   return Number.isFinite(custom) && custom > 0 ? custom : DEFAULT_FETCH_TIMEOUT_MS;
 }
 
+const bundledLocales = {};  // Embedded by minify-web.py
+
 function fetchPack(lang) {
+  if (Object.hasOwn(bundledLocales, lang)) return Promise.resolve(validatePack(bundledLocales[lang]));
   if (typeof fetch !== 'function') return Promise.resolve(null);
   const existing = inFlight.get(lang);
   if (existing) return existing;
@@ -427,8 +430,8 @@ const streamLabels = {
   "keys.sendEscape": ["Send Esc to Mac", "发送 Esc 到 Mac", "傳送 Esc 到 Mac"],
   "keys.remote": ["Send directly to Mac", "直接发送到 Mac", "直接傳送到 Mac"],
   "keys.title": ["Keyboard", "键盘", "鍵盤"],
-  "keys.off": ["Enter fullscreen from TailRemote to request capture.", "用 TailRemote 全屏按钮申请捕获键盘。", "用 TailRemote 全螢幕按鈕申請擷取鍵盤。"],
-  "keys.macNative": ["Exit macOS fullscreen (⌃ ⌘ F), then use TailRemote fullscreen.", "请先退出 macOS 全屏（⌃ ⌘ F），再使用 TailRemote 网页全屏。", "請先離開 macOS 全螢幕（⌃ ⌘ F），再使用 TailRemote 網頁全螢幕。"],
+  "keys.off": ["Enter fullscreen from SilkDesk to request capture.", "用 SilkDesk 全屏按钮申请捕获键盘。", "用 SilkDesk 全螢幕按鈕申請擷取鍵盤。"],
+  "keys.macNative": ["Exit macOS fullscreen (⌃ ⌘ F), then use SilkDesk fullscreen.", "请先退出 macOS 全屏（⌃ ⌘ F），再使用 SilkDesk 网页全屏。", "請先離開 macOS 全螢幕（⌃ ⌘ F），再使用 SilkDesk 網頁全螢幕。"],
   "keys.macRecordHint": ["Click to record a shortcut with ⌃ Control, ⌥ Option or ⌘ Command. Esc cancels.", "点击录制，需含 ⌃ Control、⌥ Option 或 ⌘ Command。Esc 取消。", "點擊錄製，需含 ⌃ Control、⌥ Option 或 ⌘ Command。Esc 取消。"],
   "keys.optionHint": ["Hold Option and press Tab to cycle apps on the remote Mac. Add Shift to reverse. Release Option to choose. Custom bindings take priority. ⌘ Tab may stay local.", "按住 ⌥ 连按 Tab 切换远程应用，配合 ⇧ 反向选择，松开 ⌥ 确认。自定义绑定优先。本机可能保留 ⌘ Tab。", "按住 ⌥ 連按 Tab 切換遠端應用程式，搭配 ⇧ 反向選擇，放開 ⌥ 確認。自訂綁定優先。本機可能保留 ⌘ Tab。"],
   "keys.trigger": ["Local", "本机", "本機"],
@@ -437,7 +440,7 @@ const streamLabels = {
   "keys.appReceived": ["Host received the shortcut. Check the remote display.", "主机已接收组合键，请查看远程画面。", "主機已收到組合鍵，請查看遠端畫面。"],
   "keys.appUnknown": ["No host acknowledgment. Check the connection and Accessibility permission.", "未收到主机确认，请检查连接和辅助功能权限。", "未收到主機確認，請檢查連線和輔助使用權限。"],
   "keys.macLimit": ["macOS may keep ⌘ Tab, ⌘ Space and ⌃ ↑. Send them from the panel or enable alternate shortcuts. L / R indicate left and right.", "本机可能保留 ⌘ Tab、⌘ Space 和 ⌃ ↑。可从面板直发或启用备用快捷键。L / R 表示左侧和右侧。", "本機可能保留 ⌘ Tab、⌘ Space 和 ⌃ ↑。可從面板傳送或啟用備用快速鍵。L / R 表示左側和右側。"],
-  "keys.native": ["Exit browser fullscreen with F11, then use TailRemote fullscreen.", "请先按 F11 退出浏览器全屏，再用 TailRemote 全屏。", "請先按 F11 離開瀏覽器全螢幕，再用 TailRemote 全螢幕。"],
+  "keys.native": ["Exit browser fullscreen with F11, then use SilkDesk fullscreen.", "请先按 F11 退出浏览器全屏，再用 SilkDesk 全屏。", "請先按 F11 離開瀏覽器全螢幕，再用 SilkDesk 全螢幕。"],
   "keys.pending": ["Requesting keyboard capture…", "正在申请键盘捕获…", "正在申請鍵盤擷取…"],
   "keys.http": ["HTTP limits keyboard capture. Use toolbar Esc or enable LAN HTTPS on the Mac.", "HTTP 无法锁定键盘。请用工具栏 Esc，或在 Mac 菜单启用局域网 HTTPS。", "HTTP 無法鎖定鍵盤。請用工具列 Esc，或在 Mac 選單啟用區域網路 HTTPS。"],
   "keys.retry": ["Click to restore keyboard capture.", "请点击恢复键盘捕获。", "請點擊恢復鍵盤擷取。"],
@@ -472,11 +475,11 @@ const streamLabels = {
   "panel.lanCap": ["Bitrate limit", "码率上限", "位元率上限"],
   "panel.native": ["Native", "原始分辨率", "原始解析度"],
   "lock.title": ["Remote session locked", "远程会话已锁定", "遠端工作階段已鎖定"],
-  "lock.code": ["TailRemote passcode", "输入 TailRemote 授权码", "輸入 TailRemote 授權碼"],
+  "lock.code": ["SilkDesk passcode", "输入 SilkDesk 授权码", "輸入 SilkDesk 授權碼"],
   "lock.now": ["Lock", "锁定", "鎖定"],
   "lock.check": ["Checking session…", "正在确认会话状态…", "正在確認工作階段狀態…"],
   "lock.warn": ["Session locks in {seconds}s. Move the pointer to continue.", "{seconds} 秒后锁定，移动鼠标可继续", "{seconds} 秒後鎖定，移動滑鼠可繼續"],
-  "lock.hint": ["Use your TailRemote passcode. No macOS password required.", "请使用 TailRemote 授权码，无需输入 Mac 登录密码。", "請使用 TailRemote 授權碼，無需輸入 Mac 登入密碼。"],
+  "lock.hint": ["Use your SilkDesk passcode. No macOS password required.", "请使用 SilkDesk 授权码，无需输入 Mac 登录密码。", "請使用 SilkDesk 授權碼，無需輸入 Mac 登入密碼。"],
   "lock.submit": ["Unlock and reconnect", "解锁并重新连接", "解鎖並重新連線"],
   "lock.logout": ["Sign out", "退出登录", "登出"],
   "lock.endConfirm": ["End this login? A single-session code cannot be reused.", "结束本次登录？单次临时码将不能再次使用。", "結束這次登入？單次臨時碼將不能再次使用。"],
@@ -626,7 +629,7 @@ export function initLanguage() {
 
 export function localizeError(raw, code, status) {
   if (code === 'vdd-not-installed') {
-    return "Virtual display isn't installed yet. Add it in TailRemote on Windows.";
+    return "Virtual display isn't installed yet. Add it in SilkDesk on Windows.";
   }
   if (code === 'reverse-control') {
     return 'Another device is already controlling this host.';

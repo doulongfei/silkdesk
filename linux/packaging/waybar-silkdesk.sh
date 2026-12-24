@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Lightweight Waybar custom module for TailRemote (Omarchy / Hyprland).
+# Lightweight Waybar custom module for SilkDesk (Omarchy / Hyprland).
 # Waybar config snippet:
-#   "custom/tailremote": {
-#     "exec": "/usr/share/tailremote/waybar-tailremote.sh",
+#   "custom/silkdesk": {
+#     "exec": "/usr/share/silkdesk/waybar-silkdesk.sh",
 #     "return-type": "json",
 #     "interval": 5,
 #     "tooltip": true
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 API_URL="${TAILREMOTE_API_URL:-http://127.0.0.1:7443/api/status}"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tailremote"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/silkdesk"
 LOCAL_KEY_FILE="${CONFIG_DIR}/local.key"
 LOCAL_KEY=""
 if [[ -f "$LOCAL_KEY_FILE" && ! -L "$LOCAL_KEY_FILE" ]]; then
@@ -33,12 +33,12 @@ json_escape() {
 
 if [[ -n "$LOCAL_KEY" ]]; then
     if ! payload="$(printf 'header = "X-TailRemote-Local: %s"\n' "$LOCAL_KEY" | curl -fsS --max-time 1 --config - "$API_URL" 2>/dev/null)"; then
-        printf '{"text":"","tooltip":"TailRemote offline","class":"offline","alt":"offline"}\n'
+        printf '{"text":"","tooltip":"SilkDesk offline","class":"offline","alt":"offline"}\n'
         exit 0
     fi
 else
     if ! payload="$(curl -fsS --max-time 1 "$API_URL" 2>/dev/null)"; then
-        printf '{"text":"","tooltip":"TailRemote offline","class":"offline","alt":"offline"}\n'
+        printf '{"text":"","tooltip":"SilkDesk offline","class":"offline","alt":"offline"}\n'
         exit 0
     fi
 fi
@@ -62,9 +62,9 @@ if ! [[ "$connections" =~ ^[0-9]+$ ]]; then
     connections=0
 fi
 
-header="TailRemote"
+header="SilkDesk"
 if [[ -n "$name" ]]; then
-    header="TailRemote (${name})"
+    header="SilkDesk (${name})"
 fi
 
 if (( connections > 0 )); then

@@ -6,7 +6,7 @@ let required = false;
 // no login cookie, so carry the opt-in across this tab's reconnects only.
 export function requiresCover(host) {
   if (host?.directLoginID) return false;
-  try { return required || sessionStorage.getItem('tailremote.cover') === '1'; }
+  try { return required || sessionStorage.getItem('silkdesk.cover') === '1'; }
   catch { return required; }
 }
 
@@ -14,8 +14,8 @@ function remember(host, on) {
   if (host?.directLoginID) return;
   required = on;
   try {
-    if (on) sessionStorage.setItem('tailremote.cover', '1');
-    else sessionStorage.removeItem('tailremote.cover');
+    if (on) sessionStorage.setItem('silkdesk.cover', '1');
+    else sessionStorage.removeItem('silkdesk.cover');
   } catch {}
 }
 
@@ -233,9 +233,9 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     tick();
   }
   document.addEventListener('visibilitychange', recheck);
-  for (const type of ['online', 'offline', 'pageshow', 'tailremote:privacy']) window.addEventListener(type, recheck);
+  for (const type of ['online', 'offline', 'pageshow', 'silkdesk:privacy']) window.addEventListener(type, recheck);
   window.addEventListener('pagehide', monitor.invalidate);
-  window.addEventListener('tailremote:retired', monitor.invalidate);
+  window.addEventListener('silkdesk:retired', monitor.invalidate);
   window.setInterval(monitor.expire, 250);
   window.setInterval(tick, 2500);
   tick();

@@ -18,7 +18,7 @@ static const uint32_t modifier_keys[] = {42, 54, 29, 97, 56, 100, 125, 126};
 bool tr_portal_eis_open(tr_portal_session_t *ps) {
     ps->eis = ei_new_sender(NULL);
     if (!ps->eis) return false;
-    ei_configure_name(ps->eis, "TailRemote");
+    ei_configure_name(ps->eis, "SilkDesk");
     sd_bus_error err = SD_BUS_ERROR_NULL;
     sd_bus_message *reply = NULL;
     int r = sd_bus_call_method(ps->bus, TR_PORTAL_DEST, TR_PORTAL_PATH,

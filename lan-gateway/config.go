@@ -45,7 +45,7 @@ func (c config) prepare() (ingress, []byte, error) {
 		"admin":   object{"disabled": true, "config": object{"persist": false}},
 		"storage": object{"module": "tailremote"},
 		"apps": object{
-			"pki": object{"certificate_authorities": object{"local": object{"install_trust": false, "name": "TailRemote LAN", "root_common_name": "TailRemote LAN Root CA", "intermediate_common_name": "TailRemote LAN Intermediate CA"}}},
+			"pki": object{"certificate_authorities": object{"local": object{"install_trust": false, "name": "SilkDesk LAN", "root_common_name": "SilkDesk LAN Root CA", "intermediate_common_name": "SilkDesk LAN Intermediate CA"}}},
 			"tls": object{"certificates": object{"automate": names}, "automation": object{"policies": []object{{"issuers": []object{{"module": "internal", "ca": "local"}}}}}},
 			"http": object{"grace_period": "30s", "servers": object{"lan": object{
 				"listen": listen, "protocols": []string{"h1", "h2"}, "read_header_timeout": "10s", "idle_timeout": "60s", "max_header_bytes": 65536,

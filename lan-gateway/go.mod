@@ -1,4 +1,4 @@
-module github.com/doulongfei/tailremote/lan-gateway
+module github.com/doulongfei/silkdesk/lan-gateway
 
 go 1.26.12
 

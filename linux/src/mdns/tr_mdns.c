@@ -18,7 +18,7 @@
 #define TR_MDNS_PORT 5353
 #define TR_MDNS_TTL 120u
 #define TR_MDNS_LEGACY_TTL 10u
-#define TR_MDNS_SVC_TYPE "_tailremote._tcp.local"
+#define TR_MDNS_SVC_TYPE "_silkdesk._tcp.local"
 #define TR_MDNS_META_TYPE "_services._dns-sd._udp.local"
 
 #define DNS_TYPE_A 1u

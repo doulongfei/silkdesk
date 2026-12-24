@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-      - lan-performance
-      - chrome-keyboard
-      - lan-https
     paths:
       - 'web/**'
       - 'scripts/minify-web.py'
@@ -23,6 +20,8 @@ on:
       - 'shared/**'
       - '.github/workflows/ci-checks.yml'
       - '.github/workflows/release.yml'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -137,6 +136,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Check product identity
+        run: python3 scripts/brand.py --check
       - name: Check web minifier
         run: python3 scripts/minify-web.py --check
 
@@ -208,7 +209,7 @@ jobs:
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build-linux-asan --parallel --target \
-            tailremote test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_encoder_sw test_portal_pipewire test_sway_displays test_peers_auth test_mdns
+            silkdesk test_proc test_tailhttp_guards test_wol test_input_xkb test_update_check test_local_auth test_serve_error_log test_tailscale test_tailscale_proxy_peer test_transfer_sanitize test_vaapi_hevc_geom test_encoder_sw test_portal_pipewire test_sway_displays test_peers_auth test_mdns
           ctest --test-dir build-linux-asan --output-on-failure \
             -R "^(test_proc|test_tailhttp_guards|test_wol|test_input_xkb|test_update_check|test_local_auth|test_serve_error_log|test_tailscale|test_tailscale_proxy_peer|test_transfer_sanitize|test_vaapi_hevc_geom|test_encoder_sw|test_portal_pipewire|test_sway_displays|test_peers_auth|test_mdns)$"
 
@@ -246,13 +247,13 @@ jobs:
 
       - name: Package and verify .deb
         run: |
-          ldd build-linux/tailremote
+          ldd build-linux/silkdesk
           ./linux/packaging/deb/build-deb.sh \
-            --binary build-linux/tailremote \
+            --binary build-linux/silkdesk \
             --version 0.0.0-ci \
             --arch "${{ matrix.arch }}" \
             --out-dir dist
-          DEB="dist/tailremote_0.0.0-ci_${{ matrix.arch }}.deb"
+          DEB="dist/silkdesk_0.0.0-ci_${{ matrix.arch }}.deb"
           dpkg-deb --info "$DEB"
           dpkg-deb --contents "$DEB"
 
@@ -280,8 +281,7 @@ jobs:
     name: macOS HostHTTPServerTests
     needs: changes
     if: >-
-      needs.changes.outputs.macos == 'true' &&
-      (github.repository != 'LewisOrton/tailremote-dev' || github.event_name == 'workflow_dispatch')
+      needs.changes.outputs.macos == 'true'
     runs-on: ${{ contains(github.event.head_commit.message, '[cross-arm64]') && 'macos-26-intel' || 'macos-15' }}
     steps:
       - name: Checkout repository
@@ -328,8 +328,8 @@ jobs:
           GOMAXPROCS: '3'
           GOMEMLIMIT: 3GiB
         run: |
-          go build -v -mod=readonly -o "$RUNNER_TEMP/TailRemoteGateway" .
-          echo "TR_GATEWAY_TEST_BINARY=$RUNNER_TEMP/TailRemoteGateway" >> "$GITHUB_ENV"
+          go build -v -mod=readonly -o "$RUNNER_TEMP/SilkDeskGateway" .
+          echo "TR_GATEWAY_TEST_BINARY=$RUNNER_TEMP/SilkDeskGateway" >> "$GITHUB_ENV"
       - name: Run macOS HostHTTPServerTests including session lifecycle, CA recovery and diagnostics
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'

@@ -174,7 +174,7 @@ final class Shield: NSObject {
             content.addSubview(picture)
         }
         let title = showingRecovery ? (zh ? "未能确认 Mac 已锁定" : "Mac lock not confirmed") :
-            (zh ? "TailRemote 远程控制中" : "TailRemote session in progress")
+            (zh ? "SilkDesk 远程控制中" : "SilkDesk session in progress")
         let recovery = emergency ? (zh ? "再次按 ⇧⌃⌥P 将显示桌面" : "Press ⇧⌃⌥P again to reveal desktop") :
             (zh ? "按 ⇧⌃⌥P 断开连接，再按一次将显示桌面" : "Press ⇧⌃⌥P to disconnect, again to reveal desktop")
         let action = showingRecovery ? recovery :

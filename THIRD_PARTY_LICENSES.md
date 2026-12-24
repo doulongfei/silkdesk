@@ -1,14 +1,14 @@
 # Third-Party Licenses
 
-TailRemote is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
+SilkDesk is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** (see [LICENSE](LICENSE)).
 
-TailRemote links against the following third-party open-source library:
+SilkDesk links against the following third-party open-source library:
 
 | Component | Platform | License | Source |
 |---|---|---|---|
 | **Mbed TLS** | macOS, Windows | Apache-2.0 OR GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
 
-The macOS app also bundles TailRemoteGateway, built from [Caddy](https://github.com/caddyserver/caddy) and [CertMagic](https://github.com/caddyserver/certmagic) (Apache-2.0) with Go. Pinned versions and checksums are in lan-gateway/go.mod and go.sum. See Contents/Resources/Gateway-Licenses.txt for the Go and dependency notices in each build.
+The macOS app also bundles SilkDeskGateway, built from [Caddy](https://github.com/caddyserver/caddy) and [CertMagic](https://github.com/caddyserver/certmagic) (Apache-2.0) with Go. Pinned versions and checksums are in lan-gateway/go.mod and go.sum. See Contents/Resources/Gateway-Licenses.txt for the Go and dependency notices in each build.
 
 ### Optional Runtime Downloads (Not Bundled)
 

@@ -192,7 +192,7 @@ final class MediaEngine {
             if activity == nil {
                 activity = ProcessInfo.processInfo.beginActivity(
                     options: [.userInitiated, .latencyCritical],
-                    reason: "Active TailRemote remote desktop session"
+                    reason: "Active SilkDesk remote desktop session"
                 )
             }
         }

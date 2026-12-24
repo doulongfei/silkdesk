@@ -186,12 +186,12 @@ int main(void) {
     uint8_t resp[1500];
     bool unicast = false;
 
-    size_t qlen = build_query(q, sizeof(q), 0, "_tailremote._tcp.local", 12, 1);
+    size_t qlen = build_query(q, sizeof(q), 0, "_silkdesk._tcp.local", 12, 1);
     size_t rlen = tr_mdns_handle_query(&cfg, q, qlen, 5353, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && !unicast);
     verify_records(resp, rlen, 120);
 
-    qlen = build_query(q, sizeof(q), 0x1234, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0x1234, "_silkdesk._tcp.local", 12, 1);
     rlen = tr_mdns_handle_query(&cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && unicast);
     CHECK(rd_u16(resp) == 0x1234);
@@ -222,7 +222,7 @@ int main(void) {
     dst.sin_port = htons(5353);
     inet_pton(AF_INET, "224.0.0.251", &dst.sin_addr);
 
-    qlen = build_query(q, sizeof(q), 0xBEEF, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0xBEEF, "_silkdesk._tcp.local", 12, 1);
     ssize_t sent = sendto(sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
 
@@ -245,7 +245,7 @@ int main(void) {
     ann_len = tr_mdns_build_announce(&ts_cfg, 120, pkt, sizeof(pkt));
     verify_tailscale_records(pkt, ann_len, 120);
 
-    qlen = build_query(q, sizeof(q), 0x5678, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0x5678, "_silkdesk._tcp.local", 12, 1);
     rlen = tr_mdns_handle_query(&ts_cfg, q, qlen, 54321, resp, sizeof(resp), &unicast);
     CHECK(rlen > 0 && unicast);
     CHECK(rd_u16(resp) == 0x5678);
@@ -259,7 +259,7 @@ int main(void) {
     int ts_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     CHECK(ts_sock >= 0);
     setsockopt(ts_sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    qlen = build_query(q, sizeof(q), 0xCAFE, "_tailremote._tcp.local", 12, 1);
+    qlen = build_query(q, sizeof(q), 0xCAFE, "_silkdesk._tcp.local", 12, 1);
     sent = sendto(ts_sock, q, qlen, 0, (const struct sockaddr *)&dst, sizeof(dst));
     CHECK(sent == (ssize_t)qlen);
     got = recvfrom(ts_sock, resp, sizeof(resp), 0, NULL, NULL);

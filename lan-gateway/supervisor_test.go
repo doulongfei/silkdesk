@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/doulongfei/tailremote/lan-gateway/internal/control"
+	"github.com/doulongfei/silkdesk/lan-gateway/internal/control"
 )
 
 func TestHotReloadAndHealth(t *testing.T) {

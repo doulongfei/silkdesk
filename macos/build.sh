@@ -71,20 +71,20 @@ export TAILREMOTE_SKIP_WEBRTC=1
 swift build -c "$configuration" --arch "$arch" --product TailRemote "${build_flags[@]}"
 swift build -c "$configuration" --arch "$arch" --product TailRemoteShield "${build_flags[@]}"
 products=$(swift build -c "$configuration" --arch "$arch" --show-bin-path)
-app="$PWD/.build/TailRemote.app"
+app="$PWD/.build/SilkDesk.app"
 
 rm -rf "$app/Contents/Frameworks"
 mkdir -p "$app/Contents/"{MacOS,Resources,Library/LaunchDaemons}
 cp Packaging/Info.plist "$app/Contents/Info.plist"
 rm -f "$app/Contents/Resources/Assets.car"
-cp Packaging/TailRemote.icns "$app/Contents/Resources/"
-cp Packaging/com.reddawn.tailremote.daemon.plist "$app/Contents/Library/LaunchDaemons/"
-cp "$products/TailRemote" "$app/Contents/MacOS/"
+cp Packaging/SilkDesk.icns "$app/Contents/Resources/"
+cp Packaging/org.eu.doufei.silkdesk.daemon.plist "$app/Contents/Library/LaunchDaemons/"
+cp "$products/TailRemote" "$app/Contents/MacOS/SilkDesk"
 mkdir -p "$app/Contents/Helpers"
-shield="$app/Contents/Helpers/TailRemoteShield"
+shield="$app/Contents/Helpers/SilkDeskShield"
 cp "$products/TailRemoteShield" "$shield"
 test "$(xcrun lipo -archs "$shield")" = "$arch"
-helper="$app/Contents/Helpers/TailRemoteGateway"
+helper="$app/Contents/Helpers/SilkDeskGateway"
 (
     cd ../lan-gateway
     case "$arch" in
@@ -100,10 +100,10 @@ test "$(xcrun lipo -archs "$helper")" = "$arch"
 rsync -a --delete ../web/ "$app/Contents/Resources/Web/"
 
 if [[ "$configuration" == "release" ]]; then
-    # Served dynamically (180x180 PNG cached from TailRemote.icns) by Server.swift.
+    # Served dynamically (180x180 PNG cached from SilkDesk.icns) by Server.swift.
     rm -f "$app/Contents/Resources/Web/icon-180.png"
     python3 ../scripts/minify-web.py "$app/Contents/Resources/Web"
-    strip -N "$app/Contents/MacOS/TailRemote"
+    strip -N "$app/Contents/MacOS/SilkDesk"
 fi
 
 # Only the preview workflow stages unsealed apps. Certificates are loaded
@@ -117,7 +117,7 @@ if [[ -n "${SIGN_IDENTITY:-}" ]]; then
 else
     identities=$(security find-identity -v -p codesigning)
     identity=""
-    for installed in "$HOME/Applications/TailRemote.app" "/Applications/TailRemote.app"; do
+    for installed in "$HOME/Applications/SilkDesk.app" "/Applications/SilkDesk.app"; do
         if [[ -d "$installed" ]]; then
             installed_auth=$(codesign -dvv "$installed" 2>&1 | awk -F= '/^Authority=/{print $2; exit}')
             if [[ -n "$installed_auth" ]] && grep -Fq "\"$installed_auth\"" <<< "$identities"; then

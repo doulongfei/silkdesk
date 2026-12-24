@@ -3,7 +3,27 @@ import XCTest
 @testable import TailRemote
 
 extension UpdaterMenuTests {
+    func testSignedFeedBoundaries() throws {
+        let key = fixtureSigner.publicKey.rawRepresentation
+        let bytes = manifestJSON(version: "1.0.0-beta.3", channel: "beta")
+        let verified = try SignedUpdate.verify(bytes, key: key, channel: "beta")
+        XCTAssertEqual(verified.version, "1.0.0-beta.3")
+        XCTAssertThrowsError(try SignedUpdate.verify(bytes, key: Product.updateKey, channel: "beta"))
+        XCTAssertThrowsError(try SignedUpdate.verify(bytes, key: key, channel: "stable"))
+        let bad = manifestJSON(version: "1.0.0", channel: "beta", foreign: true)
+        XCTAssertThrowsError(try SignedUpdate.verify(bad, key: key, channel: "beta"))
+        let envelope = try JSONDecoder().decode(SignedUpdate.Envelope.self, from: bytes)
+        let changed = SignedUpdate.Envelope(payload: envelope.payload + Data([32]), signature: envelope.signature)
+        XCTAssertThrowsError(try SignedUpdate.verify(JSONEncoder().encode(changed), key: key, channel: "beta"))
+        XCTAssertThrowsError(try SignedUpdate.verify(envelope.payload, key: key, channel: "beta"))
+    }
+
     func testSemVerStrictness() {
+        XCTAssertTrue(SemVer.isNewer("1.0.0-beta.10", than: "1.0.0-beta.2"))
+        XCTAssertTrue(SemVer.isNewer("1.0.0", than: "1.0.0-beta.10"))
+        XCTAssertFalse(SemVer.isNewer("1.0.0-beta.10", than: "1.0.0"))
+        XCTAssertFalse(SemVer.isNewer("1.0.0-beta.1", than: "1.0.0-beta.1"))
+        XCTAssertFalse(SemVer.isNewer("1.0.0-beta.xyz", than: "0.0.1"))
         XCTAssertFalse(SemVer.isNewer("2.0.0", than: "2.0.0"))
         XCTAssertFalse(SemVer.isNewer("1.9.9", than: "2.0.0"))
         XCTAssertTrue(SemVer.isNewer("2.0.1", than: "2.0.0"))
@@ -19,25 +39,25 @@ extension UpdaterMenuTests {
         let fm = FileManager.default
         let realAppsDir = fixtureRoot.appendingPathComponent("RealApps", isDirectory: true)
         let realApp = try createAppBundle(
-            at: realAppsDir.appendingPathComponent("TailRemote.app", isDirectory: true),
+            at: realAppsDir.appendingPathComponent("SilkDesk.app", isDirectory: true),
             version: "2.0.0"
         )
-        let realExec = realApp.appendingPathComponent("Contents/MacOS/TailRemote")
+        let realExec = realApp.appendingPathComponent("Contents/MacOS/SilkDesk")
         let brewBin = fixtureRoot.appendingPathComponent("homebrew/bin", isDirectory: true)
         try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
 
-        // Direct symlink from homebrew/bin/tailremote -> RealApps/TailRemote.app/Contents/MacOS/TailRemote
-        let directLink = brewBin.appendingPathComponent("tailremote")
+        // Direct symlink from homebrew/bin/silkdesk -> RealApps/SilkDesk.app/Contents/MacOS/SilkDesk
+        let directLink = brewBin.appendingPathComponent("silkdesk")
         try fm.createSymbolicLink(at: directLink, withDestinationURL: realExec)
 
         // Chained symlink
-        let chainedLink = brewBin.appendingPathComponent("tailremote-chain")
+        let chainedLink = brewBin.appendingPathComponent("silkdesk-chain")
         try fm.createSymbolicLink(at: chainedLink, withDestinationURL: directLink)
 
         // Symlinked .app parent directory
         let linkedAppsDir = fixtureRoot.appendingPathComponent("LinkedApps", isDirectory: true)
         try fm.createSymbolicLink(at: linkedAppsDir, withDestinationURL: realAppsDir)
-        let viaLinkedApp = linkedAppsDir.appendingPathComponent("TailRemote.app/Contents/MacOS/TailRemote")
+        let viaLinkedApp = linkedAppsDir.appendingPathComponent("SilkDesk.app/Contents/MacOS/SilkDesk")
 
         let expectedCanonicalApp = try XCTUnwrap(InstalledAppBundle.resolve(executableURL: realExec))
         for candidate in [directLink, chainedLink, viaLinkedApp] {
@@ -70,7 +90,7 @@ extension UpdaterMenuTests {
         let fm = FileManager.default
         let brewBin = fixtureRoot.appendingPathComponent("ordinary/homebrew/bin", isDirectory: true)
         try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
-        let standaloneExec = brewBin.appendingPathComponent("tailremote")
+        let standaloneExec = brewBin.appendingPathComponent("silkdesk")
         let brewSentinel = brewBin.appendingPathComponent("brew")
         let gitSentinel = brewBin.appendingPathComponent("git")
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: standaloneExec)
@@ -102,12 +122,12 @@ extension UpdaterMenuTests {
         let fakeRelease = UpdateRelease(
             version: "99.0.0",
             notes: "",
-            urls: [URL(string: "https://updates.tailremote.com/downloads/TailRemote-99.0.0.zip")!],
+            urls: [URL(string: "https://example.invalid/downloads/SilkDesk-99.0.0.zip")!],
             sha256: String(repeating: "a", count: 64)
         )
         standaloneUpdater.install(release: fakeRelease)
         if case .error = standaloneUpdater.state {} else {
-            XCTFail("Expected .error when installing outside valid TailRemote.app, got \(standaloneUpdater.state)")
+            XCTFail("Expected .error when installing outside valid SilkDesk.app, got \(standaloneUpdater.state)")
         }
         XCTAssertFalse(networkHit.value)
         XCTAssertEqual(try String(contentsOf: brewSentinel, encoding: .utf8), "brew-sentinel")
@@ -128,8 +148,8 @@ extension UpdaterMenuTests {
 
         let traversalExec = try createAppBundle(
             at: fixtureRoot.appendingPathComponent("TraversalExec.app", isDirectory: true),
-            executableName: "../MacOS/TailRemote",
-            actualExecutableName: "TailRemote"
+            executableName: "../MacOS/SilkDesk",
+            actualExecutableName: "SilkDesk"
         )
         XCTAssertNil(InstalledAppBundle.validate(appBundleURL: traversalExec))
 
@@ -159,7 +179,7 @@ extension UpdaterMenuTests {
         let symlinkedApp = fixtureRoot.appendingPathComponent("Symlinked.app")
         try fm.createSymbolicLink(
             at: symlinkedApp,
-            withDestinationURL: fixtureRoot.appendingPathComponent("Applications/TailRemote.app")
+            withDestinationURL: fixtureRoot.appendingPathComponent("Applications/SilkDesk.app")
         )
         XCTAssertNil(InstalledAppBundle.validate(appBundleURL: symlinkedApp))
     }
@@ -176,8 +196,8 @@ extension UpdaterMenuTests {
         try Data("brew-ok".utf8).write(to: brewSentinel)
         try Data("git-ok".utf8).write(to: gitSentinel)
 
-        let stage1 = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp1 = try createAppBundle(at: stage1.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let stage1 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newApp1 = try createAppBundle(at: stage1.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
         let proc1 = try AppUpdater.launchSwapHelper(
             newAppURL: newApp1,
             targetAppURL: brewBin,
@@ -198,10 +218,10 @@ extension UpdaterMenuTests {
             at: fixtureRoot.appendingPathComponent("swap-symlink/Real.app", isDirectory: true),
             version: "2.0.0"
         )
-        let symlinkTarget = fixtureRoot.appendingPathComponent("swap-symlink/TailRemote.app")
+        let symlinkTarget = fixtureRoot.appendingPathComponent("swap-symlink/SilkDesk.app")
         try fm.createSymbolicLink(at: symlinkTarget, withDestinationURL: realTarget)
-        let stage2 = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp2 = try createAppBundle(at: stage2.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let stage2 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newApp2 = try createAppBundle(at: stage2.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
         let proc2 = try AppUpdater.launchSwapHelper(
             newAppURL: newApp2,
             targetAppURL: symlinkTarget,
@@ -218,10 +238,10 @@ extension UpdaterMenuTests {
         let otherApp = try createAppBundle(
             at: fixtureRoot.appendingPathComponent("swap-wrongid/Other.app", isDirectory: true),
             version: "2.0.0",
-            bundleID: "com.example.not-tailremote"
+            bundleID: "com.example.not-silkdesk"
         )
-        let stage3 = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newApp3 = try createAppBundle(at: stage3.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let stage3 = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newApp3 = try createAppBundle(at: stage3.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
         let proc3 = try AppUpdater.launchSwapHelper(
             newAppURL: newApp3,
             targetAppURL: otherApp,
@@ -241,16 +261,16 @@ extension UpdaterMenuTests {
 
         // Successful replacement preserving sibling homebrew/bin and CLI symlink
         let appsDir = fixtureRoot.appendingPathComponent("swap-ok/Applications", isDirectory: true)
-        let targetApp = try createAppBundle(at: appsDir.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.0.0")
+        let targetApp = try createAppBundle(at: appsDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
         let brewBin = fixtureRoot.appendingPathComponent("swap-ok/homebrew/bin", isDirectory: true)
         try fm.createDirectory(at: brewBin, withIntermediateDirectories: true)
         let brewSentinel = brewBin.appendingPathComponent("brew")
         try Data("brew-preserved".utf8).write(to: brewSentinel)
-        let cliSymlink = brewBin.appendingPathComponent("tailremote")
-        try fm.createSymbolicLink(at: cliSymlink, withDestinationURL: targetApp.appendingPathComponent("Contents/MacOS/TailRemote"))
+        let cliSymlink = brewBin.appendingPathComponent("silkdesk")
+        try fm.createSymbolicLink(at: cliSymlink, withDestinationURL: targetApp.appendingPathComponent("Contents/MacOS/SilkDesk"))
 
-        let stageSuccess = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppSuccess = try createAppBundle(at: stageSuccess.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let stageSuccess = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newAppSuccess = try createAppBundle(at: stageSuccess.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
 
         let okProc = try AppUpdater.launchSwapHelper(
             newAppURL: newAppSuccess,
@@ -270,9 +290,9 @@ extension UpdaterMenuTests {
 
         // Rollback when relaunch fails (/usr/bin/false)
         let rollbackDir = fixtureRoot.appendingPathComponent("swap-rollback/Applications", isDirectory: true)
-        let rollbackTarget = try createAppBundle(at: rollbackDir.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.0.0")
-        let stageFail = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppFail = try createAppBundle(at: stageFail.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let rollbackTarget = try createAppBundle(at: rollbackDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
+        let stageFail = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newAppFail = try createAppBundle(at: stageFail.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
 
         let failProc = try AppUpdater.launchSwapHelper(
             newAppURL: newAppFail,
@@ -290,9 +310,9 @@ extension UpdaterMenuTests {
 
         // Failed copy onto target volume must leave target untouched, clean up partial staging, and relaunch intact target
         let copyFailDir = fixtureRoot.appendingPathComponent("swap-copyfail/Applications", isDirectory: true)
-        let copyFailTarget = try createAppBundle(at: copyFailDir.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.0.0")
-        let stageCopyFail = fixtureRoot.appendingPathComponent("TailRemote-Update-\(UUID().uuidString)", isDirectory: true)
-        let newAppCopyFail = try createAppBundle(at: stageCopyFail.appendingPathComponent("TailRemote.app", isDirectory: true), version: "2.1.0")
+        let copyFailTarget = try createAppBundle(at: copyFailDir.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.0.0")
+        let stageCopyFail = fixtureRoot.appendingPathComponent("SilkDesk-Update-\(UUID().uuidString)", isDirectory: true)
+        let newAppCopyFail = try createAppBundle(at: stageCopyFail.appendingPathComponent("SilkDesk.app", isDirectory: true), version: "2.1.0")
         let unreadableFile = newAppCopyFail.appendingPathComponent("Contents/unreadable.bin")
         try Data("secret".utf8).write(to: unreadableFile)
         try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableFile.path)
@@ -322,7 +342,7 @@ extension UpdaterMenuTests {
     func testVerifyAndStageUpdateAcceptsSignedNewerAppAndRejectsInvalidArchive() throws {
         let fm = FileManager.default
         let installedAppURL = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("archive-test/Installed/TailRemote.app", isDirectory: true),
+            at: fixtureRoot.appendingPathComponent("archive-test/Installed/SilkDesk.app", isDirectory: true),
             version: "2.0.0",
             adHocSign: true
         )
@@ -330,7 +350,7 @@ extension UpdaterMenuTests {
 
         // Valid ad-hoc signed 2.1.0 archive
         let validApp = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("archive-test/ValidSrc/TailRemote.app", isDirectory: true),
+            at: fixtureRoot.appendingPathComponent("archive-test/ValidSrc/SilkDesk.app", isDirectory: true),
             version: "2.1.0",
             adHocSign: true
         )
@@ -343,7 +363,7 @@ extension UpdaterMenuTests {
 
         // Wrong bundle ID archive must be rejected
         let wrongIDApp = try createAppBundle(
-            at: fixtureRoot.appendingPathComponent("archive-test/WrongIDSrc/TailRemote.app", isDirectory: true),
+            at: fixtureRoot.appendingPathComponent("archive-test/WrongIDSrc/SilkDesk.app", isDirectory: true),
             version: "2.1.0",
             bundleID: "com.example.imposter",
             adHocSign: true
@@ -356,13 +376,13 @@ extension UpdaterMenuTests {
         // Symlinked .app inside archive must be rejected
         let symlinkSrcDir = fixtureRoot.appendingPathComponent("archive-test/SymlinkSrc", isDirectory: true)
         try fm.createDirectory(at: symlinkSrcDir, withIntermediateDirectories: true)
-        let symlinkedApp = symlinkSrcDir.appendingPathComponent("TailRemote.app")
+        let symlinkedApp = symlinkSrcDir.appendingPathComponent("SilkDesk.app")
         try fm.createSymbolicLink(at: symlinkedApp, withDestinationURL: validApp)
         let symlinkZip = fixtureRoot.appendingPathComponent("archive-test/symlink.zip")
         let zipProc = Process()
         zipProc.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
         zipProc.currentDirectoryURL = symlinkSrcDir
-        zipProc.arguments = ["-y", symlinkZip.path, "TailRemote.app"]
+        zipProc.arguments = ["-y", symlinkZip.path, "SilkDesk.app"]
         try zipProc.run()
         zipProc.waitUntilExit()
         XCTAssertEqual(zipProc.terminationStatus, 0, "Expected zip -y to preserve symlink entry")

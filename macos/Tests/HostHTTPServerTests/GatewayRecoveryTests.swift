@@ -28,17 +28,17 @@ final class GatewayRecoveryTests: XCTestCase {
 
     func testFaultClassification() {
         for cause in GatewayFault.persistent {
-            XCTAssertTrue(GatewayFault.blocksRetry("TailRemoteGateway · " + cause))
+            XCTAssertTrue(GatewayFault.blocksRetry("SilkDeskGateway · " + cause))
             XCTAssertEqual(GatewayFault.code(cause), cause)
         }
-        XCTAssertFalse(GatewayFault.blocksRetry("TailRemoteGateway · bind"))
+        XCTAssertFalse(GatewayFault.blocksRetry("SilkDeskGateway · bind"))
         XCTAssertEqual(GatewayFault.code("sensitive /path"), "gateway-error")
         XCTAssertEqual(GatewayFault.advice("missing-root"), "verify-backup")
         XCTAssertEqual(GatewayVault.keyError(errSecUserCanceled), "keychain-denied")
         XCTAssertEqual(GatewayVault.keyError(errSecItemNotFound), "keychain-missing")
         XCTAssertEqual(GatewayVault.keyError(errSecInteractionNotAllowed), "keychain-locked")
         for command in ["doctor", "https", "permissions"] {
-            XCTAssertTrue(TailRemoteCLI.shouldHandle(["tailremote", command]))
+            XCTAssertTrue(TailRemoteCLI.shouldHandle(["silkdesk", command]))
         }
     }
 

@@ -77,7 +77,7 @@ struct GatewayAddress: Equatable, Sendable {
         guard getifaddrs(&head) == 0, let start = head else { return [] }
         defer { freeifaddrs(start) }
         var routers = [String: String]()
-        if let store = SCDynamicStoreCreate(nil, "TailRemote" as CFString, nil, nil),
+        if let store = SCDynamicStoreCreate(nil, "SilkDesk" as CFString, nil, nil),
            let keys = SCDynamicStoreCopyKeyList(store, "State:/Network/Service/.*/IPv4" as CFString) as? [String] {
             for key in keys.sorted() {
                 guard let values = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],

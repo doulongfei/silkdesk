@@ -626,7 +626,7 @@ int runInstallVddDetailed(const std::vector<std::wstring>& args, std::string* de
         }
     }
 
-    const std::wstring elevStage = fs::createProtectedStagingDir(L"TailRemoteVDD-elev", true);
+    const std::wstring elevStage = fs::createProtectedStagingDir(L"SilkDeskVDD-elev", true);
     if (elevStage.empty()) return 3;
     struct StageCleanup {
         std::wstring dir;

@@ -156,7 +156,7 @@ final class DirectSameDeviceTests: XCTestCase {
     }
 
     func testTCPDirectServerAllowsLocalForwarderWhileEnforcingAuthAndLocalSelf() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("TailRemote-same-device-\(UUID())")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("SilkDesk-same-device-\(UUID())")
         let webRoot = root.appendingPathComponent("web")
         try FileManager.default.createDirectory(at: webRoot, withIntermediateDirectories: true)
         try Data("<!doctype html><html><head></head><body><script></script></body></html>".utf8)

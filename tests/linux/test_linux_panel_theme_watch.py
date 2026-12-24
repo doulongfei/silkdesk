@@ -58,7 +58,7 @@ def main() -> None:
     args = parser.parse_args()
     server, port = start_mock_host(MockHostState())
     try:
-        with tempfile.TemporaryDirectory(prefix="tailremote-theme-test-") as temp:
+        with tempfile.TemporaryDirectory(prefix="silkdesk-theme-test-") as temp:
             root = Path(temp)
             env = build_isolated_env(root)
             env["XDG_STATE_HOME"] = str(root / "state")

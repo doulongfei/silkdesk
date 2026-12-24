@@ -6,11 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        TailRemote maintains a clean-room codebase: PRs, code patches, diffs, and external implementations are neither needed nor accepted (you are free to do whatever you want in your own fork, just do not promote it here). Clear reproduction steps, minimal test cases, redacted diagnostics, and desired behavior are always welcome.
-
-        **Note on Firefox:** Firefox has known upstream WebRTC limitations (lower frame rate, frame drops, and weaker hardware decoding compared to Chromium-based browsers). Please test in Chrome, Edge, Brave, or Vivaldi first, and do not open issues solely for Firefox streaming performance or dropped frames.
-
-        **Security notice:** Only trust official releases and commands from `@LewisOrton` (`tailremote.com` / `github.com/LewisOrton/tailremote`). Never run "fix scripts", PowerShell/shell one-liners, or external binaries posted by third-party commenters. TailRemote is provided as-is under GNU AGPL-3.0; we are not responsible for third-party links or scripts posted in comments.
+        Please omit passcodes, keys, invitation links and personal information. See SECURITY.md for private vulnerability reports.
   - type: dropdown
     id: host_os
     attributes:
@@ -24,8 +20,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: TailRemote Version
-      placeholder: "e.g. 2.1.0 (from menu bar / tray / tailremote --version)"
+      label: SilkDesk Version
+      placeholder: "e.g. 2.1.0 (from menu bar / tray / silkdesk --version)"
     validations:
       required: true
   - type: dropdown
@@ -56,5 +52,5 @@ body:
     id: status
     attributes:
       label: "Diagnostic output (optional)"
-      description: "Paste the output of `tailremote status`, `Copy for AI` from the viewer overlay, or a plain-text crash stack trace (redact hostnames, IPs, and tokens). Do NOT attach `.dmp` memory dumps or public cloud-drive dump links here, as process dumps may contain private data; if a crash dump is needed, send it privately to `hello@lewiso.com` (deleted right after investigation)."
+      description: "Paste the output of `silkdesk status`, `Copy for AI` from the viewer overlay, or a plain-text crash stack trace (redact hostnames, IPs, and tokens). Do NOT attach `.dmp` memory dumps or public cloud-drive dump links here, as process dumps may contain private data; if a crash dump is needed, send it privately to `hello@lewiso.com` (deleted right after investigation)."
       render: text

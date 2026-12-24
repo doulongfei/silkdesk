@@ -45,14 +45,14 @@ function setup(t, extra = {}, platform = 'Win32') {
 test('migrate v1 in place, retain overrides/disabled flags and validate stored chords', t => {
   const {data} = setup(t);
   const old = {map:{AltRight:'Meta', KeyA:'Meta'},capture:false,altTab:false,prefix:'Ctrl+Shift'};
-  data.set('tailremote.desktopKeys.v1', JSON.stringify(old));
+  data.set('silkdesk.desktopKeys.v1', JSON.stringify(old));
   const settings = readKeys();
   assert.deepEqual(settings.map,{AltRight:'Meta'});
   assert.equal(settings.capture,false);
   assert.equal(settings.altTab,false);
   assert.deepEqual(binding(settings,'release'),{chord:'Ctrl+Shift+KeyZ',enabled:true,auto:false});
   assert.deepEqual(settings,readKeys());
-  assert.equal(JSON.parse(data.get('tailremote.desktopKeys.v1')).prefix,old.prefix);
+  assert.equal(JSON.parse(data.get('silkdesk.desktopKeys.v1')).prefix,old.prefix);
   assert.equal(editBinding(settings,'fullscreen',{chord:'Ctrl+Shift+KeyZ'}),'release');
   assert.equal(editBinding(settings,'release',{enabled:false}),null);
   assert.equal(editBinding(settings,'fullscreen',{chord:'Ctrl+Alt+Enter'}),null);
@@ -310,7 +310,7 @@ test('Mac profile changes are independent and per-side overrides survive reload'
   input.saveDesktopKeys();
   assert.equal(readKeys().macSwap,true);
   assert.deepEqual(readKeys().map,{ControlRight:'Alt'});
-  assert.ok(!data.has('tailremote.swapCtrlCmd'));
+  assert.ok(!data.has('silkdesk.swapCtrlCmd'));
   down('ControlLeft',2); up('ControlLeft'); down('ControlRight',2); up('ControlRight');
   assert.deepEqual(take().map(e=>e[1]),['MetaLeft','MetaLeft','AltRight','AltRight']);
   input.layout.select('mac'); input.saveDesktopKeys();
@@ -393,7 +393,7 @@ test('Mac direct actions, Escape fallback and blur leave no modifier frames', t 
 });
 test('Mac labels preserve physical storage, avoid legacy opt-in and support rebinding', t => {
   const {data,actions,keys,down,up,take}=macSetup(t);
-  data.set('tailremote.desktopKeys.v1',JSON.stringify({prefix:'Ctrl+Shift'}));
+  data.set('silkdesk.desktopKeys.v1',JSON.stringify({prefix:'Ctrl+Shift'}));
   for (const id of ['spotlight','missionControl']) assert.equal(binding(readKeys(),id).enabled,false);
   assert.equal(label('Ctrl+Alt+KeyF',true),'⌃ ⌥ F');
   assert.equal(label('Ctrl+Alt+KeyF'),'Ctrl+Alt+F');
@@ -480,7 +480,7 @@ test('Mac alternates send remote system chords, keep saved Spotlight and work fr
     assert.deepEqual(sent.find(e=>e[1]===target),['down',target,mask]);
     assert.equal(sent.at(-1)[2],0);
   }
-  localStorage.setItem('tailremote.desktopKeys.v2', JSON.stringify({bindings:{previousApp:binding(keys,'previousApp')}}));
+  localStorage.setItem('silkdesk.desktopKeys.v2', JSON.stringify({bindings:{previousApp:binding(keys,'previousApp')}}));
   assert.equal(binding(readKeys(true),'spotlight').chord,'Ctrl+Alt+KeyP');
   assert.equal(binding(readKeys(false),'spotlight').chord,'Ctrl+Alt+KeyP');
   editBinding(keys,'spotlight',{chord:'Ctrl+Alt+Space',enabled:true});

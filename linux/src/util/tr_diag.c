@@ -124,7 +124,7 @@ const char *tr_diag_detect_pkg_source_in(const char *pacman_local_dir,
         if (d) {
             struct dirent *ent;
             while ((ent = readdir(d)) != NULL) {
-                if (strncmp(ent->d_name, "tailremote-", 11) == 0 &&
+                if (strncmp(ent->d_name, "silkdesk-", sizeof("silkdesk-") - 1) == 0 &&
                     isdigit((unsigned char)ent->d_name[11])) {
                     closedir(d);
                     return "arch";
@@ -151,7 +151,7 @@ const char *tr_diag_detect_pkg_source_in(const char *pacman_local_dir,
                 if (strncmp(line, "Package:", 8) == 0) {
                     const char *v = line + 8;
                     while (*v == ' ' || *v == '\t') v++;
-                    in_pkg = (strcmp(v, "tailremote") == 0);
+                    in_pkg = (strcmp(v, "silkdesk") == 0);
                 } else if (in_pkg && strncmp(line, "Status:", 7) == 0) {
                     char sel[32], flag[32], state[32];
                     if (sscanf(line + 7, "%31s %31s %31s", sel, flag, state) == 3 &&

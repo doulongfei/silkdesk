@@ -1,13 +1,13 @@
-# TailRemote 局域网 HTTPS
+# SilkDesk 局域网 HTTPS
 
-Mac 主机只需安装 TailRemote.app。应用内置从锁定版本源码构建的 TailRemoteGateway，启用自动 HTTPS 后随主程序运行。它不依赖 Homebrew、外部 Caddy 服务或公网域名。
+Mac 主机只需安装 SilkDesk.app。应用内置从锁定版本源码构建的 SilkDeskGateway，启用自动 HTTPS 后随主程序运行。它不依赖 Homebrew、外部 Caddy 服务或公网域名。
 
 ## 首次启用
 
-1. 保留旧应用作为备份。完全退出 TailRemote，再将 DMG 里的应用拖到“应用程序”覆盖原版。从应用程序启动，检查录屏、辅助功能和本地网络权限。临时签名可能导致系统重新询问授权。
-2. 开启直连网络。在 Mac 顶部菜单栏选择 **TailRemote → 局域网 HTTPS → 自动 HTTPS · Caddy**。
+1. 保留旧应用作为备份。完全退出 SilkDesk，再将 DMG 里的应用拖到“应用程序”覆盖原版。从应用程序启动，检查录屏、辅助功能和本地网络权限。临时签名可能导致系统重新询问授权。
+2. 开启直连网络。在 Mac 顶部菜单栏选择 **SilkDesk → 局域网 HTTPS → 自动 HTTPS · Caddy**。
 3. 只勾选可信网卡及子网，可多选。默认端口 7445，须与 HTTP 和保留端口不同。若正在远程操作这台 Mac，先取消勾选“仅 HTTPS”，在可信网络内验证新地址后再切回仅 HTTPS。切换前确保有本地恢复手段。
-4. 点击应用。网关检查每个 IP 和本机 Bonjour 域名后，菜单显示可复制的地址，并打开根证书导出面板。也可随时在菜单重新导出。将公开的 TailRemote-Root-xxxxxxxx.cer 通过可信渠道传到控制端。不要传输钥匙串、Gateway 目录、私钥或 p12 文件。
+4. 点击应用。网关检查每个 IP 和本机 Bonjour 域名后，菜单显示可复制的地址，并打开根证书导出面板。也可随时在菜单重新导出。将公开的 SilkDesk-Root-xxxxxxxx.cer 通过可信渠道传到控制端。不要传输钥匙串、Gateway 目录、私钥或 p12 文件。
 5. 在控制端核对文件的 SHA-256 与被控 Mac 导出面板上的 64 位指纹。任何不一致都应停止。只在个人设备上信任自己生成的 CA，它可以影响其他站点的 HTTPS 信任。受管理设备请遵循组织策略。
 6. 完全退出再打开 Chrome，使用菜单中的地址，如 `https://192.168.1.20:7445`。确认没有证书警告，再输入原直连连接码。自动 HTTPS 模式下，「复制地址」提供不含凭据的固定网址。「复制邀请链接」和二维码均为一次性邀请，有效期最长 120 秒，请只交给可信的人。每次点击复制都会独立生成新邀请。打开链接会先显示确认页，预览不会兑换。确认连接后才使用邀请。如果浏览器已经登录，确认会结束原登录。浏览器偏好按来源分开保存。
 7. 按 Ctrl + Alt + F 或 Control + Option + F，查看 Chrome 的键盘捕获提示。系统保留的快捷键仍可能由本机处理。详见[键盘与切屏](Chrome-LAN.zh-CN.md)。
@@ -34,11 +34,11 @@ Mac 主机只需安装 TailRemote.app。应用内置从锁定版本源码构建�
 
 ### Windows 控制端
 
-PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\TailRemote-Root-xxxxxxxx.cer`，文件名换成实际名称。核对后双击文件，选择安装证书、当前用户、将所有证书放入指定存储、受信任的根证书颁发机构。使用 certmgr.msc 可以按指纹核实并删除旧根证书。
+PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\SilkDesk-Root-xxxxxxxx.cer`，文件名换成实际名称。核对后双击文件，选择安装证书、当前用户、将所有证书放入指定存储、受信任的根证书颁发机构。使用 certmgr.msc 可以按指纹核实并删除旧根证书。
 
 ### Mac 控制端
 
-在终端运行 `shasum -a 256 ~/Downloads/TailRemote-Root-xxxxxxxx.cer`，替换路径。核对后用“钥匙串访问”导入登录钥匙串，双击该证书，在信任中将 SSL 设为始终信任。换根或停用后在同一位置按指纹删除旧证书。
+在终端运行 `shasum -a 256 ~/Downloads/SilkDesk-Root-xxxxxxxx.cer`，替换路径。核对后用“钥匙串访问”导入登录钥匙串，双击该证书，在信任中将 SSL 设为始终信任。换根或停用后在同一位置按指纹删除旧证书。
 
 ## 模式与兼容
 
@@ -58,7 +58,7 @@ PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\TailRemote-Root-xxxxxxxx.
 - 单个 IP 端口冲突时菜单标出该地址，其余通过检查的 IP 继续提供服务。部分失败约每 5 秒重试，正常时约每 15 秒检查，整体失败时逐步退避到 60 秒。网络变化和唤醒可提前触发检查。钥匙串或根证书异常时暂停自动解锁，修复后手动重试。
 - 修改端口失败会尝试恢复旧端口，只保留新旧配置都授权的网络。不会自动恢复被关闭的 HTTP 或被撤销的网卡。首次启用尚无旧网关可恢复，保留所选策略等待重试。需要回到原模式时请在菜单中明确选择恢复。
 - 网关失败时检查菜单错误、所选网卡、端口冲突、本地网络与防火墙权限、登录钥匙串。解除问题后点“重启并校验证书”。不应通过忽略浏览器警告继续连接。
-- 每个安装身份的加密存储位于 ~/Library/Application Support/TailRemote/Gateway/ 下，包装密钥保存在登录钥匙串。若旧根或密钥丢失，恢复原数据，或主动选择“更换根证书”。新根需重新核对并信任，旧加密目录和钥匙串项留作恢复，必须在各控制端移除旧根的信任。
+- 每个安装身份的加密存储位于 ~/Library/Application Support/SilkDesk/Gateway/ 下，包装密钥保存在登录钥匙串。若旧根或密钥丢失，恢复原数据，或主动选择“更换根证书”。新根需重新核对并信任，旧加密目录和钥匙串项留作恢复，必须在各控制端移除旧根的信任。
 - 回退旧版程序前留意旧版的 HTTP 行为。若需保持仅 HTTPS，先关闭直连，避免回退后原端口再次开放。
 
 ## 开发与验证
@@ -79,14 +79,14 @@ PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\TailRemote-Root-xxxxxxxx.
 2. 遇到 missing-root 或 incomplete-root，且备份为 ready，确认“恢复原证书”。恢复成功后核对原指纹。无需重新信任。备份不可用时优先从本机备份恢复完整数据。
 3. 只有确认旧身份无法恢复或需要轮换时才选择“更换根证书”。新身份须通过所选在线地址的 HTTPS 探测。失败时保留旧身份及更严格的访问限制。成功后在每台客户端移除旧根的信任，核对并安装新根。操作可能中断当前连接。
 
-本机运行中的应用支持以下诊断命令。未安装命令行别名时，可使用 /Applications/TailRemote.app/Contents/MacOS/TailRemote 代替 tailremote。
+本机运行中的应用支持以下诊断命令。未安装命令行别名时，可使用 /Applications/SilkDesk.app/Contents/MacOS/SilkDesk 代替 silkdesk。
 
 | 命令 | 用途 |
 | --- | --- |
-| tailremote doctor | 构建、签名类型、系统权限和网关概况，不输出连接码、IP、密钥或身份 ID |
-| tailremote permissions | 查看屏幕录制、辅助功能、登录启动和远程解锁 |
-| tailremote https status | 查看运行状态、端口、已批准网络数量和最近故障 |
-| tailremote https verify | 只读检查磁盘证书、私钥、指纹及备份，不启动监听 |
-| tailremote https restart | 重启并探测现有 HTTPS，不更换身份，不弹出钥匙串提示 |
+| silkdesk doctor | 构建、签名类型、系统权限和网关概况，不输出连接码、IP、密钥或身份 ID |
+| silkdesk permissions | 查看屏幕录制、辅助功能、登录启动和远程解锁 |
+| silkdesk https status | 查看运行状态、端口、已批准网络数量和最近故障 |
+| silkdesk https verify | 只读检查磁盘证书、私钥、指纹及备份，不启动监听 |
+| silkdesk https restart | 重启并探测现有 HTTPS，不更换身份，不弹出钥匙串提示 |
 
 verify 返回 0 表示证书和备份均通过，1 表示核验失败或配置不可用，3 表示当前证书有效但备份不可用。verify 只检查本机证书材料，无法证明另一台电脑已经信任证书。restart 会短暂中断服务。恢复以及更换根证书只允许从 Mac 界面确认。

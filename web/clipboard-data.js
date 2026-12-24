@@ -11,21 +11,30 @@ export function mimeToExt(type) {
 
 export function extractClipboardData(dt) {
   if (!dt) return { kind: 'empty' };
-  // Clipboard event handles are valid only during dispatch.
+  // Snapshot all native handles synchronously. ClipboardEvent's data store
+  // cannot be revisited after awaiting network requests or previous input.
   const items = Array.from(dt.items || []).filter(item => item.kind === 'file');
-  const entries = items.map(item => item.webkitGetAsEntry?.()).filter(Boolean);
-  const rawFiles = Array.from(dt.files || []);
-  if (!rawFiles.length) {
-    for (const item of items) {
-      const f = item.getAsFile?.();
-      if (f) rawFiles.push(f);
-    }
+  const listed = Array.from(dt.files || []);
+  const entries = [], rawFiles = [];
+  const unavailable = { kind: 'unavailable-files' };
+  const read = fn => { try { return fn(); } catch { return null; } };
+  const get = type => read(() => dt.getData?.(type)) || '';
+  for (let i = 0; i < Math.max(items.length, listed.length); i++) {
+    const item = items[i];
+    const entry = read(() => item?.webkitGetAsEntry?.());
+    const file = read(() => item?.getAsFile?.()) || (listed.length >= items.length && listed[i]);
+    if (!entry?.isDirectory && !entry?.isFile && !file) return unavailable;
+    if (file && !entry?.isDirectory) rawFiles.push(file);
+    entries.push(entry || null);
   }
-  if (entries.length && entries.length !== items.length && entries.some(e => e.isDirectory)) return { kind: 'unsupported' };
-  if (entries.some(e => e.isDirectory)) return { kind: 'files', entries, files: rawFiles };
+  if (entries.some(e => e?.isDirectory) || entries.length > rawFiles.length) {
+    // A directory placeholder File is often empty. Only traverse real entries.
+    if (entries.some(e => !e)) return unavailable;
+    return { kind: 'files', entries, files: rawFiles };
+  }
   const first = rawFiles[0];
   if (rawFiles.length === 1 && first.type === 'image/png' &&
-      (!first.name || (first.name === 'image.png' && !entries.length))) {
+      (!first.name || (first.name === 'image.png' && !entries.some(Boolean)))) {
     return { kind: 'image', blob: first };
   }
   if (rawFiles.length) {
@@ -41,8 +50,9 @@ export function extractClipboardData(dt) {
     });
     return { kind: 'files', files };
   }
-  const html = dt.getData('text/html');
-  const text = dt.getData('text/plain');
+  if (Array.from(dt.types || []).some(isFileType) || /^file:\/\//im.test(get('text/uri-list'))) return unavailable;
+  const html = get('text/html');
+  const text = get('text/plain');
   if (html) return { kind: 'html', html, text };
   if (text) return { kind: 'text', text };
   return { kind: 'empty' };
@@ -76,12 +86,26 @@ export function cleanHTML(source) {
   } catch { return ''; }
 }
 
+const isFileType = type => /^(?:files|application\/(?:x-moz-file|octet-stream)|public\.file-url|text\/x-moz-url-data-file)$/i.test(type);
+
+// Plain names are ambiguous (a browser may have stripped the file bytes).
+// Keep plain text paste available. Never try to read paths from the host.
+export function looksLikeFileList(text) {
+  if (!text || text.length > 8192) return false;
+  const lines = text.trim().split(/\r?\n/);
+  return lines.every(line => /^(?:file:\/\/|[a-z]:[\\/]|\\\\|\/(?:Users|home|Volumes)\/)/i.test(line) ||
+    /^[^\\/:*?"<>|\r\n]{1,245}\.(?:docx?|xlsx?|pptx?|pdf|zip|7z|rar|tar|gz|dmg|pkg|exe|msi|apk|iso|png|jpe?g|webp|gif|heic|svg|tiff?|bmp|mp[34]|mkv|mov|wav|csv|txt|md|rtf|json|xml|html?|bin|psd|ai|pages|key|numbers)$/i.test(line));
+}
+
 export async function readLocalClipboard() {
   const cb = navigator.clipboard;
   if (!cb?.read && !cb?.readText) throw Error('Clipboard unavailable');
   if (cb?.read) {
     const items = await cb.read();
+    if (items.some(item => item.types.some(isFileType))) return { kind: 'unavailable-files' };
     for (const item of items) {
+      if (item.types.includes('text/uri-list') &&
+          /^file:\/\//im.test(await (await item.getType('text/uri-list')).text())) return { kind: 'unavailable-files' };
       if (item.types.includes('image/png')) return { kind: 'image', blob: await item.getType('image/png') };
       const readText = async type => item.types.includes(type) ? (await item.getType(type)).text() : '';
       const text = await readText('text/plain');
@@ -100,7 +124,7 @@ export async function clipboardSignature(data) {
   if (data?.kind === 'image' && data.blob?.size <= pngLimit) {
     input = await data.blob.arrayBuffer();
   } else if (data?.kind === 'files') {
-    input = new TextEncoder().encode(JSON.stringify(data.files.map(f => [f.name, f.size, f.lastModified])));
+    input = new TextEncoder().encode(JSON.stringify((data.entries || data.files).map(f => [f.name, f.size, f.lastModified, f.isDirectory])));
   } else if (data?.text || data?.html) {
     input = new TextEncoder().encode((data.text || data.html).replace(/\r\n/g, '\n'));
     if (input.length > textLimit) return null;

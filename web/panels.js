@@ -519,6 +519,9 @@ export function installPanels({
     };
     const send = action('send', () => clipboard.send());
     const pull = action('pull', () => clipboard.pull());
+    const files = action('pickFiles', () => clipboard.chooseFiles());
+    const folder = action('pickFolder', () => clipboard.chooseFiles(true));
+    folder.hidden = !('webkitdirectory' in document.createElement('input'));
     const paste = action('paste', () => input.keyCombo('MetaLeft', 'KeyV', { force: true }));
     const plain = action('plain', () => input.keyCombo('MetaLeft', 'KeyV', { force: true, plain: true }));
     function refresh() {
@@ -527,6 +530,7 @@ export function installPanels({
       send.disabled = paste.disabled = inactive || p.mode === 'off' || p.mode === 'receive';
       pull.disabled = inactive || !clipboard.receiving();
       plain.disabled = send.disabled || !p.text;
+      files.disabled = folder.disabled = send.disabled || !p.files;
       for (const field of checks) field.disabled = p.mode === 'off';
     }
     content.append(el('div', t('clip.title'), 'clipTitle'));

@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "新增双向剪贴板，支持文字、富文本、截图与文件。工具栏可设置方向和内容类型，访达文件夹可按需下载为 ZIP。修复剪贴板读取失败误粘贴和重连后漏传。沿用原签名和自动 HTTPS 密钥。请结束远程会话，在被控 Mac 旁更新，重新打开浏览器连接。",
-  "en": "Sync text, formatted text, screenshots and files. Choose directions and formats in the clipboard panel, and download Finder folders as ZIP files on demand. Failed reads no longer paste stale content. Reconnecting clears stale transfer state. Signing and HTTPS key storage are unchanged. End remote sessions, update at the Mac and reopen the viewer."
+  "zh-Hans": "优化从本机向远程 Mac 粘贴文件。可识别的访达窗口直接接收文件，其他应用沿用系统粘贴。支持多选和目录，浏览器只给出文件名时可选择或拖入原文件。传输队列支持取消和重试明确失败的项目。沿用原签名和 HTTPS 密钥存储。请结束远程会话，在被控 Mac 旁更新，重新打开浏览器连接。",
+  "en": "Paste files and folders into the focused Finder window. Other apps use native paste. Choose or drag the originals when the browser supplies only names. Cancel transfers or retry confirmed failures in the queue. Signing and HTTPS key storage are unchanged. End remote sessions, update at the Mac and reopen the viewer."
 }

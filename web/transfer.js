@@ -1,3 +1,4 @@
+import { api } from './api.js';
 import { t } from './i18n.js';
 import { installClipboard } from './transfer-clipboard.js';
 import { createTransferQueue } from './transfer-queue.js';
@@ -9,22 +10,26 @@ const DROP_PROBE_MOVE_PX = 12;
 const DROP_STALE_PX = 16;
 const DROP_FINAL_PROBE_TIMEOUT_MS = 280;
 
-async function readAllDirectoryEntries(dirEntry, signal) {
+async function readAllDirectoryEntries(dirEntry, signal, activity) {
   const reader = dirEntry.createReader();
   const entries = [];
   while (true) {
     signal.throwIfAborted();
     const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
     if (!batch || batch.length === 0) break;
+    activity?.();
     entries.push(...batch);
   }
   return entries;
 }
 
-async function walkEntry(entry, prefix, topLevel, isTopDir, out, signal) {
+async function walkEntry(entry, prefix, topLevel, isTopDir, out, signal, activity, depth = 1) {
+  if (depth > 32 || (!entry.isFile && !entry.isDirectory)) throw Error(t('clip.scanFailed'));
+  activity?.();
   signal.throwIfAborted();
   if (entry.isFile) {
     const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    if (!file) throw Error(t('clip.scanFailed'));
     const relPath = prefix ? `${prefix}/${entry.name}` : (file.name || entry.name || 'file');
     out.push({
       isDir: false,
@@ -40,7 +45,7 @@ async function walkEntry(entry, prefix, topLevel, isTopDir, out, signal) {
     return;
   }
   if (entry.isDirectory) {
-    const children = await readAllDirectoryEntries(entry, signal);
+    const children = await readAllDirectoryEntries(entry, signal, activity);
     const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (children.length === 0) {
       out.push({
@@ -57,12 +62,12 @@ async function walkEntry(entry, prefix, topLevel, isTopDir, out, signal) {
       return;
     }
     for (const child of children) {
-      await walkEntry(child, nextPrefix, topLevel, true, out, signal);
+      await walkEntry(child, nextPrefix, topLevel, true, out, signal, activity, depth + 1);
     }
   }
 }
 
-async function collectDroppedItems(entries, fallbackFiles, signal) {
+export async function collectDroppedItems(entries, fallbackFiles, signal, activity) {
   const items = [];
   const topLevelNames = [];
   if (entries.length > 0) {
@@ -70,7 +75,7 @@ async function collectDroppedItems(entries, fallbackFiles, signal) {
       const name = entry.name || 'file';
       const isDir = Boolean(entry.isDirectory);
       topLevelNames.push({ name, isDir });
-      await walkEntry(entry, '', name, isDir, items, signal);
+      await walkEntry(entry, '', name, isDir, items, signal, activity);
     }
     return { items, topLevelNames };
   }
@@ -78,6 +83,7 @@ async function collectDroppedItems(entries, fallbackFiles, signal) {
   const seenTop = new Set();
   for (const file of fallbackFiles) {
     const relPath = file.webkitRelativePath || file.name || 'file';
+    if (relPath.split('/').length > 32) throw Error(t('clip.scanFailed'));
     const slash = relPath.indexOf('/');
     const isTopDir = slash > 0;
     const topLevel = isTopDir ? relPath.slice(0, slash) : relPath;
@@ -98,7 +104,7 @@ async function collectDroppedItems(entries, fallbackFiles, signal) {
   return { items, topLevelNames };
 }
 
-export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID = () => undefined, getDisplay, getHostName, restoreStageFocus }) {
+export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID = () => undefined, getDisplay, getHostName, restoreStageFocus, onLocalPaste }) {
   let toastTimer = null;
   let toastHideTimer = null;
   let stageInteractionSeq = 0;
@@ -263,10 +269,50 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
 
   const clipboard = installClipboard({
     getCurrent, getLoginID, getHost, getHostName,
+    onLocalPaste,
+    cancelFileJobs: () => enqueueDropJob.cancelPastes(),
     async uploadFiles(payload, options) {
-      const { items, topLevelNames } = await collectDroppedItems(payload.entries || [], payload.files, options.signal);
-      if (!items.length || options.signal.aborted || clipboard.activeSessionKey() !== options.sessionKey) return false;
-      return enqueueDropJob(items, topLevelNames, 'clipboard', { ...options, silent: true });
+      const { mac, sendOnly, signal, keepAlive, check } = options;
+      // Resolve the keyboard target once, before directory enumeration or
+      // queueing. A failed/expired probe must never redirect into Downloads.
+      const target = mac && !sendOnly
+        ? await api(options.url('/target'), 'POST', {}, options)
+        : { kind: 'clipboard' };
+      check();
+      const direct = target?.kind === 'folder';
+      if (direct ? !target.ticket || !target.label : target?.kind !== 'clipboard') throw Error(t('clip.failed'));
+      const uploadURL = mac ? options.url('/upload', direct ? { ticket: target.ticket } : {}) : undefined;
+      keepAlive?.();
+      const scan = new AbortController();
+      const stop = () => scan.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      let scanning = false;
+      const timer = setTimeout(() => {
+        scanning = true;
+        showTransferToast(t('clip.scan'), { actionLabel: t('transfer.cancel'), onAction: stop });
+      }, 400);
+      let selection;
+      try {
+        selection = await Promise.race([
+          collectDroppedItems(payload.entries || [], payload.files || [], scan.signal, keepAlive),
+          new Promise((_, reject) => scan.signal.addEventListener('abort', () => reject(scan.signal.reason), { once: true })),
+        ]);
+      } catch {
+        if (scan.signal.aborted) return false;
+        throw Error(t('clip.scanFailed'));
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+        if (scanning) hideTransferToast();
+      }
+      check();
+      const { items, topLevelNames } = selection;
+      if (!items.length) throw Error(t('clip.scanFailed'));
+      const done = await enqueueDropJob(items, topLevelNames, target.kind, {
+        ...options, uploadURL, targetLabel: target.label, pasteJob: true,
+      });
+      check();
+      return done && (direct ? { handled: true } : true);
     },
     showTransferToast,
     hideTransferToast,

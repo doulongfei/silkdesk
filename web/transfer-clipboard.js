@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { bytes, cleanHTML, clipboardSignature, extractClipboardData, pngLimit, readLocalClipboard, textLimit } from './clipboard-data.js';
+import { bytes, cleanHTML, clipboardSignature, extractClipboardData, looksLikeFileList, pngLimit, readLocalClipboard, textLimit } from './clipboard-data.js';
 import { t } from './i18n.js';
 import { formatBytes } from './transfer-queue.js';
 
@@ -42,7 +42,7 @@ async function imageRequest(url, { signal, loginID }, blob) {
 
 export function installClipboard({
   getCurrent, getLoginID = () => undefined, getHost, showTransferToast, hideTransferToast,
-  showClipboardSurface, restoreStageFocus, uploadFiles,
+  showClipboardSurface, restoreStageFocus, uploadFiles, onLocalPaste, cancelFileJobs,
 }) {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(prefKey)); } catch {}
@@ -71,6 +71,7 @@ export function installClipboard({
     cancelNotice();
     for (const controller of operations) controller.abort();
     operations.clear();
+    cancelFileJobs?.();
   }
 
   function resetSession({ displaySwitch = false } = {}) {
@@ -226,7 +227,38 @@ export function installClipboard({
     } finally { ctx.close(); }
   }
 
-  function pasteFallback(ctx, plain) {
+  // The system picker can outlive a lock, a screen switch or a new login.
+  function chooseFiles(folder = false) {
+    const id = activeSessionKey(), generation = epoch;
+    if (!id || !canSend('files')) return;
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.multiple = true;
+    if (folder) picker.webkitdirectory = true;
+    picker.onchange = () => {
+      if (activeSessionKey() !== id || epoch !== generation || !canSend('files')) return;
+      const files = Array.from(picker.files || []);
+      if (!files.length) return;
+      hideTransferToast?.();
+      restoreStageFocus?.();
+      onLocalPaste?.({ kind: 'files', files });
+    };
+    picker.click();
+  }
+
+  function fileFallback(ctx) {
+    if (!canSend('files')) throw Error(t('clip.disabled'));
+    const generation = epoch;
+    hint(t('clip.needFiles'), {
+      actionLabel: t('clip.pickFiles'), autoHideMs: 12000,
+      onAction() {
+        if (activeSessionKey() === ctx.sessionKey && generation === epoch) chooseFiles();
+      },
+    });
+    return false;
+  }
+
+  function pasteFallback(ctx, plain, sendOnly) {
     const id = ctx.sessionKey, generation = epoch;
     hint(t('clip.read'), {
       actionLabel: t('transfer.paste'), autoHideMs: 8000,
@@ -237,7 +269,9 @@ export function installClipboard({
           async onPaste(dt) {
             if (activeSessionKey() !== id || generation !== epoch) return;
             hideTransferToast?.();
-            await syncClipboardBeforePaste(extractClipboardData(dt), { force: true, plain });
+            const data = extractClipboardData(dt);
+            if (!sendOnly && onLocalPaste) onLocalPaste(data, plain);
+            else await syncClipboardBeforePaste(data, { force: true, plain, sendOnly });
             restoreStageFocus?.();
           },
         });
@@ -245,7 +279,7 @@ export function installClipboard({
     });
   }
 
-  async function syncClipboardBeforePaste(payload, { force = false, plain = false, signal, keepAlive } = {}) {
+  async function syncClipboardBeforePaste(payload, { force = false, plain = false, sendOnly = false, signal, keepAlive } = {}) {
     if (!activeSessionKey() || signal?.aborted) return false;
     const ctx = context(signal, 0);
     try {
@@ -282,13 +316,14 @@ export function installClipboard({
         catch {
           ctx.check();
           if (copy && copy === owner && !copy.left && !plain) return true;
-          pasteFallback(ctx, plain);
+          pasteFallback(ctx, plain, sendOnly);
           return false;
         }
       }
       ctx.check();
       if (!data || data.kind === 'empty' || data.kind === 'unsupported') throw Error(t('clip.empty'));
-      if (copy && !plain) {
+      if (data.kind === 'unavailable-files') return fileFallback(ctx);
+      if (copy && !plain && data.kind !== 'files') {
         const sig = await clipboardSignature(data);
         const previous = await copy.baseline;
         ctx.check();
@@ -302,10 +337,14 @@ export function installClipboard({
         }
       }
       cancelNotice();
+      if (!plain && data.kind === 'text' && looksLikeFileList(data.text) && canSend('files')) return fileFallback(ctx);
       if (data.kind === 'files' || data.kind === 'image' && !mac()) {
         if (plain || !canSend('files')) throw Error(t('clip.disabled'));
         if (data.kind === 'image') data = { kind: 'files', files: [new File([data.blob], 'clipboard.png', { type: 'image/png' })] };
-        if (!await uploadFiles(data, { ...ctx, keepAlive })) return false;
+        owner = null;
+        const result = await uploadFiles(data, { ...ctx, keepAlive, sendOnly, mac: mac() });
+        ctx.check();
+        return result || false;
       } else if (data.kind === 'image') {
         if (plain || !canSend('image')) throw Error(t('clip.disabled'));
         if (!data.blob) throw Error(t('clip.empty'));
@@ -463,11 +502,11 @@ export function installClipboard({
   }
 
   return {
-    activeSessionKey, resetSession, cancelPending, commitDroppedFiles, syncClipboardBeforePaste,
+    activeSessionKey, resetSession, cancelPending, commitDroppedFiles, syncClipboardBeforePaste, chooseFiles,
     noteRemoteClipboardAction, handleRemoteMessage, configure, canSend, receiving,
     preferences: () => ({ ...prefs }),
     set onPreferences(fn) { onPreferences = fn; },
     pull: () => pull(null, true),
-    send: (plain = false) => syncClipboardBeforePaste(undefined, { force: true, plain }),
+    send: (plain = false) => syncClipboardBeforePaste(undefined, { force: true, plain, sendOnly: true }),
   };
 }

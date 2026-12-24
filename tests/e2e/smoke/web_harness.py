@@ -1133,6 +1133,75 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         })()""", sid)
         wait_until(lambda: cdp.evaluate("macFrames.filter(f => f[0] === 5 && f[1] === 'KeyV').length === 1", sid),
                    "Missing confirmed paste")
+        # Exercise real DOM File and ClipboardEvent dispatch against the
+        # bundled viewer. Only the network and the remote Mac are simulated.
+        cdp.evaluate("""(() => {
+          const priorFetch = window.fetch;
+          window.uploads141 = [];
+          window.dest141 = 'folder';
+          window.fetch = (url, opts) => {
+            if (url.startsWith?.('/api/clipboard/target?session=smoke-1')) {
+              return Promise.resolve(Response.json(dest141 === 'folder'
+                ? {kind:'folder',label:'Documents',ticket:'opaque'} : {kind:'clipboard'}));
+            }
+            if (url.startsWith?.('/api/clipboard?') && opts.method === 'POST') {
+              window.fileCommit141 = JSON.parse(opts.body);
+              return Promise.resolve(Response.json({ok:true,revision:88}));
+            }
+            return priorFetch(url,opts);
+          };
+          const original = window.XMLHttpRequest;
+          window.XMLHttpRequest = class {
+            constructor() { this.upload = {}; this.headers = {}; }
+            open(method,url) { this.url = url; }
+            setRequestHeader(k,v) { this.headers[k] = v; }
+            async send(file) {
+              const name = decodeURIComponent(this.headers['X-Relative-Path']);
+              const destination = this.headers['X-Destination'];
+              const body = await file.text();
+              const path = destination === 'folder' ? name : 'tx/' + name;
+              uploads141.push({name,body,destination,url:this.url});
+              this.status = 200;
+              this.responseText = JSON.stringify({name,destination,path,size:file.size});
+              this.onload();
+            }
+          };
+          window.restoreUploads141 = () => { window.fetch = priorFetch; window.XMLHttpRequest = original; };
+          window.filePaste141 = () => {
+            const stage = document.getElementById('stage');
+            stage.focus();
+            macFrames.length = 0;
+            const key = type => stage.dispatchEvent(new KeyboardEvent(type,
+              {code:'KeyV',key:'v',metaKey:true,bubbles:true,cancelable:true}));
+            key('keydown');
+            key('keyup');
+            setTimeout(() => {
+              const dt = new DataTransfer();
+              dt.setData('text/plain','测试.txt');
+              dt.items.add(new File(['binary-content'],'测试.txt',{type:'text/plain'}));
+              document.activeElement.dispatchEvent(new ClipboardEvent('paste',
+                {clipboardData:dt,bubbles:true,cancelable:true}));
+            }, 150);
+          };
+          filePaste141();
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("uploads141.length === 1", sid), "Delayed file paste missed")
+        cdp.evaluate("""(() => {
+          const item = uploads141[0];
+          if (!item.url.includes('/api/clipboard/upload?session=smoke-1&ticket=opaque') ||
+              item.destination !== 'folder' || item.body !== 'binary-content' || item.name !== '测试.txt' ||
+              window.fileCommit141 || macFrames.some(f => f[1] === 'KeyV')) throw Error('Finder paste duplicated or lost bytes');
+          dest141 = 'clipboard';
+          filePaste141();
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("macFrames.some(f => f[0] === 5 && f[1] === 'KeyV')", sid),
+                   "No native file paste after clipboard commit")
+        cdp.evaluate("""(() => {
+          restoreUploads141();
+          if (uploads141.length !== 2 || uploads141[1].url.includes('ticket=') ||
+              fileCommit141.files?.[0] !== 'tx/测试.txt' ||
+              macFrames.filter(f => f[0] === 5 && f[1] === 'KeyV').length !== 1) throw Error('Invalid native file paste');
+        })()""", sid)
         cdp.evaluate("macFrames.length = 0", sid)
         cdp.evaluate("Object.defineProperty(navigator, 'onLine', {configurable:true,value:false}); window.dispatchEvent(new Event('offline'))", sid)
         wait_until(lambda: cdp.evaluate("privacyButton.dataset.state === 'off' && !privacyButton.disabled", sid),

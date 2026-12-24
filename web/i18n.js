@@ -334,7 +334,7 @@ const streamLabels = {
   "clip.needFiles": ["Only a name or a file reference is available. Choose or drag files, or paste as plain text for names.", "只读到文件名或引用。请选择或拖入文件。如需文件名，请用纯文本粘贴。", "只讀到檔名或參照。請選擇或拖入檔案。如需檔名，請使用純文字貼上。"],
   "clip.scan": ["Reading folder contents…", "正在读取文件夹内容…", "正在讀取資料夾內容…"],
   "clip.scanFailed": ["Could not read the complete selection. Choose or drag the files again.", "无法完整读取，请重新选择或拖入文件。", "無法完整讀取，請重新選擇或拖入檔案。"],
-  "clip.retry": ["Retry failed", "重试失败项", "重試失敗項"],
+  "clip.retryFiles": ["Retry failed", "重试失败项", "重試失敗項"],
   "clip.unconfirmed": ["Transfer unconfirmed. Check the destination before pasting again.", "传输结果未确认，请检查目标目录再粘贴。", "傳輸結果未確認，請檢查目標資料夾再貼上。"],
   "clip.files": ["Files and folders", "文件和文件夹", "檔案與資料夾"],
   "clip.send": ["Send local clipboard", "发送本机剪贴板", "傳送本機剪貼簿"],

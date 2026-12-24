@@ -46,7 +46,8 @@ final class PlatformTransfer {
         if active {
             guard timer == nil else { return }
             HTTPFileIO.async {
-                Self.pruneOldClipboardFiles()
+                Self.pruneOldClipboardFiles(in: Self.clipboardRoot(scoped: false), preserving: nil)
+                Self.pruneOldClipboardFiles(in: Self.clipboardRoot(scoped: true), preserving: nil)
             }
             lastChangeCount = pasteboard.changeCount
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -304,8 +305,16 @@ final class PlatformTransfer {
         let isRegularFile: Bool
     }
 
-    func resolveClipboardFiles(_ filenames: [String]) throws -> [ResolvedClipboardFile] {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SilkDeskClipboard", isDirectory: true)
+    private nonisolated static func clipboardRoot(scoped: Bool) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(scoped ? "SilkDeskPaste" : "SilkDeskClipboard", isDirectory: true)
+    }
+
+    func resolveClipboardFiles(_ filenames: [String], stagingID: UUID? = nil) throws -> [ResolvedClipboardFile] {
+        var dir = Self.clipboardRoot(scoped: stagingID != nil)
+        guard Self.lstatMode(at: dir.path) == S_IFDIR else {
+            throw PlatformError("No valid clipboard files.", status: 400)
+        }
+        if let stagingID { dir.appendPathComponent(stagingID.uuidString, isDirectory: true) }
         guard Self.lstatMode(at: dir.path) == S_IFDIR else {
             throw PlatformError("No valid clipboard files.", status: 400)
         }
@@ -356,8 +365,8 @@ final class PlatformTransfer {
         }
     }
 
-    func setClipboardFiles(_ filenames: [String], imageFallback: Bool = false) throws {
-        let items = try resolveClipboardFiles(filenames)
+    func setClipboardFiles(_ filenames: [String], imageFallback: Bool = false, stagingID: UUID? = nil) throws {
+        let items = try resolveClipboardFiles(filenames, stagingID: stagingID)
         guard items.count == filenames.count else { throw Self.writeError }
         try writeClipboardFiles(items, imageFallback: imageFallback)
     }
@@ -452,6 +461,8 @@ final class PlatformTransfer {
         isDirectory: Bool = false,
         destinationPath: String? = nil,
         baseDirectoryOverride: URL? = nil,
+        stageForPaste: Bool = false,
+        stagingID: UUID? = nil,
         acquireFolderLease: Bool = true
     ) throws -> (url: URL, handle: FileHandle?, relativePath: String, releaseLease: (@Sendable () -> Void)?) {
         if let transferId, !transferId.isEmpty, !Self.isValidTransferId(transferId) {
@@ -502,12 +513,17 @@ final class PlatformTransfer {
             case "desktop":
                 baseDir = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
             case "clipboard":
-                baseDir = FileManager.default.temporaryDirectory.appendingPathComponent("SilkDeskClipboard", isDirectory: true)
-                try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
-                guard Self.lstatMode(at: baseDir.path) == S_IFDIR else {
+                let root = Self.clipboardRoot(scoped: stagingID != nil)
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+                guard Self.lstatMode(at: root.path) == S_IFDIR else {
                     throw PlatformError("Invalid clipboard directory.", status: 500)
                 }
-                Self.pruneOldClipboardFiles()
+                if let stagingID {
+                    baseDir = try Self.ensureSafeSubdirectories(under: root, segments: [stagingID.uuidString])
+                } else {
+                    baseDir = root
+                }
+                Self.pruneOldClipboardFiles(in: root, preserving: stagingID?.uuidString)
             default:
                 baseDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             }
@@ -532,8 +548,9 @@ final class PlatformTransfer {
                 releaseLease?()
                 return (targetDir, nil, dirSegments.joined(separator: "/"), nil)
             }
-            let (url, handle) = try Self.createExclusiveFile(in: targetDir, filename: leafName)
-            let storedPath = (dirSegments + [url.lastPathComponent]).joined(separator: "/")
+            let filename = stageForPaste ? ".silkdesk-\(UUID().uuidString).part" : leafName
+            let (url, handle) = try Self.createExclusiveFile(in: targetDir, filename: filename)
+            let storedPath = (dirSegments + [stageForPaste ? leafName : url.lastPathComponent]).joined(separator: "/")
             return (url, handle, storedPath, releaseLease)
         } catch {
             releaseLease?()
@@ -564,15 +581,15 @@ final class PlatformTransfer {
         return true
     }
 
-    private nonisolated static func pruneOldClipboardFiles() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SilkDeskClipboard", isDirectory: true)
+    private nonisolated static func pruneOldClipboardFiles(in dir: URL, preserving: String?) {
+        guard lstatMode(at: dir.path) == S_IFDIR else { return }
         guard let items = try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles
         ) else { return }
         let cutoff = Date().addingTimeInterval(-clipboardFileTTL)
         for url in items {
             let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            if mtime < cutoff {
+            if mtime < cutoff && url.lastPathComponent != preserving {
                 try? FileManager.default.removeItem(at: url)
             }
         }
@@ -604,29 +621,67 @@ final class PlatformTransfer {
     }
 
     private nonisolated static func createExclusiveFile(in directory: URL, filename: String) throws -> (url: URL, handle: FileHandle) {
-        func tryOpen(_ candidate: URL) throws -> FileHandle? {
+        try reserveFile(in: directory, filename: filename) { candidate in
             let fd = Darwin.open(candidate.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
             if fd >= 0 {
-                return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                return (candidate, FileHandle(fileDescriptor: fd, closeOnDealloc: true))
             }
             if errno == EEXIST { return nil }
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
+    }
 
+    /// A Finder user can move or replace a file while a transfer is running.
+    /// Publish only the closed original and never recursively remove its path.
+    struct UploadIdentity: Sendable {
+        private let device: dev_t
+        private let inode: ino_t
+
+        init(_ handle: FileHandle) throws {
+            var st = stat()
+            guard fstat(handle.fileDescriptor, &st) == 0, st.st_mode & S_IFMT == S_IFREG else {
+                throw PlatformError("Could not identify upload.", status: 500)
+            }
+            device = st.st_dev
+            inode = st.st_ino
+        }
+
+        func matches(_ url: URL) -> Bool {
+            var st = stat()
+            return lstat(url.path, &st) == 0 && st.st_mode & S_IFMT == S_IFREG &&
+                st.st_dev == device && st.st_ino == inode
+        }
+
+        func discard(_ url: URL) {
+            if matches(url) { _ = Darwin.unlink(url.path) }
+        }
+
+        func publish(_ temporary: URL, name: String) throws -> URL {
+            try PlatformTransfer.reserveFile(in: temporary.deletingLastPathComponent(), filename: name) { candidate in
+                guard matches(temporary) else { throw ClipboardContent.changed }
+                if Darwin.renamex_np(temporary.path, candidate.path, UInt32(RENAME_EXCL)) == 0 { return candidate }
+                if errno == EEXIST { return nil }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+    }
+
+    private nonisolated static func reserveFile<T>(in directory: URL, filename: String,
+                                                  tryOpen: (URL) throws -> T?) throws -> T {
         let initial = directory.appendingPathComponent(filename)
-        if let handle = try tryOpen(initial) { return (initial, handle) }
+        if let result = try tryOpen(initial) { return result }
 
         let ext = initial.pathExtension
         let stem = ext.isEmpty ? filename : String(filename.dropLast(ext.count + 1))
         for i in 1...999 {
             let nextName = ext.isEmpty ? "\(stem) (\(i))" : "\(stem) (\(i)).\(ext)"
             let next = directory.appendingPathComponent(nextName)
-            if let handle = try tryOpen(next) { return (next, handle) }
+            if let result = try tryOpen(next) { return result }
         }
         let fallback = directory.appendingPathComponent("\(UUID().uuidString)-\(filename)")
         guard let handle = try tryOpen(fallback) else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(EEXIST))
         }
-        return (fallback, handle)
+        return handle
     }
 }

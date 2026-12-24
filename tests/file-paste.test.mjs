@@ -94,7 +94,7 @@ test('native app and send-only paths commit once with session, never probe for s
     assert.equal(uploads.at(-1).url,'/api/clipboard/upload?session=s1');
     uploads.at(-1).respond();
     assert.equal(await done,true);
-    assert.deepEqual(JSON.parse(calls.at(-1).opts.body),{files:['batch/one.txt']});
+    assert.deepEqual(JSON.parse(calls.at(-1).opts.body),{files:['batch/one.txt'],scopedPaste:true});
   }
   assert.equal(calls.length,3);
 });

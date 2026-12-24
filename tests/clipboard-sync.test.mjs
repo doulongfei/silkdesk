@@ -367,3 +367,38 @@ test('local file handles take precedence over a previous Finder download after r
   assert.deepEqual(await clip.syncClipboardBeforePaste(data),{handled:true});
   assert.deepEqual(uploads,[[data,false,'test']]);
 });
+
+test('send-only picker fallback never probes Finder or injects paste',async t=>{
+  let picker;
+  const uploads=[];
+  const {clip,cb,hints,requests}=setup(t,{
+    uploadFiles:async(data,opts)=>{uploads.push([data.files[0].name,opts.sendOnly]);return true;},
+    onLocalPaste:assert.fail,
+  });
+  document.createElement=()=>picker={click(){}};
+  cb.readText=async()=> 'report.pdf';
+  assert.equal(await clip.send(),false);
+  hints.at(-1).opts.onAction();
+  picker.files=[new File(['hello'],'report.pdf')];
+  picker.onchange();
+  await tick();
+  assert.deepEqual(uploads,[['report.pdf',true]]);
+  assert.equal(requests.length,0);
+});
+
+test('immediate remote Finder paste keeps the remote selection despite stale local file handles',async t=>{
+  const {clip}=setup(t,{uploadFiles:assert.fail});
+  globalThis.fetch=async()=>json({kind:'files',revision:21,files:[{name:'new',token:'t'}]});
+  clip.noteRemoteClipboardAction();
+  await clip.handleRemoteMessage(notice(21));
+  assert.equal(await clip.syncClipboardBeforePaste({kind:'files',files:[new File(['old'],'old')]}),true);
+  assert.equal(await clip.syncClipboardBeforePaste({kind:'unavailable-files'}),true);
+});
+
+test('a rich representation of bare filenames must not silently turn into text',async t=>{
+  const {clip,requests}=setup(t);
+  for(const filename of ['main.swift','code.js','report.py']) {
+    assert.equal(await clip.syncClipboardBeforePaste({kind:'html',text:filename,html:'<b>'+filename+'</b>'}),false);
+  }
+  assert.equal(requests.length,0);
+});

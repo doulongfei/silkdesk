@@ -308,6 +308,7 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
       check();
       const { items, topLevelNames } = selection;
       if (!items.length) throw Error(t('clip.scanFailed'));
+      if (direct) options.releaseInput?.();
       const done = await enqueueDropJob(items, topLevelNames, target.kind, {
         ...options, uploadURL, targetLabel: target.label, pasteJob: true,
       });

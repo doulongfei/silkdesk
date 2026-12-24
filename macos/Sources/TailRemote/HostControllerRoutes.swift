@@ -404,7 +404,9 @@ extension HostController {
             }
             return ["pasted": result.pasted, "dropped": result.dropped]
         }
-        try transfer.setClipboardFiles(files, imageFallback: req.query["session"] == nil)
+        let staged = payload["scopedPaste"] as? Bool == true
+        let stagingID = staged ? try transfer.grants.stagingID(session: clipboardSession(req)) : nil
+        try transfer.setClipboardFiles(files, imageFallback: req.query["session"] == nil, stagingID: stagingID)
         return [:] as [String: String]
     }
 

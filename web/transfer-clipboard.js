@@ -190,8 +190,8 @@ export function installClipboard({
     return run;
   }
 
-  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq, { signal, sessionKey, loginID = getLoginID() } = {}) {
-    const payload = { files };
+  async function commitDroppedFiles(files, autoPaste, stageInteractionSeq, { signal, sessionKey, loginID = getLoginID(), scopedPaste = false } = {}) {
+    const payload = scopedPaste ? { files, scopedPaste } : { files };
     const commitSess = activeSessionKey();
     const sameSession = Boolean(
       commitSess && autoPaste?.sessionKey && commitSess === autoPaste.sessionKey,
@@ -228,7 +228,7 @@ export function installClipboard({
   }
 
   // The system picker can outlive a lock, a screen switch or a new login.
-  function chooseFiles(folder = false) {
+  function chooseFiles(folder = false, sendOnly = false) {
     const id = activeSessionKey(), generation = epoch;
     if (!id || !canSend('files')) return;
     const picker = document.createElement('input');
@@ -241,18 +241,20 @@ export function installClipboard({
       if (!files.length) return;
       hideTransferToast?.();
       restoreStageFocus?.();
-      onLocalPaste?.({ kind: 'files', files });
+      const payload = { kind: 'files', files };
+      if (sendOnly) void syncClipboardBeforePaste(payload, { force: true, sendOnly });
+      else onLocalPaste?.(payload);
     };
     picker.click();
   }
 
-  function fileFallback(ctx) {
+  function fileFallback(ctx, sendOnly) {
     if (!canSend('files')) throw Error(t('clip.disabled'));
     const generation = epoch;
     hint(t('clip.needFiles'), {
       actionLabel: t('clip.pickFiles'), autoHideMs: 12000,
       onAction() {
-        if (activeSessionKey() === ctx.sessionKey && generation === epoch) chooseFiles();
+        if (activeSessionKey() === ctx.sessionKey && generation === epoch) chooseFiles(false, sendOnly);
       },
     });
     return false;
@@ -279,7 +281,7 @@ export function installClipboard({
     });
   }
 
-  async function syncClipboardBeforePaste(payload, { force = false, plain = false, sendOnly = false, signal, keepAlive } = {}) {
+  async function syncClipboardBeforePaste(payload, { force = false, plain = false, sendOnly = false, signal, keepAlive, releaseInput } = {}) {
     if (!activeSessionKey() || signal?.aborted) return false;
     const ctx = context(signal, 0);
     try {
@@ -322,7 +324,10 @@ export function installClipboard({
       }
       ctx.check();
       if (!data || data.kind === 'empty' || data.kind === 'unsupported') throw Error(t('clip.empty'));
-      if (data.kind === 'unavailable-files') return fileFallback(ctx);
+      // A Finder copy offers a download without replacing the browser's
+      // system clipboard. A subsequent native event can still expose old files.
+      if (copy && !plain && !copy.left && (data.kind === 'files' || data.kind === 'unavailable-files')) return true;
+      if (data.kind === 'unavailable-files') return fileFallback(ctx, sendOnly);
       if (copy && !plain && data.kind !== 'files') {
         const sig = await clipboardSignature(data);
         const previous = await copy.baseline;
@@ -337,12 +342,12 @@ export function installClipboard({
         }
       }
       cancelNotice();
-      if (!plain && data.kind === 'text' && looksLikeFileList(data.text) && canSend('files')) return fileFallback(ctx);
+      if (!plain && looksLikeFileList(data.text) && canSend('files')) return fileFallback(ctx, sendOnly);
       if (data.kind === 'files' || data.kind === 'image' && !mac()) {
         if (plain || !canSend('files')) throw Error(t('clip.disabled'));
         if (data.kind === 'image') data = { kind: 'files', files: [new File([data.blob], 'clipboard.png', { type: 'image/png' })] };
         owner = null;
-        const result = await uploadFiles(data, { ...ctx, keepAlive, sendOnly, mac: mac() });
+        const result = await uploadFiles(data, { ...ctx, keepAlive, sendOnly, releaseInput, mac: mac() });
         ctx.check();
         return result || false;
       } else if (data.kind === 'image') {

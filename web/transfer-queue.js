@@ -284,7 +284,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'tqRetry';
-    retry.textContent = t('clip.retry');
+    retry.textContent = t('clip.retryFiles');
     retry.onclick = () => retryJob(job);
     top.append(badge, title, retry, btn);
 
@@ -436,6 +436,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
         job.keepAlive?.();
         job.pasted = await commitDroppedFiles(paths, job.autoPaste, {
           signal: job.controller.signal, sessionKey: job.sessionKey, loginID: job.loginID,
+          scopedPaste: Boolean(job.uploadURL),
         });
       } catch (err) {
         job.failedFiles++;

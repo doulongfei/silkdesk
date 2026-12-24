@@ -707,3 +707,19 @@ test('a delayed native file paste wins over text fallback and consumes V after d
   assert.equal(received[0]?.files[0],file);
   assert.equal(take().some(row=>row[1]==='KeyV'),false);
 });
+
+test('a claimed Finder job does not block modifier release or further remote input',async t=>{
+  let finish;
+  const {input,down,up,take}=setup(t,{onBeforePaste:async(ready,{releaseInput})=>{
+    await ready;
+    releaseInput();
+    return new Promise(r=>{finish=r});
+  }});
+  input.keyCombo('MetaLeft','KeyV',{payload:{kind:'files',files:[new File([],'a')]}});
+  down('KeyA',0); up('KeyA',0);
+  await wait(15);
+  assert.deepEqual(take().map(row=>row[1]),['KeyA','KeyA']);
+  finish(true);
+  await wait(10);
+  assert.deepEqual(take(),[]);
+});

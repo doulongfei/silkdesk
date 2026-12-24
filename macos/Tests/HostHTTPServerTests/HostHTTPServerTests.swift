@@ -40,16 +40,19 @@ final class HostHTTPServerTests: XCTestCase {
         let directory = uploads!
         let download = root.appendingPathComponent("download.bin")
         let transfer = await MainActor.run { PlatformTransfer() }
+        // The synchronous socket client can block XCTest's main thread.
+        // Prepare its test grant before starting the listener.
+        let paste = try await MainActor.run {
+            let ticket = try transfer.grants.issueFolder(directory.resolvingSymlinksInPath(), session: "test")
+            return try transfer.grants.upload(ticket: ticket, session: "test", transfer: transfer)
+        }
         server = HostHTTPServer(webRoot: webRoot, port: 0, handler: { request in
             if request.path == "/api/clipboard/upload" {
                 guard request.body.isEmpty, request.query["session"] == "test" else {
                     return .error("Denied", status: 409)
                 }
                 var response = HostResponse(status: 200, headers: [:])
-                response.pasteUpload = try await MainActor.run {
-                    let ticket = try transfer.grants.issueFolder(directory.resolvingSymlinksInPath(), session: "test")
-                    return try transfer.grants.upload(ticket: ticket, session: "test", transfer: transfer)
-                }
+                response.pasteUpload = paste
                 return response
             }
             return try .json([

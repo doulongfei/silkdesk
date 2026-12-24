@@ -5,6 +5,7 @@ import Foundation
 struct PasteUpload: Sendable {
     let transfer: PlatformTransfer
     let folder: ClipboardGrants.Entry?
+    let stagingID: UUID?
     let active: @Sendable () -> Bool
 
     func directory() throws -> URL? {

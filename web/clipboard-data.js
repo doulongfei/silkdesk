@@ -94,7 +94,7 @@ export function looksLikeFileList(text) {
   if (!text || text.length > 8192) return false;
   const lines = text.trim().split(/\r?\n/);
   return lines.every(line => /^(?:file:\/\/|[a-z]:[\\/]|\\\\|\/(?:Users|home|Volumes)\/)/i.test(line) ||
-    /^[^\\/:*?"<>|\r\n]{1,245}\.(?:docx?|xlsx?|pptx?|pdf|zip|7z|rar|tar|gz|dmg|pkg|exe|msi|apk|iso|png|jpe?g|webp|gif|heic|svg|tiff?|bmp|mp[34]|mkv|mov|wav|csv|txt|md|rtf|json|xml|html?|bin|psd|ai|pages|key|numbers)$/i.test(line));
+    /^[^\\/:*?"<>|\r\n]{1,245}\.(?:docx?|xlsx?|pptx?|pdf|zip|7z|rar|tar|gz|dmg|pkg|exe|msi|apk|iso|png|jpe?g|webp|gif|heic|svg|tiff?|bmp|mp[34]|mkv|mov|wav|csv|txt|md|rtf|json|xml|html?|bin|psd|ai|pages|key|numbers|js|ts|py|swift|rs|cpp|java|css|yaml|yml|sh|go|log|sql|c|h|mjs)$/i.test(line));
 }
 
 export async function readLocalClipboard() {

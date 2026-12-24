@@ -573,7 +573,7 @@ actor HostHTTPServer {
                 (targetURL, handle, storedPath, releaseLease) = try await HTTPFileIO.run {
                     try paste.transfer.createUploadFileWithLease(filename: filename, destination: destination,
                         relativePath: relativePath, transferId: transferId, isDirectory: isDirectory,
-                        baseDirectoryOverride: try paste.directory())
+                        baseDirectoryOverride: try paste.directory(), stageForPaste: paste.folder != nil, stagingID: paste.stagingID)
                 }
             } else {
                 (targetURL, handle, storedPath, releaseLease) = try await createUpload(
@@ -583,6 +583,7 @@ actor HostHTTPServer {
             var bytesWritten: Int64 = 0
             if isDirectory || handle == nil {
                 while (try await request.nextBodyChunk()) != nil { guard authorized() else { throw CancellationError() } }
+                guard authorized() else { throw CancellationError() }
                 return try .json([
                     "name": targetURL.lastPathComponent,
                     "path": storedPath,
@@ -591,6 +592,8 @@ actor HostHTTPServer {
                 ])
             }
             let fileHandle = handle!
+            let identity = try PlatformTransfer.UploadIdentity(fileHandle)
+            let completed: URL
             let writeThreshold = 65536
             var pending = Data()
             do {
@@ -611,24 +614,33 @@ actor HostHTTPServer {
                 }
                 guard authorized() else { throw CancellationError() }
                 let tail = pending
-                try await HTTPFileIO.run {
+                completed = try await HTTPFileIO.run {
                     if !tail.isEmpty { try fileHandle.write(contentsOf: tail) }
                     try fileHandle.close()
+                    guard authorized(), identity.matches(targetURL) else { throw CancellationError() }
+                    if let paste, try paste.directory() != nil {
+                        return try identity.publish(targetURL, name: (storedPath as NSString).lastPathComponent)
+                    }
+                    return targetURL
                 }
                 bytesWritten += Int64(tail.count)
             } catch {
                 try? await HTTPFileIO.run {
                     try? fileHandle.close()
-                    try FileManager.default.removeItem(at: targetURL)
+                    identity.discard(targetURL)
                 }
                 throw error
             }
+            var components = storedPath.split(separator: "/").map(String.init)
+            if !components.isEmpty { components[components.count - 1] = completed.lastPathComponent }
             return try .json([
-                "name": targetURL.lastPathComponent,
-                "path": storedPath,
+                "name": completed.lastPathComponent,
+                "path": components.joined(separator: "/"),
                 "destination": destination,
                 "size": bytesWritten
             ])
+        } catch is CancellationError {
+            return .error("Upload cancelled.", status: 409)
         } catch let error as TailHTTPConnection.FramingError {
             return .error("Invalid HTTP request body.", status: error.status)
         } catch let error as PlatformError {
@@ -742,7 +754,11 @@ actor HostHTTPServer {
                 )
                 let response = try await handler(input)
                 guard streaming, let paste = response.pasteUpload else { return response }
-                return await handleFileUpload(request, paste: paste, authorized: { authorized() && paste.active() })
+                let result = await handleFileUpload(request, paste: paste, authorized: { authorized() && paste.active() })
+                if let ticket = request.query["ticket"] {
+                    await paste.transfer.grants.finishUpload(ticket)
+                }
+                return result
             } catch HTTPBodyError.payloadTooLarge {
                 return .error("Request body too large.", status: 413)
             } catch {

@@ -192,7 +192,10 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertThrowsError(try grants.upload(ticket: token, session: "b", transfer: transfer, now: 6))
         let scope = try grants.upload(ticket: token, session: "a", transfer: transfer, now: 6)
         XCTAssertEqual(try scope.directory()?.path, url.path)
-        XCTAssertThrowsError(try grants.upload(ticket: token, session: "a", transfer: transfer, now: 906))
+        _ = try grants.upload(ticket: token, session: "a", transfer: transfer, now: 1000)
+        grants.finishUpload(token, now: 1100)
+        grants.finishUpload(token, now: 1200)
+        XCTAssertThrowsError(try grants.upload(ticket: token, session: "a", transfer: transfer, now: 2100))
         try FileManager.default.moveItem(at: url, to: base.appendingPathComponent("original"))
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         XCTAssertThrowsError(try scope.directory())
@@ -202,6 +205,50 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertFalse(scope.active())
         XCTAssertFalse(native.active())
         XCTAssertThrowsError(try grants.upload(ticket: token, session: "a", transfer: transfer, now: 7))
+    }
+
+    func testStagedPasteCannotBeCommittedByAnotherSessionOrLegacyDrop() throws {
+        let transfer = PlatformTransfer()
+        let a = try transfer.grants.upload(ticket: nil, session: "a", transfer: transfer)
+        let b = try transfer.grants.upload(ticket: nil, session: "b", transfer: transfer)
+        let owner = try XCTUnwrap(a.stagingID)
+        let file = try transfer.createUploadFileWithLease(filename: "example.txt", destination: "clipboard",
+            relativePath: "example.txt", transferId: UUID().uuidString, stagingID: owner)
+        try file.handle?.close()
+        defer { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent().deletingLastPathComponent()) }
+        XCTAssertEqual(try transfer.resolveClipboardFiles([file.relativePath], stagingID: owner).count, 1)
+        XCTAssertThrowsError(try transfer.resolveClipboardFiles([file.relativePath], stagingID: b.stagingID))
+        XCTAssertThrowsError(try transfer.resolveClipboardFiles([file.relativePath]))
+        transfer.grants.revoke("a")
+        XCTAssertThrowsError(try transfer.grants.stagingID(session: "a"))
+        let fresh = try transfer.grants.upload(ticket: nil, session: "a", transfer: transfer)
+        XCTAssertNotEqual(fresh.stagingID, owner)
+    }
+
+    func testCancelledAndCompletedPasteLeaveReplacementsAlone() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let transfer = PlatformTransfer()
+        let file = try transfer.createUploadFileWithLease(filename: "one.txt", destination: "folder",
+            baseDirectoryOverride: base, stageForPaste: true)
+        let handle = try XCTUnwrap(file.handle)
+        let original = try PlatformTransfer.UploadIdentity(handle)
+        try handle.write(contentsOf: Data("payload".utf8))
+        try handle.close()
+        let moved = base.appendingPathComponent("one.txt")
+        try FileManager.default.moveItem(at: file.url, to: moved)
+        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: false)
+        let sibling = file.url.appendingPathComponent("user.txt")
+        try Data("keep".utf8).write(to: sibling)
+        original.discard(file.url)
+        XCTAssertThrowsError(try original.publish(file.url, name: "two.txt"))
+        XCTAssertEqual(try Data(contentsOf: sibling), Data("keep".utf8))
+        try Data("preserve".utf8).write(to: base.appendingPathComponent("two.txt"))
+        let result = try original.publish(moved, name: "two.txt")
+        XCTAssertEqual(result.lastPathComponent, "two (1).txt")
+        XCTAssertEqual(try Data(contentsOf: result), Data("payload".utf8))
+        XCTAssertEqual(try Data(contentsOf: base.appendingPathComponent("two.txt")), Data("preserve".utf8))
     }
 
     func testFinderFocusExcludesSearchRenameAndSheets() {

@@ -1,0 +1,24 @@
+name: SilkDesk service continuity lab
+on:
+  push:
+    branches: [test/silkdesk-101-services]
+    paths: ['.github/workflows/lab.yml', 'tests/macos/lab.sh']
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+        mode: [online, contents]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Observe signed public releases in an isolated account
+        env:
+          MODE: ${{ matrix.mode }}
+        run: bash tests/macos/lab.sh

@@ -1,50 +1,36 @@
-# Windows HTTP/1.1 contract baseline
+# Windows HTTP/1.1 接口测试
 
-This suite drives the real `tv::serve(test=true)` host and production routes through
-Python's TCP sockets. Neither the Python suite nor the C++ launcher imports an HTTP
-library. Each test owns a fresh process, OS-assigned loopback port, web fixtures,
-transfer directory, in-memory Direct settings, and auth-rate-limit state. Direct fixture listeners
-are also bound to loopback. Occupied-port reservations use Windows
-`SO_EXCLUSIVEADDRUSE` to forbid wildcard/specific-address sharing. The
-launcher stops cooperatively over stdin. Only its own process may be killed on a
-shutdown timeout. The installed SilkDesk service is never controlled.
+这组测试通过 Python 的 TCP 套接字访问 `tv::serve(test=true)` 和实际路由，直接构造并检查 HTTP 字节流。每个用例启动独立进程，使用系统分配的回环端口、独立网页样本、传输目录、内存直连配置和鉴权限流状态。直连监听器也只绑定回环地址。
 
-From the repository root, in PowerShell:
+## 运行方法
+
+准备 Python 3 和 [Windows 构建环境](../../windows/README.md)，在仓库根目录用 PowerShell 执行。
 
 ```powershell
-cmake -S windows -B "$env:LOCALAPPDATA\SilkDeskBuild-tailrtc\build-x64" -A x64 -DTAILREMOTE_HTTP_TESTS=ON
-cmake --build "$env:LOCALAPPDATA\SilkDeskBuild-tailrtc\build-x64" --config Release --target SilkDesk silkdesk-http-test -j 4
-python tests/windows/test_http_contract.py
+.\windows\build.ps1 -Architecture x64 -HttpTests
+$launcher = Join-Path $env:LOCALAPPDATA 'SilkDeskBuild\build-x64\Release\silkdesk-http-test.exe'
+python tests/windows/test_http_contract.py --host "$launcher"
 ```
 
-An alternate launcher is supported with `--host C:\absolute\path\silkdesk-http-test.exe`.
-The tests require Python 3 and the existing Windows build dependencies; no pip
-packages, browser, clipboard changes, capture sessions, or production port are used.
+`--host` 接受测试程序的绝对路径。省略参数时，脚本查找旧构建目录 `%LOCALAPPDATA%\SilkDeskBuild-tailrtc\build-x64\Release`。无需额外的 Python 包、浏览器或屏幕采集会话。
 
-## Coverage
+## 覆盖范围
 
-The unittest cases cover fragmented and lowercase headers; sequential Keep-Alive
-including HEAD stream alignment; Expect/Continue; small, empty, large fixed-length
-and chunked uploads with exact byte verification; invalid chunks; FIN, RST, and
-chunked premature EOF cleanup after observing real partial writes; large UTF-8
-filename downloads; missing tokens; stalled downloads, independent connection
-progress and file release; static MIME types, HEAD lengths and traversal; Host,
-Origin, forwarding and Funnel checks; Direct bootstrap, auth cookies, rotation,
-file auth, rate limiting, configuration hot swap, rollback and disable; API size
-boundaries and malformed JSON/framing; coalesced requests; and 20 concurrent mixed
-requests. Upload collision and filename sanitization behavior is also checked.
+| 模块 | 检查内容 |
+| --- | --- |
+| 连接与请求 | 分段请求头、大小写、连续连接、HEAD 响应边界、Expect/Continue、合并请求和 20 个并发混合请求 |
+| 上传与下载 | 空文件、定长和分块传输、逐字节比对、文件名冲突与清理、长 UTF-8 文件名、下载阻塞和文件句柄释放 |
+| 异常退出 | 部分数据写入后发生 FIN、RST、分块提前结束或格式错误时的资源清理 |
+| 访问控制 | Host、Origin、转发头、Funnel、直连初始化、授权 Cookie 与轮换、文件令牌、限流和配置切换、回退及停用 |
+| 静态文件与接口 | MIME 类型、HEAD 长度、路径边界、请求体大小、无效 JSON 和不完整的消息帧 |
 
-The suite requires immediate final responses for rejected Expect requests and
-connection closure after ambiguous framing or rejection with an unread body.
-Unpadded fixed-length and chunked pipelines verify that prefetched bytes survive
-request boundaries. The fixture uses a loopback Direct listener. It cannot exercise
-the production SYSTEM tailscaled peer check.
+拒绝 Expect 请求时应立即返回最终响应。遇到语义不清的消息帧或拒绝后仍有未读请求体时，连接应关闭。无填充的连续请求用于确认提前读入的字节能保留到下一个请求。
 
-## Fixture hooks
+## 测试隔离
 
-`HostTestOptions` is ignored outside test mode. It overrides the local port and
-web directory, reports the bound ephemeral port, isolates Transfer, and permits
-in-memory `/api/direct` changes (normal test mode still forbids them). Transfer's
-optional fixture directory bypasses Known Folders and stale production clipboard
-file cleanup, and seeds the `known` token for a file named `文件 café.png` within
-that directory. Normal construction preserves the existing behavior.
+- 使用 `SO_EXCLUSIVEADDRUSE` 独占预留端口。启动器通过标准输入配合关闭，超时只终止本次测试进程，不操作已安装的 SilkDesk 服务。
+- `HostTestOptions` 只在测试模式生效。它允许覆盖网页目录和本地端口、读取实际绑定端口、隔离文件传输并在内存中修改 `/api/direct`。
+- 独立传输目录绕开系统已知文件夹和正式剪贴板文件清理，并为样本 `文件 café.png` 配置固定测试令牌 `known`。测试不改动用户剪贴板。
+- 本组测试使用回环监听，不能验证生产环境 SYSTEM 身份的 tailscaled 对端检查。
+
+[返回项目首页](../../README.md)

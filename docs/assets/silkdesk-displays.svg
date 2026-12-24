@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1120 296" width="1120" height="296" role="img" aria-labelledby="title desc">
+  <title id="title">在浏览器里切到第二块屏幕</title>
+  <desc id="desc">左边的笔记本与右边的第二块扩展屏同步。Mac 按 Control、Option 和 2，Windows 按 Ctrl、Alt 和 2。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".6"><stop stop-color="#182c58"/><stop offset="1" stop-color="#0c1731"/></linearGradient>
+    <linearGradient id="blue" x2=".6" y2="1"><stop stop-color="#87aaff"/><stop offset="1" stop-color="#234bbb"/></linearGradient>
+    <linearGradient id="pink" x2=".7" y2="1"><stop stop-color="#9849a7"/><stop offset=".8" stop-color="#ffb594"/></linearGradient>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#93bcff" opacity=".12"/></pattern>
+    <clipPath id="screen"><rect width="220" height="143" rx="5"/></clipPath>
+    <g id="one" clip-path="url(#screen)">
+      <rect width="220" height="143" fill="url(#blue)"/>
+      <path d="M-10 80Q80 112 138 31T260-4V168H-10Z" fill="#67e3e3"/>
+      <path d="M-15 114Q71 138 150 62T246 32V160H-15Z" fill="#337bcb"/>
+      <path d="M-15 148Q53 163 167 88T260 97V150H-15Z" fill="#193b92"/>
+    </g>
+    <g id="two" clip-path="url(#screen)">
+      <rect width="220" height="143" fill="url(#pink)"/>
+      <circle cx="142" cy="56" r="29" fill="#ffddaf"/>
+      <path d="M-20 40Q37 48 91 94T234 63V150H-20Z" fill="#da6282"/>
+      <path d="M-20 68Q43 76 89 113T239 79V150H-20Z" fill="#853d96"/>
+      <path d="M-20 100Q12 91 90 133T240 103V150H-20Z" fill="#49318c"/>
+    </g>
+    <g id="frame">
+      <path d="M93 145h34l5 26h17v4H71v-4h17z" fill="#b5c4dc"/>
+      <rect x="-6" y="-6" width="232" height="155" fill="#070f22" stroke="#4a5a7d" rx="10"/>
+    </g>
+    <g id="pointer"><path d="M0 0l4 23 5-7 5 9 4-2-5-9 8-1Z" fill="#fff" stroke="#1d2741" stroke-width="1.6" stroke-linejoin="round"/></g>
+  </defs>
+  <rect width="1120" height="296" rx="22" fill="url(#bg)"/>
+  <rect width="1120" height="296" rx="22" fill="url(#dots)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" text-anchor="middle" fill="#ecf2ff">
+    <g font-weight="600" font-size="19">
+      <text x="186" y="47">控制端 · 浏览器</text>
+      <text x="824" y="47">被控端 · 双屏 Mac</text>
+    </g>
+    <g transform="translate(58 69)">
+      <rect width="256" height="180" rx="12" fill="#070f22" stroke="#8092b8" stroke-width="1.6"/>
+      <rect x="7" y="8" width="242" height="164" rx="4" fill="#2a3653"/>
+      <circle cx="17" cy="15" r="2.8" fill="#ff978d"/><circle cx="27" cy="15" r="2.8" fill="#ffca83"/><circle cx="37" cy="15" r="2.8" fill="#67ecc1"/>
+      <use xlink:href="#two" transform="translate(7 23) scale(1.1 1.04)"/>
+      <use xlink:href="#pointer" x="108" y="80"/>
+      <path d="M-18 179h292q-4 10-19 10H1q-15 0-19-10Z" fill="#ced9ec"/>
+      <path d="M107 179h42l-4 4h-34z" fill="#869bc5"/>
+    </g>
+    <g transform="translate(465 0)">
+      <text y="92" font-size="20" font-weight="700" fill="#98f7e2">切到屏幕 2</text>
+      <path d="M-114 123H114m-222-6-6 6 6 6m216-12 6 6-6 6" fill="none" stroke="#60d9ca" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <g font-size="17">
+        <text y="165">Mac　⌃ ⌥ 2</text>
+        <text y="202">Windows　Ctrl + Alt + 2</text>
+      </g>
+    </g>
+    <g transform="translate(602 85) scale(.95)">
+      <use xlink:href="#frame"/><use xlink:href="#one"/>
+      <text x="25" y="33" font-weight="700" font-size="20">01</text>
+    </g>
+    <g transform="translate(843 85) scale(.95)">
+      <rect x="-11" y="-11" width="242" height="165" fill="none" stroke="#7dffe3" stroke-width="3" rx="14"/>
+      <use xlink:href="#frame"/><use xlink:href="#two"/>
+      <text x="25" y="33" font-weight="700" font-size="20">02</text>
+      <use xlink:href="#pointer" x="92" y="55"/>
+    </g>
+  </g>
+</svg>

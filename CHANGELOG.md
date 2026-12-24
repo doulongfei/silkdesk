@@ -1,10 +1,16 @@
-# SilkDesk release history
+# SilkDesk 版本记录
+
+## 1.0.0-beta.2 · 2026-12-24
+
+- [独立官网](https://silkdesk.doufei.eu.org/)上线。Beta 2 使用新域名检查更新，Beta 1 的原有入口继续提供相同的签名清单。
+- 沿用应用标识、固定签名证书和更新公钥。首次安装可直接使用 Beta 2。
+- 仓库首页、各被控端和传输核心的默认说明改为中文，补充双屏示意图、快捷键、隐私屏接管和访客访问说明。
+- 发布流程同时检查两个站点提供的主页、图标和更新清单。
 
 ## 1.0.0-beta.1 · 2026-12-24
 
-- First independent macOS arm64 Beta. New application, launch daemon, local settings, browser storage and Keychain identity.
-- Multi-display privacy screen, keyboard presets and local HTTPS from the maintained TailRemote fork.
-- Offline viewer translations, a signed Beta feed and an independent update signing key. Install the DMG manually once and grant macOS permissions.
-- Self-signed, not notarized. No SilkDesk Windows or Linux binaries are included in this release.
+- 首个面向 Apple 芯片 Mac 的独立 Beta。使用独立的应用、后台服务、浏览器存储及钥匙串标识。
+- 保留原维护分支的多屏隐私保护、键盘预设和局域网 HTTPS，内置浏览器语言资源。
+- 启用固定自签名及独立的更新签名密钥。首次安装需要授权。测试包未经 Apple 公证。
 
-[Historical TailRemote changes](https://github.com/doulongfei/tailremote/blob/245e217c9e733623562e0c662d6f71584590cab5/CHANGELOG.md)
+[TailRemote 历史版本记录](https://github.com/doulongfei/tailremote/blob/245e217c9e733623562e0c662d6f71584590cab5/CHANGELOG.md)

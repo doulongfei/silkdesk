@@ -1,37 +1,76 @@
 <div align="center">
-  <img src="web/icon.svg" width="90" alt="SilkDesk">
+  <img src="web/icon.svg" width="78" height="78" alt="轻梭远控图标">
   <h1>SilkDesk · 轻梭远控</h1>
-  <p><b>在浏览器里操作你的 Mac，让双屏切换、键盘快捷键和本地隐私都在掌控之中。</b></p>
-  <p>Control your Mac in a browser over a private network.</p>
-  <p><a href="https://git.doufei.eu.org/silkdesk/">项目主页</a> · <a href="https://github.com/doulongfei/silkdesk/releases">Beta 下载</a> · <a href="docs/Guide.md">安装与排错</a> · <a href="docs/README.en.md">English</a> · <a href="LICENSE">AGPL-3.0</a></p>
+  <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
+  <p>
+    <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases"><strong>下载 Mac 安装包</strong></a> ·
+    <a href="docs/Guide.md">安装指南</a> ·
+    <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
+  </p>
 </div>
 
-## [下载 SilkDesk 1.0.0-beta.1 · macOS arm64](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg)
+![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-[版本说明](https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.1) · [SHA-256 校验文件](https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg.sha256) · [签名与权限](docs/Permissions-Upgrade.zh-CN.md)
+**适用版本 1.0.0-beta.2**　被控端需要搭载 Apple 芯片的 Mac 和 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-## 第一次使用
+> 首次使用直接安装 Beta 2 即可。测试版采用固定自签名证书，未经 Apple 公证。安装前请核对[文件校验值](https://github.com/doulongfei/silkdesk/releases)。
 
-本期发布的是 **macOS 13 及以上、Apple Silicon（arm64）** 的自签名测试版。Windows 和 Linux 被控端保留源码及测试，暂未发布 SilkDesk 安装包。控制端推荐使用 Mac 或 Windows 上的 Chrome。
+## 用一块屏幕操作两块桌面
 
-1. 在被控 Mac 上退出旧的 TailRemote，关闭旧版登录启动和远程解锁。把 SilkDesk.app 拖入「应用程序」后从那里打开。两个应用使用独立的系统身份和设置。
-2. 在系统设置中允许 SilkDesk 录屏与辅助功能，按系统提示重新打开应用。测试版未经 Apple 公证，先按[安装指南](docs/Guide.md)核对下载来源和校验值。
-3. 选择 Tailscale，或在可信局域网启用内置 HTTPS。用另一台设备的浏览器打开主机给出的地址，按所选访问方式连接。请勿把直连端口暴露到公网。
+工作室的 Mac 上，一块屏幕放编辑器，另一块放预览。外出时，你只带了一台笔记本。打开 SilkDesk，按快捷键选中要看的那块屏幕，再进入全屏。两边的窗口可以留在原位，切屏时无需重新连接。
 
-## 日常操作
+| 操作 | Mac 控制端 | Windows 控制端 |
+| --- | --- | --- |
+| 选择屏幕 1 / 2 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>1</kbd> / <kbd>2</kbd> | <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>1</kbd> / <kbd>2</kbd> |
+| 上一屏 / 下一屏 | ⌃ ⌥ ← / → | Ctrl + Alt + ← / → |
+| 进入或退出网页全屏 | ⌃ ⌥ F | Ctrl + Alt + F |
+| 打开键盘设置 | ⌃ ⌥ M | Ctrl + Alt + M |
+| 向远端发送 Esc | ⌃ ⌥ E | Ctrl + Alt + E |
 
-| 需要做什么 | 怎样操作 |
-| --- | --- |
-| 从笔记本控制双屏 Mac | 用工具栏切换被控显示器。Mac 控制端默认按 ⌃ ⌥ 1 或 2，Windows 控制端按 Ctrl + Alt + 1 或 2。详见[快捷键](docs/Chrome-LAN.zh-CN.md) |
-| 保护本机画面 | 在浏览器里点击盾牌，核对每块屏幕的遮挡状态。断线、空闲与重新连接遵循[隐私屏策略](docs/Privacy-Screen.zh-CN.md) |
-| 给访客临时访问 | 从固定码、单次临时码和一次性邀请中选择。通过可信渠道发送凭据。详见[局域网 HTTPS](docs/LAN-Gateway.zh-CN.md) |
-| 安装下一版 | 使用应用内检查更新。系统验证发布清单签名、包摘要、版本和应用签名，用户确认后安装 |
+可以分别设置左右修饰键，给容易被本机截获的组合键指定替代按法。浏览器或系统保留的快捷键仍可能留在本机。[查看键盘预设与自定义方法](docs/Chrome-LAN.zh-CN.md)
 
-隐私屏是软件遮罩。系统级窗口和本机异常仍可能暴露画面。初次使用先用无敏感信息的页面逐屏验证，保留本机接管途径。
+## 远程工作时的三个常用功能
 
-## 开发与来源
+### 让两块本地屏幕一起遮挡
 
-- [构建、上游同步和发布流程](docs/Maintenance.md) · [版本记录](CHANGELOG.md) · [安全报告](SECURITY.md)
-- 接受问题报告与 Pull Request。请标明平台、测试范围和复现步骤，删掉凭据和私密截图。
-- 基于 [Lewis Orton 的 TailRemote](https://github.com/LewisOrton/tailremote) 独立维护。上游基线为 [v2.4.0 后的 f35f252](https://github.com/LewisOrton/tailremote/commit/f35f2523b973c085f096e1505306072e11428e99)，包含 [doulongfei/tailremote 的改动](https://github.com/doulongfei/tailremote/commit/245e217c9e733623562e0c662d6f71584590cab5)。
-- 2026-12-24 起的 SilkDesk 修改由 doulongfei 维护。保留原有版权及第三方声明。按 [GNU AGPL v3](LICENSE) 提供源码，无任何担保。SilkDesk 独立发行，与 TailRemote、Tailscale 无官方隶属关系。参见[第三方许可](THIRD_PARTY_LICENSES.md)。
+点浏览器工具栏里的盾牌，即可遮挡被控 Mac 的本地桌面，远端仍能查看画面。两块扩展屏应显示 **2/2**。切屏、退出全屏或短暂断线时保留遮挡要求，恢复连接后重新核对显示器状态。
+
+在被控 Mac 的**物理键盘**按 **Control + Option + Shift + P** 可结束当前远程连接并请求锁屏。隐私屏采用软件遮罩，系统级窗口仍可能显示在上方。首次使用请在本机旁逐屏确认。[了解断线保护和本机接管](docs/Privacy-Screen.zh-CN.md)
+
+### 自己用固定码，访客用一次性邀请
+
+在局域网直连模式下，可以收藏固定地址，自己用固定码登录。临时协作时可以单独生成临时码，或发送 **120 秒内有效、只能兑换一次** 的 HTTPS 邀请链接或二维码。主机端可以单独锁定或结束某次登录。[查看访问方式和空闲锁定规则](docs/LAN-Gateway.zh-CN.md)
+
+### 把文件送到正在操作的 Mac
+
+将文件或文件夹拖进浏览器，选择桌面、下载目录或剪贴板。传输面板会显示进度，支持中途取消。浏览器界面内置中文等语言资源，使用局域网时也能直接加载。
+
+## 三步开始使用
+
+1. **安装并授权。** 打开 DMG，把 SilkDesk 拖到「应用程序」，推出磁盘映像后再启动。按系统提示允许屏幕录制和辅助功能，使用局域网时还要允许本地网络访问。
+2. **选择连接方式。** 在被控 Mac 上选择下表中的一种方式，复制应用显示的访问地址。
+3. **打开远程桌面。** 在另一台设备用 Chrome 打开该地址。先验证画面、键盘和鼠标，再试双屏切换和隐私屏。
+
+| 使用场景 | 连接方式 | 首次设置 |
+| --- | --- | --- |
+| 在家访问办公室的 Mac | Tailscale | 让两端加入可互访的网络，在管理控制台开启 HTTPS |
+| 同一局域网或已有 VPN | 内置 HTTPS 网关 | 选择可信网卡和子网，导出并核对本机根证书指纹，再在控制端信任 |
+
+[官网](https://silkdesk.doufei.eu.org/)用于下载和查阅说明。**远控时请打开被控 Mac 给出的地址**，不要将直连端口暴露到公网。
+
+## 安装与升级
+
+- **从 TailRemote 切换**　先关闭旧应用的登录启动和远程解锁，再退出它。SilkDesk 使用独立身份，需重新授权、设置访问码和核对局域网证书。
+- **已安装 SilkDesk**　从应用菜单检查更新。安装前会校验更新清单签名、版本、文件摘要和应用签名。Beta 1 的更新地址继续保留。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)
+- **遇到黑屏或无法输入**　先确认运行的是「应用程序」里的副本，再检查录屏和辅助功能授权。[安装与排错](docs/Guide.md) · [安全说明](SECURITY.md)
+
+## 开发与贡献
+
+欢迎提交[问题报告](https://github.com/doulongfei/silkdesk/issues)和[合并请求](https://github.com/doulongfei/silkdesk/pulls)。请注明系统版本、浏览器、显示器布局和复现步骤，移除日志中的访问码、邀请链接和个人信息。
+
+[构建与发布](docs/Maintenance.md) · [版本记录](CHANGELOG.md) · [传输核心](tailrtc/README.md) · [Windows 被控端](windows/README.md) · [Linux 被控端](linux/README.md) · [英文说明](docs/README.en.md)
+
+本次公开安装包仅面向 Apple 芯片 Mac。Windows 和 Linux **被控端**保留源码和构建测试，暂未发布安装包。
+
+SilkDesk 由 doulongfei 在 [Lewis Orton 的 TailRemote](https://github.com/LewisOrton/tailremote) 基础上独立维护，保留[上游历史](https://github.com/LewisOrton/tailremote/commit/f35f2523b973c085f096e1505306072e11428e99)和[原分支的改进](https://github.com/doulongfei/tailremote/commit/245e217c9e733623562e0c662d6f71584590cab5)。自 2026 年 12 月 24 日起以 SilkDesk 名义发布，与 TailRemote 和 Tailscale 无官方隶属关系。遵循 [GNU AGPL v3](LICENSE)，保留原作者版权及[第三方许可声明](THIRD_PARTY_LICENSES.md)，不提供任何担保。

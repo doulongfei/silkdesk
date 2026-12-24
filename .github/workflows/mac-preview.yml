@@ -22,6 +22,7 @@ on:
       - 'scripts/brand.py'
       - 'scripts/sign-feed.mjs'
       - 'scripts/minify-web.py'
+      - '!**/*.md'
 permissions:
   contents: read
 jobs:

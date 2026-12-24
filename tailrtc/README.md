@@ -1,76 +1,56 @@
-# TailRTC
+# TailRTC 传输核心
 
-**TailRTC** is an independent, pure C11 WebRTC host engine created by [Lewis Orton](https://lewiso.com/about) for [TailRemote](https://tailremote.com) to stream a macOS, Windows, or Omarchy / Arch Linux desktop directly to standard browsers (Chrome, Safari, Firefox). It is not a general-purpose WebRTC SDK.
+TailRTC 是 [Lewis Orton](https://lewiso.com/about) 为 [TailRemote](https://github.com/LewisOrton/tailremote) 开发的 C11 WebRTC 主机端引擎。SilkDesk 沿用这套传输核心，让 Mac、Windows 和 Linux 被控端把桌面画面与系统声音发给浏览器，并接收键鼠输入和剪贴板数据。
 
-## Feature Set Comparison
+## 在远程桌面中的职责
 
-| Capability | Stock `libwebrtc` (`WebRTC.framework`) | `TailRTC` (Pure C11 Host Engine) |
-|---|---|---|
-| Standard browser interop (Chrome / Safari / Firefox) | Yes | **Yes** (SDP BUNDLE, dual-stack IPv4/IPv6 ICE/STUN, DTLS 1.2 + `use_srtp`, SRTP/SRTCP, RTP/RTCP, SCTP/DCEP) |
-| Hardware H.264 / HEVC video **send** (`VideoToolbox` / WMF / NVENC / VA-API) | Through C++ / Obj-C wrapper layers | **Direct zero-copy into pre-allocated 1024-slot C11 slab ring** |
-| Weak-network repair & congestion control | Yes (NACK, RTX, PLI/FIR, TWCC/GCC, Pacer) | **Yes** (RFC 4585 NACK, RFC 4588 RTX, PLI/FIR, pure C11 TWCC/GCC Trendline BWE, token-bucket pacer) |
-| System audio **send** (Opus) | Yes (`libopus`) | **Yes** (`AudioToolbox` on macOS, zero-dependency `TailOpus` on Windows & Linux + 64-slot priority audio ring) |
-| Reliable ordered DataChannel (`input` / clipboard) | Yes (`dcSCTP` + Abseil, C++20) | **Yes** (pure C11 SCTP-over-DTLS + RFC 8832 DCEP, up to 262 KiB fragmented messages, CRC-32C, SACK/fast-rtx/T3) |
-| Tailscale-only transport enforcement | Application-level SDP filtering | **C engine enforced** (`100.64.0.0/10`, `::ffff:100.64.0.0/106`, `fd7a:115c:a1e0::/48`) |
-| Video/audio **receive**, SW codecs (VP8/VP9/AV1), NetEq, AEC3 | Yes (multi-MB) | **No** (a remote desktop host does not decode remote video or cancel mic echo) |
-| Multi-party SFU/MCU, Simulcast/SVC, TURN relay | Yes | **No** (point-to-point over Tailscale / LAN) |
-| Native footprint | **~12 MB** (stock `WebRTC.framework`) | **~325 KB** minimal Mbed TLS 3.6.4 (or system OpenSSL 3 on Linux) + ~176 KB `CTailRTC`; **~500 KB** signed macOS `.dmg` & Windows `setup.exe`, **~281 KB** Arch `.pkg.tar.zst` |
+| 数据 | 处理方式 |
+| --- | --- |
+| 建立会话 | 解析 SDP 和 BUNDLE，使用双栈 ICE / STUN 建立传输，通过 DTLS 协商 SRTP |
+| 桌面画面 | 接收平台编码器输出的 H.264 或 HEVC，按 RTP 分包发送。编码可使用 VideoToolbox、Media Foundation、NVENC 或 VA-API |
+| 系统声音 | 通过优先音频队列发送 Opus。macOS 使用 AudioToolbox，Windows 与 Linux 使用 TailOpus |
+| 键鼠和剪贴板 | 通过 SCTP、DCEP 建立可靠有序的数据通道，支持消息分片与重传 |
+| 弱网处理 | 通过 NACK、RTX、PLI / FIR 和 TWCC 反馈处理丢包、关键帧请求与码率调整，使用发送节奏控制减少突发 |
+| 网络边界 | 按主机选择的访问模式约束传输。仅 Tailscale 模式由引擎检查候选地址，局域网直连遵循主机的网络配置 |
 
-## Architecture & Module Map
+这个模块面向点对点远程桌面。它不提供视频会议混流、TURN 中继、远端视频解码、麦克风回声消除或通用的双向音视频客户端。
 
-```text
-tailrtc/
-├── include/tailrtc.h        # Minimal portable C11 ABI (macOS Swift, Windows C++, & Linux C11)
-├── src/
-│   ├── tailrtc.c            # Dual-stack UDP I/O thread, packet demux, pacing, NACK/RTX, renegotiation
-│   ├── sdp.c                # Multi-m-section BUNDLE SDP offer parser & answer generator (RFC 8843)
-│   ├── ice_stun.c           # Host ICE & STUN Binding (RFC 5389 IPv4/IPv6 XOR-MAPPED-ADDRESS, HMAC)
-│   ├── dtls.c               # Mbed TLS 3.6.x DTLS 1.2 + RFC 5764 use_srtp exporter + WANT_WRITE buffer
-│   ├── srtp_wrap.c          # Pure C11 RFC 3711 SRTP/SRTCP (AES-128-CTR + HMAC-SHA1 via Mbed TLS)
-│   ├── rtp_rtcp.c           # RFC 6184 H.264, RFC 7798 HEVC, RFC 4588 RTX, RFC 8285 playout-delay/TWCC, RTCP SR/NACK/PLI
-│   ├── bwe.c                # Pure C11 TWCC feedback parser + Trendline GCC bandwidth estimator
-│   ├── sctp.c               # Pure C11 SCTP-over-DTLS (RFC 4960/9260) + DCEP (RFC 8832)
-│   └── slab.c               # Pre-allocated 4-byte-aligned 1024-slot lock-free SPSC TX slab ring
-└── tests/                   # 8 standalone C11 unit & adversarial tests (ASan + UBSan + Release)
-```
+## 源码导航
 
-## Release Benchmark vs. `WebRTC M158`
+| 入口 | 适合从这里了解 |
+| --- | --- |
+| [公共接口](include/tailrtc.h) | Swift、C++ 和 C 调用的跨平台接口 |
+| [会话](src/tailrtc.c) · [传输](src/tailrtc_transport.c) · [发送](src/tailrtc_send.c) | 会话生命周期、UDP 收发与调度 |
+| [SDP 解析](src/sdp.c) · [应答](src/sdp_answer.c) · [ICE 与 STUN](src/ice_stun.c) | 浏览器协商与连通性检查 |
+| [Mbed TLS](src/dtls.c) · [OpenSSL](src/dtls_openssl.c) · [SRTP](src/srtp_wrap.c) | 两种后端及媒体包保护 |
+| [RTP 与 RTCP](src/rtp_rtcp.c) · [带宽估计](src/bwe.c) | 封包、接收端反馈与码率调整 |
+| [SCTP](src/sctp.c) · [数据通道](src/sctp_data.c) · [缓冲区](src/slab.c) | 消息传递和发送队列 |
 
-Measured on Apple M3 Pro (`swift test -c release`), running high-entropy desktop workloads (`4K60`, `1440p120` HEVC, and impaired `1440p60` H.264) from both Google `libwebrtc M158` and `TailRTC` into the same black-box `libwebrtc M158` receiver through a seeded local UDP network-impairment proxy:
+## 构建与验证
 
-| Scenario | `libwebrtc M158` | `TailRTC` (Pure C11) |
-|---|---:|---:|
-| `4K60` HEVC Clean LAN (150 frames, 60 fps) | 59.6 fps (11 drops), steady p99 38.3 ms (full p99 151.2 ms), CPU 52.2% | **60.0 fps (150/150, 0 drops)**, steady p50/p95/p99 **18.0 / 21.2 / 22.1 ms** (full p99 **23.9 ms, -84%**), CPU **45.3% (-13%)** |
-| `1440p120` HEVC Clean LAN (3s, 120 fps) | 117.5 fps (341/361, 20 drops), steady p50/p95/p99 79.4 / 84.7 / 87.3 ms (full p99 159.8 ms), CPU 27.0% | **120.3 fps (351/351, 0 drops)**, steady p50/p95/p99 **8.8 / 10.8 / 11.7 ms (-87%)** (full p99 **33.4 ms, -79%**), CPU 36.4% |
-| `1440p60` 3% Loss + 80 ms RTT + Keyframe Burst (H.264) | Stalled (4.8 fps, 1.7 Mbps) | **38.2–41.0 fps, 12.5 Mbps, 0 queue drops** |
-| `1440p60` 20 -> 4 -> 15 Mbps Step (H.264, 20 ms RTT) | 4.6 / 1.3 / 0.7 Mbps, 2,930 queue drops, p50/p95 98.0 / 1,723.4 ms | **7.7 / 2.0 / 13.0 Mbps, 139 queue drops (-95%), p50/p95 42.8 / 121–132 ms (-92% p95)** |
-| 79.8 KiB DataChannel ordered delivery | 27.0 ms (`dcSCTP`) | **24.9 ms** (pure C11 SCTP) |
-| Late audio renegotiation (Opus 440/660 Hz) | Exact Goertzel match | **Exact Goertzel match** (native `AudioToolbox`) |
-| Sequential (3x) + Concurrent (2x) lifecycle | Pass | **Pass** |
+需要 CMake 3.16 以上版本和 C11 编译器。从仓库根目录运行以下命令。默认使用 Mbed TLS 3，也可切换为系统 OpenSSL 3。
 
-## Building & Testing
+**Mbed TLS 调试构建**
 
-Requires CMake 3.16+. Either build the minimal macOS 13.0 Mbed TLS 3.6.4 subset automatically (`./tailrtc/scripts/build_mbedtls_min.sh`) or fall back to Homebrew (`brew install mbedtls@3`):
-
-```bash
-# Debug + ASan + UBSan (-Wall -Wextra -Werror)
+```sh
+./tailrtc/scripts/build_mbedtls_min.sh
 cmake -S tailrtc -B /tmp/tailrtc-dbg -DCMAKE_BUILD_TYPE=Debug -DTAILRTC_ENABLE_SANITIZERS=ON
-cmake --build /tmp/tailrtc-dbg -j
-for t in test_sdp test_stun test_rtp_packetizer test_dtls_srtp test_bwe test_sctp test_session; do
-  UBSAN_OPTIONS=halt_on_error=1 "/tmp/tailrtc-dbg/$t"
-done
-
-# Release (-DNDEBUG -Wall -Wextra -Werror)
-cmake -S tailrtc -B /tmp/tailrtc-rel -DCMAKE_BUILD_TYPE=Release
-cmake --build /tmp/tailrtc-rel -j
-for t in test_sdp test_stun test_rtp_packetizer test_dtls_srtp test_bwe test_sctp test_session; do
-  "/tmp/tailrtc-rel/$t"
-done
+cmake --build /tmp/tailrtc-dbg --parallel
+UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir /tmp/tailrtc-dbg --output-on-failure
 ```
 
----
+**OpenSSL 3 发布构建**
 
-<sub>
-Licensed under <a href="../LICENSE">AGPL-3.0</a> · Part of <a href="https://tailremote.com">TailRemote</a><br />
-Built by <a href="https://lewiso.com/about">Lewis Orton</a>
-</sub>
+```sh
+cmake -S tailrtc -B /tmp/tailrtc-rel -DCMAKE_BUILD_TYPE=Release -DTAILRTC_CRYPTO_BACKEND=openssl
+cmake --build /tmp/tailrtc-rel --parallel
+ctest --test-dir /tmp/tailrtc-rel --output-on-failure
+```
+
+[测试目录](tests/)覆盖 SDP、STUN、RTP 分包、DTLS / SRTP、带宽估计、网络波动、SCTP、会话与双栈传输。
+
+## 如何解读历史测试
+
+[上游的原始对照结果](https://github.com/LewisOrton/tailremote/blob/f35f2523b973c085f096e1505306072e11428e99/tailrtc/README.md)记录了 Apple M3 Pro 上的 4K60、1440p120、模拟丢包与带宽变化等场景。它们用于了解传输引擎在特定条件下的表现。SilkDesk 的实际帧率、延迟和安装包大小还受采集路径、硬件编码器、网络、浏览器及内置网关影响。
+
+[返回 SilkDesk 首页](../README.md) · [GNU AGPL v3](../LICENSE) · [第三方许可](../THIRD_PARTY_LICENSES.md)

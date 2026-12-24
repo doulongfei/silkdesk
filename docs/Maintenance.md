@@ -51,3 +51,9 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 ## 上游变更的人工审核
 
 每日检查相当于北京时间 09:17，GitHub 的任务队列可能延后运行。如果 PR 未触发自动测试，先对合并结果执行测试并检查输出。审查时尤其注意上游应用标识、下载域名、用户授权和签名相关脚本。同步工作流只创建草稿，不调用批准、自动合并或发布操作。冲突或工作流变动会保留对照链接供维护者处理。
+
+## 官网与兼容入口
+
+[SilkDesk 官网](https://silkdesk.doufei.eu.org/)是主要入口。[原有 Pages 地址](https://git.doufei.eu.org/silkdesk/)保留给既有链接和 Beta 1。不要直接撤下旧站或将整个旧域名重定向。两个入口都从仓库的 site 目录发布，安装文件仍由 GitHub Releases 提供。
+
+Cloudflare Worker `silkdesk-site` 仅从旧站读取首页、图标和两份更新清单。它只允许 GET 与 HEAD，不转发访客查询参数、Cookie 或 Authorization。远控会话直接连接被控端，不使用官网域名。网站内容更新只需发布 Pages。修改 [Worker 源码](../infra/website/worker.mjs)时，先运行 `node --test infra/website/worker.test.mjs`，再用 [部署配置](../infra/website/metadata.json)单独部署 Worker，保持自定义域名绑定。仓库不保存 Cloudflare 访问凭据。

@@ -1,68 +1,60 @@
-> Development source only. The first SilkDesk Beta targets macOS arm64.
+# SilkDesk Linux 被控端
 
-# Linux host
+> 本目录提供 Wayland 被控端的开发源码。当前公开 Beta 只提供 Apple 芯片 Mac 安装包。Linux 构建通过不代表所有显卡、桌面环境和发行版组合都经过了实机验证。
 
-Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and in-app updates.
+Linux 被控端采用 C11，使用 Wayland 或桌面门户采集屏幕并接收输入。通过 PipeWire 采集系统声音，可使用 NVENC、VA-API 硬件编码或 x264、OpenH264 软件编码。还提供原生控制面板、剪贴板同步、阻止休眠和局域网唤醒。
 
-## Install
+## 桌面环境
 
-- **Arch Linux / Omarchy (x86_64):**
-  ```sh
-  sudo pacman -U silkdesk-*.pkg.tar.zst
-  systemctl --user enable --now silkdesk-host.service
-  ```
-- **Ubuntu 24.04+ / Debian (amd64 / arm64):**
-  ```sh
-  sudo apt install ./silkdesk*amd64.deb   # or silkdesk*arm64.deb
-  systemctl --user enable --now silkdesk-host.service
-  ```
+| 环境 | 采集与输入 | 虚拟显示器 |
+| --- | --- | --- |
+| Hyprland、Sway | Wayland 和 wlroots 协议 | 通过合成器管理，支持显示器唤醒 |
+| GNOME Wayland | 桌面门户与 PipeWire | 需在本机授权并保持会话解锁，可跟随控制端调整尺寸 |
+| KDE Plasma 6 Wayland | 桌面门户与 PipeWire | 虚拟屏需 Plasma 6.5 以上版本，实时调整尺寸需 6.8 以上版本，需本机授权 |
 
-Enable HTTPS Certificates in your [Tailscale Admin Console](https://login.tailscale.com/admin/dns) (or switch SilkDesk to **LAN / VPN** mode), then run `silkdesk status` or open the Hub UI (`silkdesk`) to connect.
+其他合成器需要支持桌面门户的 ScreenCast、RemoteDesktop 和 PipeWire，或对应的 wlroots 屏幕复制、虚拟指针与键盘协议。具体表现依赖桌面环境和驱动。当前不支持 X11 会话。
 
-## Support Matrix
+## 从源码构建
 
-### Tested & Supported
-
-These environments are actively tested on real x86_64 and ARM64 (`.deb`) setups and receive full bugfix support:
-
-| Environment | Packaging | Capture & Input | Audio | Virtual Display | Hardware Video |
-| :--- | :--- | :--- | :---: | :---: | :--- |
-| **Hyprland** (Omarchy / Arch) | `.pkg.tar.zst` | Native Wayland / wlroots | **Yes** | **Yes** | NVENC / VA-API / SW |
-| **Sway** (Arch / Ubuntu / Debian) | `.pkg.tar.zst` / `.deb` | Native Wayland / wlroots | **Yes** | **Yes** | NVENC / VA-API / SW |
-| **GNOME Wayland** (Ubuntu 24.04+ / Arch) | `.deb` / `.pkg.tar.zst` | `xdg-desktop-portal` + PipeWire | **Yes** | **Yes**¹ | NVENC / VA-API / SW |
-| **KDE Plasma 6 Wayland** (Arch / Ubuntu / Debian) | `.pkg.tar.zst` / `.deb` | `xdg-desktop-portal` + PipeWire | **Yes** | **Yes**² | NVENC / VA-API / SW |
-
-<sub>¹ GNOME virtual displays use `xdg-desktop-portal` with live Match Screen resize; requires a one-time local approval (remembered automatically) and an active unlocked session.</sub><br />
-<sub>² KDE virtual displays require Plasma 6.5+ (live Match Screen resize requires Plasma 6.8+) and a one-time local approval (remembered automatically).</sub><br />
-<sub>System audio uses PipeWire across all supported sessions. Display wake (DPMS) works on Hyprland and Sway; sleep inhibit works everywhere.</sub>
-
-### Best-Effort
-
-May work via standard Wayland protocols, without per-compositor guarantees:
-
-- Other Wayland compositors implementing `xdg-desktop-portal` (`ScreenCast` + `RemoteDesktop`) + PipeWire, or standard `wlroots` screencopy / virtual-pointer / virtual-keyboard protocols (e.g. Niri, River, COSMIC).
-- Other Linux distributions (e.g. Fedora, NixOS, openSUSE) built from source with CMake + Ninja.
-
-### Not Supported
-
-- **X11 sessions** (Wayland only).
-- Legacy distributions without PipeWire and `xdg-desktop-portal`.
-
-## Requesting New Distros or Compositors
-
-Report problems via the SilkDesk issue tracker.
-
-## Build from source
-
-Requires CMake 3.20+, Ninja, pkg-config, a C11 compiler, Wayland development headers (`wayland-protocols`), and OpenSSL (`libssl-dev` / `openssl`). Install PipeWire (`libpipewire-0.3-dev`) for audio/portal capture and `libsystemd` (`libsystemd-dev`) for `xdg-desktop-portal` support, plus `libei` (`libei-dev`) for virtual display input (`libxkbcommon` and `wl-clipboard` are runtime dependencies):
+准备 CMake 3.20 以上版本、Ninja、pkg-config、C11 编译器、OpenSSL 3、Wayland 开发文件、`wayland-protocols` 和 `wayland-scanner`。在仓库根目录执行。
 
 ```sh
-cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S linux -B linux/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build linux/build
-```
-
-Run the C contract test suite with:
-
-```sh
 ctest --test-dir linux/build --output-on-failure
 ```
+
+按需安装以下组件，发行版之间的包名可能不同。
+
+| 功能 | 相关依赖 |
+| --- | --- |
+| 系统音频和门户采集 | `libpipewire-0.3-dev`、PipeWire |
+| 桌面门户 | `libsystemd-dev`、`xdg-desktop-portal` 和桌面对应的后端 |
+| 虚拟屏输入与剪贴板 | `libei-dev`、`libxkbcommon`、`wl-clipboard` |
+
+## 安装本地构建的软件包
+
+下面的命令需要先取得与系统和架构匹配的本地构建产物。安装前请核对文件来源和实际名称。
+
+**Arch Linux / Omarchy（x86_64）**
+
+```sh
+sudo pacman -U ./silkdesk-*.pkg.tar.zst
+```
+
+**Ubuntu 24.04 及以上版本或 Debian（amd64 / arm64）**
+
+```sh
+sudo apt install ./silkdesk_*_"$(dpkg --print-architecture)".deb
+```
+
+在图形桌面会话中启动当前用户的服务。
+
+```sh
+systemctl --user enable --now silkdesk-host.service
+silkdesk status
+```
+
+运行 `silkdesk` 打开控制面板。使用 Tailscale 时先在[管理控制台](https://login.tailscale.com/admin/dns)启用 HTTPS，也可在可信网络切换至 LAN / VPN。请使用主机显示的地址连接。
+
+[返回项目首页](../README.md) · [反馈发行版或桌面环境问题](https://github.com/doulongfei/silkdesk/issues)

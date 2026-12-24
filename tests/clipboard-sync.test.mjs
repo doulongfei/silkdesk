@@ -62,7 +62,9 @@ test('same text is uploaded again after reconnect or login rotation', async t =>
 test('remote copy retains native formats, a new local payload wins even without blur', async t => {
   const { clip, cb, requests } = setup(t);
   cb.readText = async () => 'old';
+  clip.configure({mode:'send'});
   clip.noteRemoteClipboardAction();
+  await clip.handleRemoteMessage(notice(1));
   await tick();
   assert.equal(await clip.syncClipboardBeforePaste(text('old')), true);
   assert.equal(requests.length, 0);
@@ -152,7 +154,9 @@ test('explicit clipboard reads and background permission checks are separate', a
   assert.equal(reads, 1);
   assert.equal(requests.length, 1);
   navigator.permissions.query = async () => ({ state: 'granted' });
+  clip.configure({mode:'send'});
   clip.noteRemoteClipboardAction();
+  await clip.handleRemoteMessage(notice(1));
   await tick();
   assert.ok(await clip.syncClipboardBeforePaste(text('new local')));
   assert.equal(requests.length, 2);
@@ -228,4 +232,65 @@ test('file queue cancellation and signal propagation prevent a delayed paste', a
   assert.ok(signal.aborted);
   finish(true);
   assert.equal(await pending, false);
+});
+
+test('a copy shortcut without host confirmation cannot authorize stale paste', async t => {
+  const { clip, requests } = setup(t);
+  clip.noteRemoteClipboardAction();
+  assert.equal(await clip.syncClipboardBeforePaste(), false);
+  assert.equal(requests.length, 0);
+  assert.equal(await clip.syncClipboardBeforePaste(text('fresh')), true);
+  assert.equal(requests.length, 1);
+});
+
+test('confirmed Finder clipboard remains native on fast paste and explicit display switch', async t => {
+  const { clip, next } = setup(t);
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push([url, opts.method]);
+    return json({ kind: 'files', revision: 22, files:[{name:'dir.zip',folder:true,token:'ticket'}] });
+  };
+  clip.noteRemoteClipboardAction();
+  const pending = clip.syncClipboardBeforePaste({kind:'empty'});
+  await tick(5);
+  await clip.handleRemoteMessage(notice(22));
+  assert.equal(await pending, true);
+  clip.resetSession({displaySwitch:true});
+  next('B');
+  assert.equal(await clip.syncClipboardBeforePaste(text('old')), true);
+  assert.deepEqual(calls.map(c => c[1]), ['GET','GET']);
+  assert.match(calls[1][0], /session=B.*revision=22/);
+  clip.resetSession({displaySwitch:true});
+  next('C','bob');
+  assert.equal(await clip.syncClipboardBeforePaste(text('old')), false); // malformed POST acknowledgment
+  assert.equal(calls[2][1], 'POST');
+});
+
+test('another tab disabling clipboard sync cancels pending local sends', async t => {
+  const { clip, requests } = setup(t);
+  let done;
+  const pending = clip.syncClipboardBeforePaste(new Promise(resolve => { done = resolve; }));
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: 'silkdesk.clipboard.v1', newValue: '{"mode":"off"}' }));
+  done(text('cancel'));
+  assert.equal(await pending, false);
+  assert.equal(clip.preferences().mode, 'off');
+  assert.equal(requests.length, 0);
+});
+
+test('an older POST acknowledgment cannot paste over a newer copy, including after counter wrap', async t => {
+  const { clip, writes } = setup(t);
+  for (const [old, latest] of [[7, 8], [0xffffffff, 0]]) {
+    clip.resetSession();
+    let complete;
+    globalThis.fetch = async (_, options) => options.method === 'POST'
+      ? new Promise(resolve => { complete = resolve; })
+      : json({ ...text('newer'), revision: latest });
+    const pending = clip.syncClipboardBeforePaste(text('sent'));
+    await tick();
+    await clip.handleRemoteMessage(notice(latest));
+    complete(json({ ok:true, revision:old }));
+    assert.equal(await pending, false);
+    await clip.handleRemoteMessage(notice(old));
+  }
+  assert.deepEqual(writes, ['newer', 'newer']);
 });

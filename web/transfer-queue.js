@@ -111,7 +111,7 @@ function sendUploadXhr({ loginID, file, isDir = false, name = '', relPath, desti
   });
 }
 
-export function createTransferQueue(showTransferToast, commitDroppedFiles) {
+export function createTransferQueue(showTransferToast, commitDroppedFiles, getHost) {
   const jobs = [];
   const rowNodes = new Map();
   let nextJobId = 0;
@@ -141,6 +141,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
   }
 
   function destinationDoneLabel(job) {
+    if (job.pasted === 'pending') return t('clip.pending');
     if (job.destination === 'folder' && job.targetLabel) return t('transfer.savedToFolder', { name: job.targetLabel });
     if (job.destination === 'desktop') return t('transfer.savedToDesktop');
     if (job.destination === 'clipboard') return t('transfer.copiedToClipboard');
@@ -175,6 +176,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
   }
 
   function toastDoneMessage(job) {
+    if (job.pasted === 'pending') return t('clip.pending');
     const summary = jobSummaryName(job);
     if (job.destination === 'folder' && job.targetLabel) {
       return t('transfer.toastSavedFolder', { name: job.targetLabel, summary });
@@ -491,7 +493,10 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles) {
           job.completedFiles++;
           if (job.destination === 'clipboard') {
             const stored = res?.path || (res?.name && `${job.transferId}/${res.name}`);
-            if (item.isTopDir && stored) {
+            if (item.isTopDir && getHost?.()?.platform === 'linux') {
+              // Linux returns the leaf path even for nested uploads.
+              item.clipboardPath = job.transferId + '/' + item.topLevel;
+            } else if (item.isTopDir && stored) {
               const segments = stored.split('/');
               item.clipboardPath = segments.length >= 2 ? segments.slice(0, 2).join('/') : null;
             } else {

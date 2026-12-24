@@ -174,6 +174,7 @@ export function installPanels({
 
   panel.addEventListener('close', () => {
     if (panel.open) return;
+    if (clipboard) clipboard.onPreferences = null;
     clearText();
     delete panel.dataset.kind;
     disposeModes();
@@ -529,14 +530,16 @@ export function installPanels({
       for (const field of checks) field.disabled = p.mode === 'off';
     }
     content.append(el('div', t('clip.title'), 'clipTitle'));
-    selectField(content, t('clip.mode'), ['both','sendOnly','receiveOnly','off'].map((id, i) =>
-      [['both','send','receive','off'][i], t('clip.' + id)]), prefs.mode, mode => {
+    const directions = [['both','both'], ['send','sendOnly'], ['receive','receiveOnly'], ['off','off']];
+    const modeRow = selectField(content, t('clip.mode'), directions.map(([value, id]) =>
+      [value, t('clip.' + id)]), prefs.mode, mode => {
       clipboard.configure({ mode });
       refresh();
     });
     for (const type of ['text', 'html', 'image', 'files']) {
       const field = el('input');
       field.type = 'checkbox';
+      field.name = type;
       field.checked = prefs[type];
       field.onchange = () => { clipboard.configure({ [type]: field.checked }); refresh(); };
       const row = el('label');
@@ -544,6 +547,11 @@ export function installPanels({
       checks.push(field);
       fields.append(row);
     }
+    clipboard.onPreferences = next => {
+      modeRow.querySelector('select').value = next.mode;
+      for (const field of checks) field.checked = next[field.name];
+      refresh();
+    };
     content.append(fields, actions, el('p', t('clip.detail'), 'clipDetail'));
     refresh();
   };

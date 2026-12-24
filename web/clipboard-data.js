@@ -78,6 +78,7 @@ export function cleanHTML(source) {
 
 export async function readLocalClipboard() {
   const cb = navigator.clipboard;
+  if (!cb?.read && !cb?.readText) throw Error('Clipboard unavailable');
   if (cb?.read) {
     const items = await cb.read();
     for (const item of items) {

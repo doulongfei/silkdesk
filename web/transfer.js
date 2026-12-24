@@ -274,7 +274,7 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
     restoreStageFocus: restoreToastFocus,
   });
   const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste, options) =>
-    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options));
+    clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options), getHost);
   let enumeration = new AbortController();
   function cancelTransfers() {
     clipboard.cancelPending();
@@ -666,7 +666,7 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     clipboard,
     hideToast: hideTransferToast,
-    resetSession() { cancelTransfers(); clipboard.resetSession(); },
+    resetSession(options) { cancelTransfers(); clipboard.resetSession(options); },
     cancelTransfers,
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,

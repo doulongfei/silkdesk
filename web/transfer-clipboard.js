@@ -8,6 +8,8 @@ export { extractClipboardData };
 const prefKey = 'silkdesk.clipboard.v1';
 const kinds = ['text', 'html', 'image', 'files'];
 const cancelled = () => Object.assign(Error(t('transfer.cancelled')), { aborted: true });
+// UInt32 changeCount can wrap. A delayed HTTP ack must not overwrite a newer notice.
+const newer = (a, b) => Number.isInteger(a) && Number.isInteger(b) && a !== b && ((a - b) >>> 0) < 0x80000000;
 const visible = () => !document.hidden && document.hasFocus?.() !== false;
 
 function settings(raw) {
@@ -49,7 +51,7 @@ export function installClipboard({
   const sending = () => prefs.mode === 'both' || prefs.mode === 'send';
   const receiving = () => prefs.mode === 'both' || prefs.mode === 'receive';
   const canSend = type => sending() && prefs[type];
-  let key = null, login, epoch = 0, owner = null, notice = null, writing = 0;
+  let key = null, login, handoff, epoch = 0, owner = null, notice = null, writing = 0;
   let remoteVersion = 0, clipboardToast = false, lastRevision;
   const operations = new Set();
   // Serialize writes that the browser cannot abort once handed to the OS.
@@ -71,7 +73,11 @@ export function installClipboard({
     operations.clear();
   }
 
-  function resetSession() {
+  function resetSession({ displaySwitch = false } = {}) {
+    // Only an intentional display switch may retain a confirmed copy hint.
+    // Never carry a download token, pending write or authorization across.
+    handoff = displaySwitch && owner?.confirmed && Number.isInteger(owner.revision)
+      ? { login, copy: owner, expires: performance.now() + 15000 } : null;
     cancelPending();
     owner = null;
     key = null;
@@ -83,12 +89,24 @@ export function installClipboard({
     const id = current?.id ?? null;
     const identity = getLoginID();
     if (id !== key || identity !== login) {
+      const saved = !key && id && handoff?.login === identity && performance.now() < handoff?.expires ? handoff : null;
       resetSession();
       key = id;
       login = identity;
+      if (saved) owner = { ...saved.copy, validate: true };
     }
     return key;
   }
+
+  let onPreferences;
+  window.addEventListener('storage', event => {
+    if (event.key !== prefKey && event.key !== null) return;
+    let value;
+    try { value = JSON.parse(event.newValue); } catch { return; }
+    resetSession();
+    prefs = settings(value);
+    onPreferences?.(prefs);
+  });
 
   function configure(change) {
     resetSession();
@@ -129,7 +147,8 @@ export function installClipboard({
   function noteRemoteClipboardAction() {
     if (!activeSessionKey() || !sending()) return;
     cancelNotice();
-    const copy = owner = { left: false, explicit: true };
+    const copy = owner = { left: false, requested: performance.now() };
+    copy.changed = new Promise(resolve => { copy.confirm = resolve; });
     // A permission query never prompts. On browsers without permission use
     // the native paste event, without polling the controller's clipboard.
     copy.baseline = (async () => {
@@ -141,6 +160,7 @@ export function installClipboard({
 
   function leave() {
     if (owner) owner.left = true;
+    if (handoff) handoff.copy.left = true;
     cancelNotice();
   }
   window.addEventListener('blur', leave);
@@ -149,6 +169,7 @@ export function installClipboard({
     if (!visible() || writing || !sending()) return;
     // Compare on the next paste. This also handles delayed self-notifications.
     if (owner) owner.left = true;
+    if (handoff) handoff.copy.left = true;
     if (notice) cancelNotice();
   });
 
@@ -159,6 +180,7 @@ export function installClipboard({
         : await api(ctx.url(), 'POST', data, ctx);
       ctx.check();
       if (mac() && (res?.ok !== true || !Number.isInteger(res.revision))) throw Error(t('clip.failed'));
+      if (newer(lastRevision, res?.revision)) throw Error(t('clip.changed'));
       lastRevision = res?.revision;
       owner = null;
       return res;
@@ -200,7 +222,7 @@ export function installClipboard({
     const ctx = context(signal);
     try {
       const res = await commit(ctx, payload);
-      return Boolean(res.pasted || res.dropped || res.pending);
+      return res.pending ? 'pending' : Boolean(res.pasted || res.dropped);
     } finally { ctx.close(); }
   }
 
@@ -232,11 +254,29 @@ export function installClipboard({
       if (data?.cancelled) return false;
       // Disabling sync still permits a normal paste entirely inside the host.
       if (!sending()) return !force;
-      const copy = !force && owner;
-      if (!data && copy?.explicit && !copy.left && !plain && !await copy.baseline) {
+      let copy = !force && owner;
+      // An intercepted Copy is only an intent. The host may have no selection.
+      if (copy?.changed && !copy.confirmed) {
+        const wait = 250 - (performance.now() - copy.requested);
+        if (wait > 0) await Promise.race([copy.changed, new Promise(done => setTimeout(done, wait))]);
         ctx.check();
-        return true;
       }
+      if (copy?.validate && owner === copy) {
+        let snapshot;
+        try { snapshot = await api(ctx.url('', { types: '', revision: copy.revision }), 'GET', undefined, ctx); }
+        catch (error) { if (copy === owner) owner = null; throw error; }
+        ctx.check();
+        if (snapshot.revision !== copy.revision || ['private','empty'].includes(snapshot.kind)) {
+          owner = null;
+          throw Error(t('clip.failed'));
+        }
+        if (owner !== copy || newer(lastRevision, copy.revision)) throw Error(t('clip.changed'));
+        lastRevision = copy.revision;
+        copy.validate = false;
+      }
+      if (copy?.changed && !copy.confirmed && owner === copy) owner = null;
+      if (!copy?.confirmed || owner !== copy) copy = null;
+      if (copy && !plain && !copy.left && (!data || data.kind === 'empty')) return true;
       if (!data) {
         try { data = await readLocalClipboard(); }
         catch {
@@ -252,6 +292,7 @@ export function installClipboard({
         const sig = await clipboardSignature(data);
         const previous = await copy.baseline;
         ctx.check();
+        if (owner !== copy) throw Error(t('clip.changed'));
         if (owner === copy) {
           if (sig && (sig === copy.sig || sig === previous)) return true;
           if (!copy.left && !copy.sig && !previous) {
@@ -344,7 +385,11 @@ export function installClipboard({
       }
       if (!valid()) return false;
       if (message?.revision != null && data.revision !== message.revision) return false;
-      const copy = owner = owner?.explicit ? owner : { left: false };
+      if (data.kind === 'empty' || data.kind === 'private') owner = null;
+      else {
+        if (!owner || owner.revision !== data.revision) owner = { left: false };
+        Object.assign(owner, { confirmed: true, revision: data.revision });
+      }
       if (data.kind === 'files' && prefs.files) {
         offerFiles(data.files, ctx, valid);
         return true;
@@ -362,10 +407,12 @@ export function installClipboard({
       const run = localWrites.then(() => writeLocal(data, valid));
       localWrites = run.catch(() => {});
       if (!await run || !valid()) return false;
-      copy.sig = sig;
-      copy.baseline = null;
-      copy.explicit = false;
-      lastRevision = message?.revision;
+      if (owner) {
+        owner.sig = sig;
+        owner.baseline = null;
+        owner.changed = owner.confirm = null;
+      }
+      if (Number.isInteger(message?.revision)) lastRevision = message.revision;
       if (manual) hint(t('clip.received'));
       return true;
     } catch (err) {
@@ -389,16 +436,37 @@ export function installClipboard({
 
   async function handleRemoteMessage(msg) {
     if (!msg?.type?.startsWith('clipboard-') || !activeSessionKey()) return;
-    if (msg.type === 'clipboard-rich') { noteRemoteClipboardAction(); return; }
-    if (msg.type === 'clipboard-change' && msg.revision === lastRevision) return;
-    if (!receiving() || !visible()) return;
-    return pull(msg);
+    if (msg.type === 'clipboard-rich') {
+      if (visible() && sending()) {
+        noteRemoteClipboardAction();
+        owner.confirmed = true;
+        owner.confirm();
+      }
+      return;
+    }
+    if (msg.type === 'clipboard-change') {
+      if (!Number.isInteger(msg.revision) || msg.revision === lastRevision || newer(lastRevision, msg.revision)) return;
+      lastRevision = msg.revision;
+      if (!visible()) { owner = null; return; }
+    }
+    if (!visible()) return;
+    if (msg.type === 'clipboard-change' && Number.isInteger(msg.revision)) {
+      if (owner?.changed && !owner.confirmed && performance.now() - owner.requested < 1500) {
+        owner.confirmed = true;
+        owner.revision = msg.revision;
+        owner.confirm();
+      } else if (receiving()) {
+        owner = { confirmed: true, revision: msg.revision, left: false };
+      } else owner = null;
+    }
+    if (receiving()) return pull(msg);
   }
 
   return {
     activeSessionKey, resetSession, cancelPending, commitDroppedFiles, syncClipboardBeforePaste,
     noteRemoteClipboardAction, handleRemoteMessage, configure, canSend, receiving,
     preferences: () => ({ ...prefs }),
+    set onPreferences(fn) { onPreferences = fn; },
     pull: () => pull(null, true),
     send: (plain = false) => syncClipboardBeforePaste(undefined, { force: true, plain }),
   };

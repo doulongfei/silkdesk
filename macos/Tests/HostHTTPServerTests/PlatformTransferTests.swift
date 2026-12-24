@@ -156,6 +156,30 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertThrowsError(try transfer.grants.redeem(revoked, session: "b", now: 12))
     }
 
+    func testConcurrentFolderDownloadsAreZipStreamsAndRevocable() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = ["first", "second"].map { root.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("hello".utf8).write(to: folder.appendingPathComponent("demo.txt"))
+        }
+        let grants = ClipboardGrants()
+        let tickets = try grants.issue(folders, session: "a")
+        let first = try XCTUnwrap(tickets[0]["token"] as? String)
+        let second = try XCTUnwrap(tickets[1]["token"] as? String)
+        async let one = grants.download(first, session: "a")
+        async let two = grants.download(second, session: "a")
+        let responses = try await [one, two]
+        for response in responses {
+            let file = try XCTUnwrap(response.file)
+            XCTAssertTrue(file.authorized())
+            XCTAssertEqual(try file.handle.read(upToCount: 2), Data("PK".utf8))
+        }
+        grants.revoke("a")
+        XCTAssertTrue(responses.allSatisfy { $0.file?.authorized() == false })
+    }
+
     func testPNGAndSessionValidation() async throws {
         let controller = HostController()
         func request(_ method: String, local: Bool = true, data: Data = Data(), query: [String: String] = [:]) -> HostRequest {

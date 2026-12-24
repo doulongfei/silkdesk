@@ -118,7 +118,9 @@ final class ClipboardGrants {
 
     private var entries: [String: Entry] = [:]
     private var leases: [String: OSAllocatedUnfairLock<Bool>] = [:]
-    private var busy: Set<String> = []
+    // Browsers can request all selected folders at once. Coordinate snapshots
+    // sequentially off the main actor instead of rejecting a second valid ticket.
+    private let archives = DispatchQueue(label: "org.eu.doufei.silkdesk.clipboard.archives", qos: .utility)
 
     func issue(_ urls: [URL], session: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> [[String: Any]] {
         guard urls.count <= 32 else { throw ClipboardContent.tooLarge }
@@ -153,13 +155,22 @@ final class ClipboardGrants {
 
     func download(_ token: String, session: String) async throws -> HostResponse {
         let entry = try redeem(token, session: session)
-        if entry.folder {
-            guard busy.insert(session).inserted else { throw PlatformError("Archive in progress.", status: 409) }
-        }
-        defer { if entry.folder { busy.remove(session) } }
         let lease = leases[session] ?? OSAllocatedUnfairLock(initialState: true)
         leases[session] = lease
-        var file = try await HTTPFileIO.run { try entry.open() }
+        var file: HTTPFileBody
+        if entry.folder {
+            file = try await withCheckedThrowingContinuation { continuation in
+                archives.async {
+                    continuation.resume(with: Result {
+                        guard lease.withLock({ $0 }) else { throw CancellationError() }
+                        return try entry.open()
+                    })
+                }
+            }
+        } else {
+            file = try await HTTPFileIO.run { try entry.open() }
+        }
+        guard lease.withLock({ $0 }) else { throw CancellationError() }
         file.authorized = { lease.withLock { $0 } }
         let encoded = entry.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "download"
         return HostResponse(status: 200, headers: [

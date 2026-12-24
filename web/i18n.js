@@ -342,6 +342,8 @@ const streamLabels = {
   "clip.retry": ["Clipboard sync paused. Get the Mac clipboard manually.", "未能自动同步，请手动获取远程剪贴板", "無法自動同步，請手動取得遠端剪貼簿"],
   "clip.empty": ["No supported content to paste", "没有可粘贴的内容或格式不受支持", "沒有可貼上的內容或格式不支援"],
   "clip.limit": ["Text limit 2 MiB, PNG limit 20 MiB", "文字上限 2 MiB，PNG 上限 20 MiB", "文字上限 2 MiB，PNG 上限 20 MiB"],
+  "clip.changed": ["Clipboard changed. Paste again.", "内容已变化，请重新粘贴", "內容已變更，請重新貼上"],
+  "clip.pending": ["Waiting for the destination app. Check it before retrying.", "请先确认目标应用是否已接收文件，再决定是否重试", "請先確認目標應用程式是否已接收檔案，再決定是否重試"],
   "clip.failed": ["Clipboard transfer failed. Try again.", "剪贴板传输失败，请重试", "剪貼簿傳輸失敗，請重試"],
   "shield.title": ["Privacy screen", "隐私屏", "隱私螢幕"],
   "shield.off": ["Privacy screen off", "隐私屏未开启", "隱私螢幕未開啟"],

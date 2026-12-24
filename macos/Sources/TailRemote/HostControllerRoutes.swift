@@ -383,6 +383,7 @@ extension HostController {
             let resolved = try transfer.resolveClipboardFiles(files)
             guard resolved.count == files.count else { throw PlatformTransfer.writeError }
             let displayID = (payload["display"] as? String).flatMap { displays.resolve($0) } ?? CGMainDisplayID()
+            var written = false
             let result = await nativeFileDrag.performDropWithFallback(
                 urls: resolved.map(\.url),
                 at: normX,
@@ -392,7 +393,11 @@ extension HostController {
                 guard let self else { return false }
                 guard (try? self.clipboardSession(req)) != nil,
                       (try? self.transfer.writeClipboardFiles(resolved)) != nil else { return false }
+                written = true
                 return await self.pasteAtAction(normX, normY, displayID)
+            }
+            guard !result.cancelled, result.dropped || result.pending || written else {
+                throw PlatformTransfer.writeError
             }
             if result.pending {
                 return ["pasted": false, "dropped": false, "pending": true]

@@ -143,3 +143,18 @@ test('cancel aborts an in-flight clipboard commit, no success or replay', async 
   finish(true);
   await flush();
 });
+
+test('folder commit keeps the requested Linux root and resolved Mac root', async () => {
+  for (const platform of ['linux', 'macos']) {
+    let paths;
+    const queue = createTransferQueue(noop, files => { paths = files; return false; }, () => ({platform}));
+    const done = queue([{file:{name:'one.txt'},size:1,status:'pending',topLevel:'dir',isTopDir:true}],
+      [{name:'dir',isDir:true}], 'clipboard', {sessionKey:'A', silent:true});
+    const upload = sent.at(-1);
+    upload.responseText = JSON.stringify({path: platform === 'linux' ? 'id/one.txt' : 'id/dir/one.txt'});
+    upload.onload();
+    assert.ok(await done);
+    assert.equal(paths.length, 1);
+    assert.match(paths[0], /^[^/]+\/dir$/);
+  }
+});

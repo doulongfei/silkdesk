@@ -255,7 +255,7 @@ export function initSession({
     }
   }
 
-  function retire(session, { pageExit = false, deleteRemote = true, replacing = false } = {}) {
+  function retire(session, { pageExit = false, deleteRemote = true, replacing = false, displaySwitch = false } = {}) {
     if (!session) return;
     if (session.waitingForScreen && !shielded()) video.style.visibility = '';
     session.detachInputLoss?.();
@@ -271,7 +271,7 @@ export function initSession({
       pauseResumeAttempts = 0;
       if (session.detachCapture) session.detachCapture(replacing);
       else getInput().releaseAll();
-      getTransfer?.()?.resetSession?.();
+      getTransfer?.()?.resetSession?.({ displaySwitch });
     }
     session.pc.close();
     if (deleteRemote && session.id) {
@@ -292,7 +292,7 @@ export function initSession({
     ++version;
     clearTimeout(connectOverlayTimer);
     if (!replacing) ownership.clear();
-    retire(current, { deleteRemote, replacing });
+    retire(current, { deleteRemote, replacing, displaySwitch: replacing });
     current = null;
     resetRemoteCursor();
     video.srcObject = null;

@@ -2,14 +2,16 @@
 set -euo pipefail
 test "$RUNNER_ENVIRONMENT" = github-hosted
 test "$(uname -m)" = arm64
+set -x
 sw_vers
 root=$(mktemp -d "$RUNNER_TEMP/compare.XXXXXXXX")
 cd "$root"
-app=/Applications/SilkDesk.app
+mkdir -p "$HOME/Applications"
+app="$HOME/Applications/SilkDesk.app"
 test ! -e "$app" && test ! -L "$app" || exit 1
 bin="$app/Contents/MacOS/SilkDesk"
 fetch() {
-  curl --proto '=https' -fsSL --retry 3 "https://github.com/doulongfei/silkdesk/releases/download/v$1/SilkDesk-$1-arm64.zip" -o "$2.zip"
+  curl --max-time 25 --proto '=https' -fsSL --retry 3 "https://github.com/doulongfei/silkdesk/releases/download/v$1/SilkDesk-$1-arm64.zip" -o "$2.zip"
   echo "$3  $2.zip" | shasum -a 256 -c -
   ditto -xk "$2.zip" "$2"
   codesign --verify --deep --strict "$2/SilkDesk.app"
@@ -22,7 +24,7 @@ snapshot() {
   stat -f '%i %N' "$app" "$app/Contents"
   "$bin" permissions
   defaults read org.eu.doufei.silkdesk ConfiguredLoginItem || true
-  sfltool dumpbtm 2>/dev/null | awk 'BEGIN{RS=""; FS="\n"} /[sS]ilk[dD]esk/{for(i=1;i<=NF;i++) if($i ~ /[sS]ilk[dD]esk/ || $i ~ /Disposition:|Generation:|Type:|Team Identifier:/)print $i}' | head -80 || true
+  sudo -n /usr/bin/sfltool dumpbtm 2>/dev/null | awk 'BEGIN{RS=""; FS="\n"} /[sS]ilk[dD]esk/{for(i=1;i<=NF;i++) if($i ~ /[sS]ilk[dD]esk/ || $i ~ /Disposition:|Generation:|Type:|Team Identifier:/)print $i}' | head -80 || true
 }
 ready() {
   for n in {1..40}; do "$bin" permissions >/dev/null 2>&1 && return 0; sleep 1; done
@@ -40,7 +42,8 @@ if [[ "$MODE" == online ]]; then
   for n in {1..50}; do [[ $(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$app/Contents/Info.plist" 2>/dev/null || true) == 1.0.0 ]] && break; sleep 1; done
 else
   "$bin" stop
-  wait "$pid" || true
+  for n in {1..30}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.3; done
+  if kill -0 "$pid" 2>/dev/null; then kill -TERM "$pid"; fi
   cat >swap.c <<'C'
 #include <stdio.h>
 int main(int argc, char **v) {
@@ -49,7 +52,7 @@ int main(int argc, char **v) {
 }
 C
   clang swap.c -o swap
-  temp=$(mktemp -d /Applications/.SilkDesk.XXXXXXXX)
+  temp=$(mktemp -d "$HOME/Applications/.SilkDesk.XXXXXXXX")
   ditto new/SilkDesk.app/Contents "$temp/Contents"
   ./swap "$app/Contents" "$temp/Contents"
   codesign --verify --strict --deep "$app"

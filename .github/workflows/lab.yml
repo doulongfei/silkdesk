@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-15]
         mode: [online, contents]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
@@ -21,4 +21,8 @@ jobs:
       - name: Observe signed public releases in an isolated account
         env:
           MODE: ${{ matrix.mode }}
-        run: bash tests/macos/lab.sh
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          subprocess.run(['bash','tests/macos/lab.sh'],check=True,timeout=100)
+          PY

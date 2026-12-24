@@ -1,5 +1,25 @@
 import Foundation
 
+// Only the session-authorized route can supply a base directory. No
+// destination path or destination kind comes from upload headers.
+struct PasteUpload: Sendable {
+    let transfer: PlatformTransfer
+    let folder: ClipboardGrants.Entry?
+    let active: @Sendable () -> Bool
+
+    func directory() throws -> URL? {
+        guard active() else { throw PlatformError("Clipboard session unavailable.", status: 409) }
+        guard let folder else { return nil }
+        var info = stat()
+        guard folder.url.resolvingSymlinksInPath().standardizedFileURL.path == folder.url.path,
+              lstat(folder.url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              info.st_dev == folder.device, info.st_ino == folder.identity else {
+            throw ClipboardContent.changed
+        }
+        return folder.url
+    }
+}
+
 extension HostController {
     func clipboardSession(_ req: HostRequest) throws -> String {
         if req.local && req.query["session"] == nil { return "local" }
@@ -18,6 +38,19 @@ extension HostController {
             throw ClipboardContent.changed
         }
         switch (req.method, req.path) {
+        case ("POST", "/api/clipboard/target"):
+            guard let display = media.clipboardDisplay(session) else { throw ClipboardContent.changed }
+            let url = await DropTargetProbe.focusedFinderFolder(display: display)
+            _ = try clipboardSession(req)
+            guard media.clipboardDisplay(session) == display else { throw ClipboardContent.changed }
+            guard let url else { return try .json(["kind": "clipboard"]) }
+            let ticket = try transfer.grants.issueFolder(url, session: session)
+            return try .json(["kind": "folder", "ticket": ticket, "label": url.lastPathComponent])
+        case ("POST", "/api/clipboard/upload"):
+            guard req.query["session"] != nil else { throw ClipboardContent.changed }
+            var response = HostResponse(status: 200, headers: [:])
+            response.pasteUpload = try transfer.grants.upload(ticket: req.query["ticket"], session: session, transfer: transfer)
+            return response
         case ("GET", "/api/clipboard"):
             if req.local && req.query["session"] == nil && req.query["types"] == nil {
                 return try .json(["text": transfer.clipboardText()])

@@ -180,6 +180,38 @@ final class PlatformTransferTests: XCTestCase {
         XCTAssertTrue(responses.allSatisfy { $0.file?.authorized() == false })
     }
 
+    func testPasteTicketIsScopedRevocableAndRejectsReplacedDirectory() throws {
+        let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let url = base.appendingPathComponent("target", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let transfer = PlatformTransfer()
+        let grants = transfer.grants
+        let token = try grants.issueFolder(url, session: "a", now: 5)
+        XCTAssertThrowsError(try grants.upload(ticket: token, session: "b", transfer: transfer, now: 6))
+        let scope = try grants.upload(ticket: token, session: "a", transfer: transfer, now: 6)
+        XCTAssertEqual(try scope.directory()?.path, url.path)
+        XCTAssertThrowsError(try grants.upload(ticket: token, session: "a", transfer: transfer, now: 906))
+        try FileManager.default.moveItem(at: url, to: base.appendingPathComponent("original"))
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        XCTAssertThrowsError(try scope.directory())
+        let native = try grants.upload(ticket: nil, session: "a", transfer: transfer)
+        XCTAssertNil(try native.directory())
+        grants.revoke("a")
+        XCTAssertFalse(scope.active())
+        XCTAssertFalse(native.active())
+        XCTAssertThrowsError(try grants.upload(ticket: token, session: "a", transfer: transfer, now: 7))
+    }
+
+    func testFinderFocusExcludesSearchRenameAndSheets() {
+        XCTAssertTrue(DropTargetProbe.acceptsPasteFocus(window: "AXStandardWindow", role: "AXOutline"))
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", nil] {
+            XCTAssertFalse(DropTargetProbe.acceptsPasteFocus(window: "AXStandardWindow", role: role))
+        }
+        XCTAssertFalse(DropTargetProbe.acceptsPasteFocus(window: "AXSheet", role: "AXList"))
+    }
+
     func testPNGAndSessionValidation() async throws {
         let controller = HostController()
         func request(_ method: String, local: Bool = true, data: Data = Data(), query: [String: String] = [:]) -> HostRequest {

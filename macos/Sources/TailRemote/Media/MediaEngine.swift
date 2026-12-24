@@ -445,6 +445,7 @@ final class MediaEngine {
         }
     }
 
+    func clipboardDisplay(_ id: String) -> CGDirectDisplayID? { sessions[id]?.displayID }
     func clipboardReady(_ id: String) -> Bool { sessions[id]?.clipboardReady == true }
 
     func notifyClipboardChange(_ frame: Data) {

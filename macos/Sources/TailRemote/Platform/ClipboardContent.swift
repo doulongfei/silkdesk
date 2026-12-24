@@ -90,7 +90,7 @@ final class ClipboardGrants {
         let identity: UInt64
         let device: Int32
         let session: String
-        let expiry: TimeInterval
+        var expiry: TimeInterval
 
         func open() throws -> HTTPFileBody {
             let gone = CocoaError(.fileReadUnknown)
@@ -114,6 +114,36 @@ final class ClipboardGrants {
             guard let file else { throw gone }
             return file
         }
+    }
+
+    // A paste has multiple streams. Bind the selected folder to one media
+    // session and keep its identity private, even for direct network clients.
+    private var folders: [String: Entry] = [:]
+
+    func issueFolder(_ url: URL, session: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> String {
+        folders = folders.filter { $0.value.expiry > now }
+        var info = stat()
+        guard folders.count < 256, url.isFileURL, lstat(url.path, &info) == 0,
+              info.st_mode & S_IFMT == S_IFDIR else { throw ClipboardContent.changed }
+        let ticket = UUID().uuidString
+        folders[ticket] = Entry(url: url, name: url.lastPathComponent, folder: true, identity: info.st_ino,
+                                device: info.st_dev, session: session, expiry: now + 900)
+        return ticket
+    }
+
+    func upload(ticket: String?, session: String, transfer: PlatformTransfer,
+                now: TimeInterval = ProcessInfo.processInfo.systemUptime) throws -> PasteUpload {
+        var folder: Entry?
+        if let ticket {
+            guard let target = folders[ticket], target.session == session, target.expiry > now else {
+                throw PlatformError("Paste destination expired.", status: 409)
+            }
+            folder = target
+            folders[ticket]?.expiry = now + 900
+        }
+        let lease = leases[session] ?? OSAllocatedUnfairLock(initialState: true)
+        leases[session] = lease
+        return PasteUpload(transfer: transfer, folder: folder, active: { lease.withLock { $0 } })
     }
 
     private var entries: [String: Entry] = [:]
@@ -182,12 +212,14 @@ final class ClipboardGrants {
 
     func revoke(_ session: String) {
         leases.removeValue(forKey: session)?.withLock { $0 = false }
+        folders = folders.filter { $0.value.session != session }
         entries = entries.filter { $0.value.session != session }
     }
 
     func revokeAll() {
         for lease in leases.values { lease.withLock { $0 = false } }
         leases.removeAll()
+        folders.removeAll()
         entries.removeAll()
     }
 }

@@ -368,7 +368,7 @@ final class PlatformTransfer {
         transferId: String,
         requestedTopDir: String
     ) throws -> String {
-        let key = "\(destination)\u{1F}\(transferId)\u{1F}\(requestedTopDir)"
+        let key = "\(baseDir.path)\u{1F}\(destination)\u{1F}\(transferId)\u{1F}\(requestedTopDir)"
         let now = CFAbsoluteTimeGetCurrent()
         return try cacheLock.withLock { state in
             if var existing = state.dirReservations[key] {

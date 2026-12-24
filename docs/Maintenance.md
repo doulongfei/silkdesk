@@ -2,7 +2,7 @@
 
 ## 仓库与提交
 
-后续开发和升级回归以 [SilkDesk v1.3.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.3.1) 为稳定基线，对应源码提交 [20e74fd](https://github.com/doulongfei/silkdesk/commit/20e74fdcd15b89d2fc3d2ca337ee382343927e51)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
+后续开发和升级回归以 [SilkDesk v1.4.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.0) 为稳定基线，对应源码提交 [3351daf](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
@@ -76,7 +76,19 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
-**2026-12-24，v1.3.1 通过已授权 Mac 的实机验收。** 在已完成自动 HTTPS 密钥迁移的 Apple 芯片 Mac 上，从 v1.3.0 在线升级到 v1.3.1 后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，未再出现「SilkDesk LAN」钥匙串授权提示。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+**2026-12-24，v1.4.0 通过已授权 Mac 的实机验收。** Apple 芯片 Mac 从 v1.3.1 在线升级到 v1.4.0 后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，未再出现「SilkDesk LAN」钥匙串授权提示，远程复制粘贴正常。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+
+| v1.4.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51609222239) | Apple 芯片版与 Intel 版均通过原生启动和签名检查。与各自的 v1.3.1 对比，主程序、网关和隐私屏组件的签名要求双向兼容，守护进程配置一致。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51609222088/job/159517131959) | 268 项主机测试和 5 项发布测试通过，覆盖 PNG 读写、会话校验、多个文件夹并发下载及撤销访问。 |
+| [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51609222088/job/159517131926) | 163 项 JavaScript 测试通过。Chromium 在模拟主机上验证了同步开关、富文本过滤和写入确认后只发送一次粘贴键。 |
+| [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51609222062) | macOS 15 和 26 上分别验证登录项已启用、后台服务待批准两种场景，四组均通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51611113172/job/159523916327) | Apple 芯片测试机从 v1.3.1 升至 v1.4.0，重新检查显示已是最新版本。临时账户未预先授予四项权限，权限继承和弹窗情况以实机记录为准。 |
+
+### 历史回归记录
+
+v1.3.1 已验证从 v1.3.0 在线升级后四项权限均保留，未再出现「SilkDesk LAN」钥匙串授权提示。
 
 | v1.3.1 自动化记录 | 覆盖范围和结果 |
 | --- | --- |
@@ -84,8 +96,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51599139869/job/159483379665) | 266 项应用测试和 5 项发布测试通过。网关集成测试验证了迁移后可在不访问钥匙串的情况下用原证书恢复 HTTPS。 |
 | [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51599139929) | macOS 15 和 26 上分别验证登录项已启用、后台服务待批准两种场景，四组均通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51601432808/job/159491337315) | Apple 芯片测试机从 v1.3.0 升至 v1.3.1，重新检查显示已是最新版本。临时账户未预先授予四项权限，权限继承和弹窗情况以实机记录为准。 |
-
-### 历史回归记录
 
 v1.3.0 已验证从 v1.2.0 在线升级后四项权限均保留，自动 HTTPS 存储密钥迁移成功，重启后未再出现钥匙串提示。
 
@@ -130,7 +140,7 @@ v1.2.0 已验证四项授权继承。该版本升级时另有登录钥匙串提�
 
 旧身份可在授权后继续使用原钥匙串密钥。网关核对原 CA、HTTPS 监听和备份后才提交迁移，保留旧项目用于回退。只读诊断不提交迁移。已迁移的密钥丢失、文件不安全或内容错误时，保留原数据，禁止自动生成替代密钥或更换根证书。
 
-回归测试见 [GatewayKeyFileTests](../macos/Tests/HostHTTPServerTests/GatewayKeyFileTests.swift) 和 [Caddy 集成测试](../macos/Tests/HostHTTPServerTests/DirectShortTokenTests.swift)。实机回归分两次记录。
+回归测试见 [GatewayKeyFileTests](../macos/Tests/HostHTTPServerTests/GatewayKeyFileTests.swift) 和 [Caddy 集成测试](../macos/Tests/HostHTTPServerTests/DirectShortTokenTests.swift)。请分别记录首次迁移和每次跨版本升级的结果，参见[网关实机记录](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
 
 1. **首次迁移**。在被控 Mac 旁从 v1.2.0 在线更新，核对原根证书指纹和控制端信任状态。完成迁移后，完全退出再启动，确认自动 HTTPS 可用且不再请求旧密钥。
 2. **迁移后跨版本升级**。保留网关身份、本地密钥和旧钥匙串项目，在同一台 Mac 上再次在线更新。核对四项权限、原 HTTPS 地址和指纹。升级后的第一次启动和完全退出再启动都应复用本地密钥。将此次结果单独记录，避免把同版本重启当作跨版本验证。

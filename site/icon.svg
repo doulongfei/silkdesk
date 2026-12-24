@@ -8,6 +8,6 @@
   <rect x="6" y="6" width="500" height="500" rx="117" stroke="#fff" stroke-opacity=".14" stroke-width="3" fill="none"/>
   <path d="M105 295l57 53h143a35 35 0 0 0 25-10l73-73v48c0 16-6 31-17 42l-37 36a62 62 0 0 1-44 18H174a41 41 0 0 1-29-12l-40-40z" fill="url(#blue)"/>
   <path d="M407 217l-57-53H207a35 35 0 0 0-25 10l-73 73v-48c0-16 6-31 17-42l37-36a62 62 0 0 1 44-18h131a41 41 0 0 1 29 12l40 40z" fill="url(#mint)"/>
-  <path d="M104 309l102-101a25 25 0 0 1 18-7h87l-111 108z" fill="url(#blue)"/>
-  <path d="M408 203L306 304a25 25 0 0 1-18 7h-87l111-108z" fill="url(#mint)"/>
+  <path d="M108 301l94-93a25 25 0 0 1 18-7h83l-103 100z" fill="url(#blue)"/>
+  <path d="M404 211L310 304a25 25 0 0 1-18 7h-83l103-100z" fill="url(#mint)"/>
 </svg>

@@ -504,7 +504,6 @@ final class UpdaterMenuTests: XCTestCase {
 
         let arm64OnlyPayload: [String: Any] = [
             "version": "2.4.0",
-            "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
             "platforms": [
                 "macos": [
@@ -537,7 +536,6 @@ final class UpdaterMenuTests: XCTestCase {
 
         let legacyXzPayload: [String: Any] = [
             "version": "2.4.0",
-            "product": Product.bundleID, "channel": channel,
             "notes": "Test release notes",
             "platforms": [
                 "macos": [

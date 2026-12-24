@@ -370,7 +370,7 @@ def run_swap_ctrl_cmd_check(
         status_state["displays"].append(dict(status_state["displays"][0], id="swap-2", primary=False))
     cdp.evaluate(
         """(() => {
-          localStorage.removeItem('tailremote.swapCtrlCmd');
+          localStorage.removeItem('silkdesk.swapCtrlCmd');
           window.__swapOrigCreateDC = RTCPeerConnection.prototype.createDataChannel;
           window.__swapKeyFrames = [];
           window.__swapInputOpen = false;
@@ -453,13 +453,13 @@ def run_swap_ctrl_cmd_check(
               const initialOff = off.getAttribute('aria-pressed');
               on.click();
               const onPressed = on.getAttribute('aria-pressed');
-              const storedOn = localStorage.getItem('tailremote.swapCtrlCmd');
+              const storedOn = localStorage.getItem('silkdesk.swapCtrlCmd');
               document.getElementById('panel').close();
               const swapped = firePair();
               const again = findSwapButtons();
               again.off.click();
               const offPressed = again.off.getAttribute('aria-pressed');
-              const storedOff = localStorage.getItem('tailremote.swapCtrlCmd');
+              const storedOff = localStorage.getItem('silkdesk.swapCtrlCmd');
               document.getElementById('panel').close();
               return { before, swapped, initialOff, onPressed, storedOn, offPressed, storedOff };
             })()""",
@@ -775,8 +775,8 @@ def run_swap_ctrl_cmd_check(
                   document.querySelector('.readings').textContent.includes('18.0 / 35.0')""", session_id),
                 "Live bitrate update or synchronized LAN telemetry failed")
             persisted = cdp.evaluate("""(() => {
-              const p = JSON.parse(localStorage.getItem('tailremote.display.swap-2'));
-              const other = JSON.parse(localStorage.getItem('tailremote.display.swap-1') || '{}');
+              const p = JSON.parse(localStorage.getItem('silkdesk.display.swap-2'));
+              const other = JSON.parse(localStorage.getItem('silkdesk.display.swap-1') || '{}');
               document.getElementById('panel').close();
               return [p.lan,p.lanSize,p.lanCap,p.hud,!!other.lan];
             })()""", session_id)
@@ -789,14 +789,14 @@ def run_swap_ctrl_cmd_check(
               if (window.__lanFetch) {
                 window.fetch = window.__lanFetch;
                 RTCPeerConnection.prototype.getStats = window.__lanStats;
-                localStorage.removeItem('tailremote.display.swap-2');
+                localStorage.removeItem('silkdesk.display.swap-2');
               }
               if (window.__swapOrigCreateDC) {
                 RTCPeerConnection.prototype.createDataChannel = window.__swapOrigCreateDC;
                 delete window.__swapOrigCreateDC;
               }
-              localStorage.removeItem('tailremote.swapCtrlCmd');
-              localStorage.removeItem('tailremote.desktopKeys.v1');
+              localStorage.removeItem('silkdesk.swapCtrlCmd');
+              localStorage.removeItem('silkdesk.desktopKeys.v1');
             })()""",
             session_id,
         )
@@ -979,9 +979,9 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const match = window.matchMedia.bind(window);
           window.matchMedia = query => query.includes('display-mode: standalone')
             ? match('all') : match(query);
-          localStorage.removeItem('tailremote.desktopKeys.v1');
-          localStorage.removeItem('tailremote.desktopKeys.v2');
-          localStorage.setItem('tailremote.swapCtrlCmd','1');
+          localStorage.removeItem('silkdesk.desktopKeys.v1');
+          localStorage.removeItem('silkdesk.desktopKeys.v2');
+          localStorage.setItem('silkdesk.swapCtrlCmd','1');
           const proto = RTCPeerConnection.prototype;
           const create = proto.createDataChannel;
           Object.defineProperty(proto, 'connectionState', {get:()=> 'connected'});

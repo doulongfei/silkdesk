@@ -248,8 +248,8 @@ def run_desktop_actual_scaling_check(
                     for (const t of window.__scaleStream.getTracks()) t.stop();
                     delete window.__scaleStream;
                   }
-                  localStorage.removeItem('tailremote.display.scale-1x');
-                  localStorage.removeItem('tailremote.display.scale-2x');
+                  localStorage.removeItem('silkdesk.display.scale-1x');
+                  localStorage.removeItem('silkdesk.display.scale-2x');
                 })()""",
                 sid,
             )

@@ -357,7 +357,8 @@ extension UpdaterMenuTests {
         let validZip = fixtureRoot.appendingPathComponent("archive-test/valid.zip")
         try zipDirectory(validApp, to: validZip)
         let validHex = try sha256Hex(of: validZip)
-        let staged = try AppUpdater.verifyAndStageUpdate(zipURL: validZip, expectedHex: validHex, installedApp: installed)
+        XCTAssertThrowsError(try AppUpdater.verifyAndStageUpdate(zipURL: validZip, expectedHex: validHex, installedApp: installed, expectedVersion: "2.1.1"))
+        let staged = try AppUpdater.verifyAndStageUpdate(zipURL: validZip, expectedHex: validHex, installedApp: installed, expectedVersion: "2.1.0")
         defer { try? fm.removeItem(at: staged.stageDir) }
         XCTAssertEqual(InstalledAppBundle.validate(appBundleURL: staged.extractedApp)?.version, "2.1.0")
 

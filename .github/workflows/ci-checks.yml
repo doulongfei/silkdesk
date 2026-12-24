@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - 'web/**'
+      - 'brand/**'
+      - 'scripts/brand.py'
+      - 'scripts/sign-feed.mjs'
+      - '.github/workflows/mac-preview.yml'
       - 'scripts/minify-web.py'
       - 'scripts/minify_web_assets.py'
       - 'tests/*.test.mjs'
@@ -91,7 +95,7 @@ jobs:
           while IFS= read -r f; do
             [[ -z "$f" ]] && continue
             case "$f" in
-              .github/workflows/ci-checks.yml)
+              .github/workflows/ci-checks.yml|.github/workflows/mac-preview.yml|brand/*|scripts/brand.py|scripts/sign-feed.mjs)
                 set_all_true
                 ;;
               web/*|scripts/minify-web*|scripts/minify_web_assets.py)
@@ -286,6 +290,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Verify release identity and signing tool syntax
+        run: |
+          python3 scripts/brand.py --check
+          node --check scripts/sign-feed.mjs
 
       - name: Cache Mbed TLS (macOS)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

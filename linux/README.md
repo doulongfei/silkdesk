@@ -1,3 +1,5 @@
+> Development source only. The first SilkDesk Beta targets macOS arm64.
+
 # Linux host
 
 Native C11 Wayland host with PipeWire audio, Wayland/portal capture and input, hardware HEVC/H.264 encoding (NVENC, VA-API, and x264/OpenH264 software fallback), native Wayland Hub UI, clipboard sync (`wl-clipboard`), sleep inhibit, Wake-on-LAN, and in-app updates.
@@ -48,7 +50,7 @@ May work via standard Wayland protocols, without per-compositor guarantees:
 
 ## Requesting New Distros or Compositors
 
-To keep issues organized, please upvote or comment on the pinned **[Linux Support Tracking Issue (#1)](https://github.com/doulongfei/silkdesk/issues/1)** for additional distributions, package formats (`.rpm`, Nix, Flatpak), Wayland compositors, or architectures. Open a separate issue only for concrete bugs on **Tested & Supported** setups above.
+Report problems via the SilkDesk issue tracker.
 
 ## Build from source
 

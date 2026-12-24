@@ -166,6 +166,7 @@ jobs:
           if [[ "$PAIR" == true ]]; then labels+=(B); fi
           bash macos/preview-package.sh "${labels[@]}"
       - name: Package the checked app for in-app updates
+        if: env.PAIR != 'true'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/preview-A"
@@ -174,14 +175,16 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$RUNNER_TEMP/ota/SilkDesk.app"
           diff -qr "$RUNNER_TEMP/preview-A/SilkDesk.app" "$RUNNER_TEMP/ota/SilkDesk.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$RUNNER_TEMP/ota/SilkDesk.app/Contents/Info.plist")" = "$VERSION"
       - name: Sign and verify Beta metadata
+        if: env.PAIR != 'true'
         env:
           SILKDESK_UPDATE_KEY: ${{ secrets.SILKDESK_UPDATE_KEY }}
         run: node scripts/sign-feed.mjs sign dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.ref == 'refs/heads/main'
         with:
-          name: SilkDesk-Beta-arm64
+          name: ${{ env.PAIR == 'true' && 'SilkDesk-Verification-Pair' || 'SilkDesk-Beta-arm64' }}
           path: dist/*
           if-no-files-found: error
           compression-level: 0

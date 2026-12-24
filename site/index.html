@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="description" content="SilkDesk 轻梭远控。通过浏览器控制 Mac，支持多屏切换、隐私屏和局域网 HTTPS。">
+  <link rel="canonical" href="https://silkdesk.doufei.eu.org/">
+  <meta property="og:url" content="https://silkdesk.doufei.eu.org/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="SilkDesk 轻梭远控 · 在浏览器里操作你的 Mac">
+  <meta property="og:description" content="单屏笔记本也能用好双屏桌面。支持全屏快捷键、多屏隐私遮挡和一次性邀请，使用 Tailscale 或可信局域网连接。">
   <link rel="icon" href="./icon.svg">
   <title>SilkDesk 轻梭远控 · 在浏览器里操作你的 Mac</title>
   <style>
@@ -21,14 +26,14 @@
 <body>
 <div class="wrap">
   <header><a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">SilkDesk</a>
-    <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">English</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
+    <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">英文版</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
   </header>
   <main class="hero">
-    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.0.0 BETA 1</div>
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.0.0 BETA 2</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
       <p class="intro">用熟悉的快捷键在两块屏幕间切换。工作时可以遮住被控 Mac 的显示器，远端画面依然可见。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 macOS Beta</span></a><a href="#install">首次安装指南</a></div>
-      <p class="note">Apple Silicon · macOS 13+ · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.1">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a></p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Mac 版 Beta 2</span></a><a href="#install">首次安装指南</a></div>
+      <p class="note">Apple Silicon · macOS 13+ · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.0.0-beta.2">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -42,19 +47,23 @@
   </main>
 </div>
 <section class="features" id="features"><div class="wrap grid">
-  <article><span class="num">01 / INPUT</span><h3>用顺手的键位</h3><p>按控制端选择 Mac 或 Windows 预设。可以单独设置左右修饰键、全屏和切屏快捷键。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Chrome-LAN.zh-CN.md">查看键盘设置 ↗</a></article>
-  <article><span class="num">02 / PRIVACY</span><h3>逐屏确认遮挡</h3><p>开启隐私屏后，先看遮挡计数，再从本机确认每块屏幕。系统级弹窗仍可能出现在遮罩上方。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Privacy-Screen.zh-CN.md">了解断线保护 ↗</a></article>
-  <article><span class="num">03 / ACCESS</span><h3>选择自己的网络</h3><p>从 Tailscale 或局域网 HTTPS 接入。给访客发送临时码或一次性邀请，让长期授权码留在自己手里。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/LAN-Gateway.zh-CN.md">配置局域网 HTTPS ↗</a></article>
+  <article><span class="num">01 / 键盘</span><h3>用顺手的键位</h3><p>按控制端选择 Mac 或 Windows 预设。可以单独设置左右修饰键、全屏和切屏快捷键。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Chrome-LAN.zh-CN.md">查看键盘设置 ↗</a></article>
+  <article><span class="num">02 / 隐私屏</span><h3>逐屏确认遮挡</h3><p>开启隐私屏后，双屏先看是否达到 2/2，再去本机确认。系统级弹窗仍可能出现在遮罩上方。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Privacy-Screen.zh-CN.md">了解断线保护 ↗</a></article>
+  <article><span class="num">03 / 连接</span><h3>选择自己的网络</h3><p>从 Tailscale 或局域网 HTTPS 接入。给访客发送临时码或一次性邀请，让长期授权码留在自己手里。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/LAN-Gateway.zh-CN.md">配置局域网 HTTPS ↗</a></article>
 </div></section>
 <div class="wrap">
-  <section class="install" id="install"><div><h2>从被控 Mac 开始</h2><p>首次安装请在电脑旁完成。<br>控制端只需浏览器，推荐 Chrome。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md">校验下载与排错 ↗</a></div>
-  <ol><li><strong>退出旧版。</strong> 如装有 TailRemote，先关闭旧的远程解锁和登录启动。核对下载的 SHA-256，将 SilkDesk 拖到「应用程序」。</li><li><strong>给新应用授权。</strong> 允许屏幕录制和辅助功能。使用局域网时检查本地网络权限，按提示重新打开应用。</li><li><strong>从另一台设备连接。</strong> 在可信网络中打开主机给出的地址。使用自动 HTTPS 时先核验根证书指纹，再输入授权码。</li></ol></section>
+  <section class="install" id="install"><div><h2>从被控 Mac 开始</h2><p>直接安装 Beta 2，无需先装 Beta 1。<br>首次授权请在被控 Mac 旁完成。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md">校验下载与排错 ↗</a></div>
+  <ol><li><strong>安装主机程序。</strong> 先核对文件的 SHA-256，再把 SilkDesk 拖进「应用程序」。如装有 TailRemote，切换前请关闭它的远程解锁和登录启动，再退出旧版。</li><li><strong>给新应用授权。</strong> 允许屏幕录制和辅助功能。使用局域网时检查本地网络权限，按提示重新打开应用。</li><li><strong>从另一台设备连接。</strong> 在可信网络中用 Chrome 打开被控 Mac 给出的地址。使用自动 HTTPS 时先核验根证书指纹，再输入授权码。</li></ol></section>
   <section class="faq" id="check" aria-label="安装说明与校验">
     <h2>安装前后</h2>
     <details open>
       <summary>怎样核对下载的 DMG？</summary>
-      <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和下面的校验值。<a href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.1/SilkDesk-1.0.0-beta.1-arm64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint"><code>e943364982485f40f9dafdba4829ca7ac7f5bf309c70862bb273034d7583e6ff</code></p>
+      <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和下面的校验值。<a href="https://github.com/doulongfei/silkdesk/releases/download/v1.0.0-beta.2/SilkDesk-1.0.0-beta.2-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>b46113a0813732e34bf2d5b6528b48de3191572a597757a2b42baf78cf284076</code></p>
+    </details>
+    <details>
+      <summary>第一次安装和从 Beta 1 升级有什么区别？</summary>
+      <p>新用户直接下载 Beta 2。已经安装 SilkDesk Beta 1 的用户可以在应用菜单中检查更新，原地址继续工作。新旧官网提供同一份签名清单。</p>
     </details>
     <details>
       <summary>原来的 TailRemote 可以直接升级吗？</summary>

@@ -96,36 +96,74 @@ jobs:
     needs: [prepare, deploy]
     if: needs.prepare.outputs.feed != ''
     runs-on: macos-15
-    timeout-minutes: 8
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        install: [fresh, upgrade]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Check for updates from a fresh copy of the public DMG
+      - name: Install from public DMG and verify signed updates in a disposable Mac account
+        env:
+          INSTALL: ${{ matrix.install }}
         run: |
           set -euo pipefail
           version=$(jq -r '.payload | @base64d | fromjson | .version' site/updates/beta.json)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
+          start=$version
+          digest=$(jq -r '.payload | @base64d | fromjson | .installer.sha256' site/updates/beta.json)
+          endpoint=https://silkdesk.doufei.eu.org
+          if [[ $INSTALL == upgrade ]]; then
+            # Exercise the first shipped client's actual legacy endpoint.
+            start=1.0.0-beta.1
+            digest=e943364982485f40f9dafdba4829ca7ac7f5bf309c70862bb273034d7583e6ff
+            endpoint=https://git.doufei.eu.org/silkdesk
+          fi
+          for delay in 0 5 10 20 30 40 60; do
+            sleep "$delay"
+            if curl -fsSL --proto '=https' --max-time 20 "$endpoint/updates/beta.json" -o "$RUNNER_TEMP/live.json" &&
+              cmp -s site/updates/beta.json "$RUNNER_TEMP/live.json"; then break; fi
+          done
+          cmp site/updates/beta.json "$RUNNER_TEMP/live.json"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$start"
           dmg="$RUNNER_TEMP/released.dmg"
-          curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$version-arm64.dmg" -o "$dmg"
-          test "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" = "$(jq -r '.payload | @base64d | fromjson | .installer.sha256' site/updates/beta.json)"
+          curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$start-arm64.dmg" -o "$dmg"
+          test "$(shasum -a 256 "$dmg" | cut -d' ' -f1)" = "$digest"
           mount="$RUNNER_TEMP/image"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
-          ditto "$mount/SilkDesk.app" "$RUNNER_TEMP/SilkDesk.app"
-          hdiutil detach "$mount"
           app="$RUNNER_TEMP/SilkDesk.app"
-          bash macos/preview-verify.sh "$(cat macos/Packaging/PreviewSigning.sha256)" "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$app/Contents/Info.plist")" = "$version"
+          ditto "$mount/SilkDesk.app" "$app"
+          hdiutil detach "$mount"
+          pin=$(cat macos/Packaging/PreviewSigning.sha256)
+          bash macos/preview-verify.sh "$pin" "$app"
+          installed() { /usr/libexec/PlistBuddy -c 'Print :SilkDeskVersion' "$app/Contents/Info.plist"; }
+          test "$(installed)" = "$start"
           bin="$app/Contents/MacOS/SilkDesk"
           "$bin" --headless >"$RUNNER_TEMP/host.log" 2>&1 &
           pid=$!
           trap 'kill -TERM "$pid" 2>/dev/null || true' EXIT
-          for attempt in {1..15}; do
+          for attempt in {1..20}; do
             kill -0 "$pid"
             if "$bin" permissions >/dev/null; then break; fi
             sleep 1
           done
           "$bin" permissions >/dev/null
+          if [[ $start != "$version" ]]; then
+            "$bin" update | tee "$RUNNER_TEMP/upgrade"
+            grep -Fx "Updating $start -> $version..." "$RUNNER_TEMP/upgrade"
+            for attempt in {1..100}; do
+              if [[ $(installed 2>/dev/null) == "$version" ]] && "$bin" permissions >/dev/null 2>&1; then break; fi
+              sleep 1
+            done
+            if [[ $(installed) != "$version" ]]; then
+              grep -E 'SilkDesk update (install failed|install rejected|failed)' "$RUNNER_TEMP/host.log" || true
+              exit 1
+            fi
+            bash macos/preview-verify.sh "$pin" "$app"
+            "$bin" permissions >/dev/null
+            trap '"$bin" stop >/dev/null || true' EXIT
+          fi
           "$bin" update | tee "$RUNNER_TEMP/result"
           grep -Fx "Up to date ($version)." "$RUNNER_TEMP/result"

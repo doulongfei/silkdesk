@@ -106,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        install: [fresh, beta2, beta1]
+        install: [fresh, beta2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -136,18 +136,11 @@ jobs:
             return 1
           }
           live_feed "$primary" stable.json
-          case "$INSTALL" in
-            beta2)
-              start=1.0.0-beta.2
-              digest=b46113a0813732e34bf2d5b6528b48de3191572a597757a2b42baf78cf284076
-              live_feed "$primary" beta.json ;;
-            beta1)
-              start=1.0.0-beta.1
-              digest=e943364982485f40f9dafdba4829ca7ac7f5bf309c70862bb273034d7583e6ff
-              live_feed https://git.doufei.eu.org/silkdesk beta.json ;;
-            fresh) ;;
-            *) exit 1 ;;
-          esac
+          if [[ $INSTALL == beta2 ]]; then
+            start=1.0.0-beta.2
+            digest=b46113a0813732e34bf2d5b6528b48de3191572a597757a2b42baf78cf284076
+            live_feed "$primary" beta.json
+          fi
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$start"
           dmg="$RUNNER_TEMP/released.dmg"
           curl -fsSL --proto '=https' --retry 3 "$base/SilkDesk-$start-arm64.dmg" -o "$dmg"

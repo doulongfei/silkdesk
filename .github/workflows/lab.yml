@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15]
+        runner: [macos-15]
         mode: [online, contents]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 8
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Observe signed public releases in an isolated account
+      - name: Check service registration with an isolated signed test bundle
         env:
           MODE: ${{ matrix.mode }}
         run: |

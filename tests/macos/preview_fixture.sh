@@ -1,7 +1,7 @@
 #!/bin/bash
 # Exercise the actual keychain and image tools without production credentials.
 set -euo pipefail
-[[ $GITHUB_REF == refs/heads/lan-https && -z ${PREVIEW_P12:-} && -z ${PREVIEW_P12_PASSWORD:-} ]]
+[[ $GITHUB_REF == refs/heads/lan-https && -z ${PREVIEW_P12:-} && -z ${PREVIEW_P12_PASSWORD:-} ]] || exit 1
 dir=$(mktemp -d "$RUNNER_TEMP/fixture.XXXXXXXX")
 trap 'rm -rf "$dir"' EXIT
 export RUNNER_TEMP="$dir"

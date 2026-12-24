@@ -5,8 +5,8 @@ set +x
 umask 077
 # Do not propagate secrets to child processes via their environment.
 export -n PREVIEW_P12 PREVIEW_P12_PASSWORD
-[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]]
-[[ $# -ge 1 && $# -le 2 ]]
+[[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS ]] || exit 1
+[[ $# -ge 1 && $# -le 2 ]] || exit 1
 dir=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXXXX")
 chain="$dir/preview.keychain-db"
 openssl="$PREVIEW_OPENSSL"
@@ -23,16 +23,22 @@ cleanup() {
     # Trust-settings updates can block on a UI prompt. Bound them on
     # hosted VMs and remove the signing key before any such operation.
     python3 - "$chain" "$trust" "$dir/leaf.der" <<'PYEND'
-import subprocess, sys
+import hashlib, pathlib, subprocess, sys
 chain, trust, leaf = sys.argv[1:]
-commands = [["security", "delete-keychain", chain]]
+commands = [("temporary keychain", ["security", "delete-keychain", chain])]
 if trust == "yes":
-    commands.append(["sudo", "-n", "security", "remove-trusted-cert", "-d", leaf])
-for cmd in commands:
+    fingerprint = hashlib.sha256(pathlib.Path(leaf).read_bytes()).hexdigest().upper()
+    commands += [
+        ("public certificate trust", ["sudo", "-n", "security", "remove-trusted-cert", "-d", leaf]),
+        ("public certificate", ["sudo", "-n", "security", "delete-certificate", "-Z",
+                                fingerprint, "/Library/Keychains/System.keychain"]),
+    ]
+for name, cmd in commands:
     try:
         subprocess.run(cmd, check=True, timeout=12)
+        print("Removed " + name)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        print("::warning::Disposable runner cleanup incomplete for " + cmd[-2])
+        print("::warning::Disposable runner cleanup incomplete for " + name)
 PYEND
     rm -rf "$dir"
 }
@@ -53,14 +59,14 @@ elif [[ "$GITHUB_REF" == refs/heads/lan-https && "$GITHUB_EVENT_NAME" == push ]]
 else
     exit 1
 fi
-[[ -n "$PREVIEW_P12" && -n "$PREVIEW_P12_PASSWORD" ]]
+[[ -n "$PREVIEW_P12" && -n "$PREVIEW_P12_PASSWORD" ]] || exit 1
 printf '%s' "$PREVIEW_P12" | /usr/bin/base64 -D > "$dir/source.p12"
 unset PREVIEW_P12
 "$openssl" pkcs12 -in "$dir/source.p12" -passin fd:3 -nodes -out "$dir/material.pem" 3<<< "$PREVIEW_P12_PASSWORD"
 unset PREVIEW_P12_PASSWORD
 "$openssl" x509 -in "$dir/material.pem" -outform DER -out "$dir/leaf.der"
 "$openssl" x509 -in "$dir/material.pem" -noout -checkend 86400
-[[ $expected =~ ^[0-9a-f]{64}$ && $(shasum -a 256 "$dir/leaf.der" | awk '{print $1}') == "$expected" ]]
+[[ $expected =~ ^[0-9a-f]{64}$ && $(shasum -a 256 "$dir/leaf.der" | awk '{print $1}') == "$expected" ]] || exit 1
 echo "Preview signing certificate SHA-256 $expected"
 printf '%s\n' "$expected" > "$RUNNER_TEMP/expected-leaf"
 # Apple security import expects a legacy container. It is short-lived, protected
@@ -77,7 +83,7 @@ security import "$dir/import.p12" -f pkcs12 -k "$chain" -P "$pass" -T /usr/bin/c
 rm -f "$dir"/*.pem "$dir"/*.p12 "$dir"/*.key
 security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$chain" >/dev/null
 unset pass
-# codesign selects a key by the SHA-1 certificate selector, after the SHA-256 pin check.
+# Check the keychain selector after independently pinning the SHA-256 digest.
 selector=$(shasum -a 1 "$dir/leaf.der" | awk '{print toupper($1)}')
 if ! security find-identity -v -p codesigning "$chain" | grep -Fq "$selector"; then
     # Constrain temporary trust to code signing on this disposable runner only.

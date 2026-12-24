@@ -15,10 +15,10 @@ if CommandLine.arguments.contains("--daemon") { exit(0) }
 print("before",login.status.rawValue,daemon.status.rawValue)
 if CommandLine.arguments.contains("register") {
     do { try login.register() } catch { print("login err",(error as NSError).code) }
-    do { try daemon.register() } catch { print("daemon err",(error as NSError).code) }
+    // Login-only trial separates admin approval from the login record.
 }
 sleep(2)
-print("login", login.status.rawValue,"daemon", daemon.status.rawValue)
+print("login", login.status.rawValue, "enabled", login.status == .enabled, "daemon", daemon.status.rawValue)
 SWIFT
 swiftc probe.swift -o Probe
 cat >swap.c <<'C'

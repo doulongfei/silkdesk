@@ -358,7 +358,7 @@ enum JSONObject {
     }
 }
 
-private func writeAtomicPrivateFile(_ data: Data, to url: URL) throws {
+func writeAtomicPrivateFile(_ data: Data, to url: URL, replaceExisting: Bool = true) throws {
     let dir = url.deletingLastPathComponent()
     let tmpPath = dir.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp").path
     let fd = Darwin.open(tmpPath, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
@@ -403,7 +403,11 @@ private func writeAtomicPrivateFile(_ data: Data, to url: URL) throws {
         _ = Darwin.unlink(tmpPath)
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
     }
-    if Darwin.rename(tmpPath, url.path) != 0 {
+    // Settings are replaceable. A persistent gateway key must never clobber
+    // a key committed by another launch between lookup and publication.
+    let result = replaceExisting ? Darwin.rename(tmpPath, url.path)
+        : renamex_np(tmpPath, url.path, UInt32(RENAME_EXCL))
+    if result != 0 {
         let err = errno
         _ = Darwin.unlink(tmpPath)
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))

@@ -267,10 +267,31 @@ final class DirectShortTokenTests: XCTestCase {
         let address = GatewayAddress(name: "test", ip: "127.0.0.1", prefix: 8, network: "test")
         let options = GatewayOptions(port: try unusedPort(), only: true, networks: ["test"], identity: UUID())
         let plan = GatewayPlan(options: options, addresses: [address], hostname: "mini.local")
-        let vault = GatewayVault(directory: root.appendingPathComponent("gateway"), key: Data(repeating: 10, count: 32))
+        // Seed the old CA with the real helper, then use only its migrated
+        // file key for the rest of this test, including backup restoration.
+        let id = options.identity, home = try XCTUnwrap(root)
+        let keyFile = GatewayKeyFile(home: home, id: id)
+        defer {
+            UserDefaults.standard.removeObject(forKey: GatewayVault.pinKey(id))
+            UserDefaults.standard.removeObject(forKey: keyFile.marker)
+        }
+        let vault = GatewayVault(directory: home.appendingPathComponent("Gateway/" + id.uuidString),
+                                 key: Data(repeating: 10, count: 32))
         let cert = try await server.startGateway(plan, vault: vault, binary: binary)
-        var pinned = vault
-        pinned.pin = Data(SHA256.hash(data: cert))
+        await server.stopGateway()
+        UserDefaults.standard.set(Data(SHA256.hash(data: cert)), forKey: GatewayVault.pinKey(id))
+        let migration = GatewayCertificateManager { identity, create, interactive in
+            try GatewayVault.load(identity, createKey: create, interactive: interactive, home: home) { _, _ in vault.key }
+        }
+        let old = try await migration.unlock(id, interactive: true)
+        let status = try await server.updateGateway(plan, vault: old, binary: binary)
+        XCTAssertEqual(status.root, cert)
+        try await migration.pin(status.root, id: id, backup: status.backup)
+        await migration.lock()
+        let pinned = try GatewayVault.load(id, createKey: false, interactive: false, home: home) { _, _ in
+            XCTFail("The migrated gateway must reopen without the keychain")
+            throw LANHTTPS.Failure("keychain-error")
+        }
         let verified = try pinned.check(restore: false, binary: binary)
         XCTAssertEqual(verified.error, "")
         XCTAssertEqual(verified.backup, "ready")
@@ -320,7 +341,7 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(state.contains(#""client":"127.0.0.1""#))
         XCTAssertTrue(state.contains(#""media":"127.0.0.1""#))
         let updated = GatewayPlan(options: options, addresses: [address], hostname: "renamed.local")
-        let sameRoot = try await server.startGateway(updated, vault: vault, binary: binary)
+        let sameRoot = try await server.startGateway(updated, vault: pinned, binary: binary)
         XCTAssertEqual(cert, sameRoot)
         XCTAssertTrue(try fetch("/api/status", cookie).contains(" 200 "))
         let scope = DirectAccess(transport: .gateway, address: address.ip, network: address.network, identity: options.identity, authID: nil)
@@ -344,7 +365,7 @@ final class DirectShortTokenTests: XCTestCase {
         var dual = options
         dual.only = false
         await server.stageHTTP(options)
-        _ = try await server.startGateway(GatewayPlan(options: dual, addresses: [address], hostname: "renamed.local"), vault: vault, binary: binary)
+        _ = try await server.startGateway(GatewayPlan(options: dual, addresses: [address], hostname: "renamed.local"), vault: pinned, binary: binary)
         XCTAssertEqual(try request("/t/ABC123", on: direct.port).status, 403)
         await server.stageHTTP(nil)
         XCTAssertEqual(try request("/t/ABC123", on: direct.port).status, 302)

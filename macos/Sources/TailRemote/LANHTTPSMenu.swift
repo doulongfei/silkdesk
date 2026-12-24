@@ -24,8 +24,15 @@ final class LANHTTPSMenu: NSObject {
         switch GatewayFault.advice(code) {
         case "verify-backup":
             message = lanText("根证书文件缺失或损坏。请到证书管理检查原证书备份。", "Missing or damaged CA. Check the backup in Certificates.")
+        case "restore-key-file":
+            message = lanText("请从备份恢复原来的 Security 密钥文件，再点「修复 HTTPS」。",
+                              "Restore the original key file in Security from backup, then use Repair HTTPS.")
+        case "check-key-file":
+            message = lanText("检查磁盘空间和本机密钥权限。Security 目录应为 700，密钥文件应为 600。",
+                              "Check free space and ownership. Use mode 700 for Security and 600 for key files.")
         case "unlock-keychain":
-            message = lanText("请点修复 HTTPS，允许访问登录钥匙串。", "Use Repair HTTPS to authorize login keychain access.")
+            message = lanText("请点「修复 HTTPS」，授权从旧钥匙串迁移到本地密钥文件。",
+                              "Use Repair HTTPS to migrate the old keychain item to a local key file.")
         case "restore-keychain":
             message = lanText("请先恢复原钥匙串记录。备份需要原密钥。", "Restore the original keychain entry to use the backup.")
         case "review-networks":

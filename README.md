@@ -68,7 +68,7 @@
 
 **自动 HTTPS 从 v1.3.0 起使用本地密钥文件。** 已完成迁移的 Mac 会直接复用本地密钥。首次从钥匙串迁移时，macOS 可能要求允许读取一次「SilkDesk LAN」钥匙串项目。迁移沿用原根证书和指纹。请在被控 Mac 旁完成更新，网关未就绪时点「证书管理 → 修复 HTTPS」。[核对密钥迁移](docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示) · [本地密钥与备份](docs/LAN-Gateway.zh-CN.md#本地密钥文件)
 
-**当前实机验证的稳定基线为 v1.3.0。** 已授权的 Apple 芯片 Mac 从 v1.2.0 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。自动 HTTPS 密钥迁移成功，重启后未再出现钥匙串提示。[实机验证记录](docs/Permissions-Upgrade.zh-CN.md#实机验证) · [权限继承方案](docs/Maintenance.md#权限继承的稳定基线)
+**当前实机验证的稳定基线为 v1.3.1。** 在已完成密钥迁移的 Apple 芯片 Mac 上，从 v1.3.0 在线升级到 v1.3.1 后，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留，未再出现「SilkDesk LAN」钥匙串提示。[实机验证记录](docs/Permissions-Upgrade.zh-CN.md#实机验证) · [权限继承方案](docs/Maintenance.md#权限继承的稳定基线)
 
 - **从 TailRemote 切换**　先关闭旧应用的登录启动和远程解锁，再退出它。SilkDesk 使用独立身份，需重新授权、设置访问码和核对局域网证书。
 - **已安装 SilkDesk**　先结束远程会话，点击窗口左下角的版本号或向上箭头，确认版本后选择「立即更新」。重启后请核对「开机自启」和「允许在 Mac 锁屏时输入」的状态。若两项同时待批准，请先检查系统设置中的后台活动。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)

@@ -86,7 +86,12 @@ PowerShell 先运行 `Get-FileHash -Algorithm SHA256 .\SilkDesk-Root-xxxxxxxx.ce
 
 ## LAN 钥匙串访问
 
-已在 Apple 芯片 Mac 上[验证从 v1.2.0 在线升级至 v1.3.0](Permissions-Upgrade.zh-CN.md#实机验证)，存储密钥迁移成功，重启后未再弹窗。已迁移的网关在后续升级时应直接读取本地文件。若同一网关再次提示，先检查启动的版本、应用位置和本地密钥状态，避免误删旧数据。
+在同一台 Apple 芯片 Mac 上，[两次在线升级的实机记录](Permissions-Upgrade.zh-CN.md#实机验证)涵盖了首次迁移和迁移后的再次升级。
+
+- **v1.2.0 → v1.3.0**　自动 HTTPS 存储密钥迁移成功，重启后未再弹窗。
+- **v1.3.0 → v1.3.1**　升级后未再出现「SilkDesk LAN」钥匙串授权提示。
+
+若已迁移的网关再次提示，先检查启动的版本、应用位置和本地密钥状态，保留原配置及钥匙串项目。
 
 v1.2.0 及更早版本中，使用自动 HTTPS 的 Mac 在升级或重新启动 SilkDesk 后，可能看到 macOS 请求访问 `SilkDesk LAN (XXXXXXXX)`。括号内是当前网关身份编号的前八位。这个项目保存用于保护本机网关证书存储的密钥。即使屏幕录制、辅助功能、开机自启和锁屏输入都正常，macOS 仍会单独检查这把密钥的访问权限。
 

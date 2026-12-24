@@ -2,7 +2,9 @@
 
 ## 仓库与提交
 
-日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。保留 [原 fork](https://github.com/doulongfei/tailremote) 的历史用于比对。源代码基线为 245e217c，包含原作者 f35f2523 及后续 44 次提交。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
+后续开发和升级回归以 [SilkDesk v1.1.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.1.0) 为稳定基线，对应源码提交 [5ab9ada](https://github.com/doulongfei/silkdesk/commit/5ab9adadcc29e52ca38dc64ea67ed24e708fb783)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。
+
+日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
 上游追踪每天 01:17 UTC 运行，支持手动触发。检查 LewisOrton/tailremote 的 main。当共同祖先已是上游最新提交时直接退出。存在新提交则在单独分支尝试合并，冲突或上游改动 GitHub 工作流时提交 Issue。干净合并创建草稿 PR，不自动批准或合入。使用合并提交保留上游 ancestry。拒绝未审查的工作流和发布配置。使用只读测试作业验证 PR，发布任务只接受本仓库 main。
 
@@ -54,11 +56,31 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 4. 人工核对差异，将 `releases/approved-stable.json`、`site/index.html`、`site/updates/`、`README.md`、`docs/README.en.md`、`docs/Guide.md` 和 `docs/Permissions-Upgrade.zh-CN.md` 一起提交到 main。发布任务复用已签名的构建产物。官网任务等待对应版本及提交成为 GitHub Latest，下载公开文件，核对签名、摘要和官网内容后部署。等待超时或内容不符时保留线上原版本。修复后可在 Actions 手动运行 Project website。
 5. 查看官网任务结果，确认新旧域名返回相同内容。部署后的 Mac 检查使用批准记录中上一正式版的 DMG 和摘要。若需要核对已生成的文件，可在相同版本执行 `python3 scripts/prepare-stable.py ../dist --check`。不要重新签名或覆盖已发布的文件。
 
+## 权限继承的稳定基线
+
+从 Beta 2 升至 v1.0.0 时，曾出现录屏和辅助功能正常、开机自启和锁屏输入同时待批准的情况。系统设置中可以同时出现同名的已允许和待批准项目。仅凭显示名称无法判断是否重复注册。排查时分开核对两组状态。屏幕录制和辅助功能由 macOS 隐私权限系统（TCC）管理，开机自启和锁屏输入分别读取 `SMAppService` 的登录项和守护进程状态。
+
+### 升级时如何保留授权
+
+1. **保持签名身份。** 应用标识保持为 `org.eu.doufei.silkdesk`。主程序、网关和隐私屏辅助程序使用同一张固定自签名证书，仓库只保存[证书指纹](../macos/Packaging/PreviewSigning.sha256)。[签名检查脚本](../macos/preview-verify.sh)核对证书指纹，并让新旧版本的对应组件相互验证代码签名要求。锁屏输入的[守护进程配置](../macos/Packaging/org.eu.doufei.silkdesk.daemon.plist)沿用标签 `org.eu.doufei.silkdesk.daemon` 和程序路径 `Contents/MacOS/SilkDesk`。更新清单的 Ed25519 签名另行校验。
+2. **保留应用目录。** [v1.0.1 引入的更新器](https://github.com/doulongfei/silkdesk/commit/b4d3a094c2232c672fa97b6153aad95158ca5f44)在原应用退出后，通过 `renamex_np` 的 `RENAME_SWAP` 标志在同一卷上原子交换新旧 `Contents` 目录，保留 `SilkDesk.app` 的路径和目录标识。交换后若版本、签名校验或启动命令失败，[安装程序](../macos/Sources/TailRemote/UpdateReplacement.swift)尝试换回旧内容。回退失败时保留备份。本机已安装的版本负责执行升级。v1.0.0 和 Beta 版仍会替换整个应用目录。
+3. **限制自动注册。** [首次启动逻辑](../macos/Sources/TailRemote/Platform/ServiceContinuity.swift)用 `host.lastBuild` 和 `ConfiguredLoginItem` 判断是否已有启动记录。仅在首次启动、应用位于系统或用户的「应用程序」目录且登录项为 `notRegistered` 时自动尝试注册一次。调用前先写入标记，避免系统已受理但返回错误时下次启动再次请求。升级不会自动注册锁屏输入服务。
+4. **按系统状态处理请求。** [服务状态判断逻辑](../macos/Sources/TailRemote/Platform/PlatformPermissions.swift)会忽略对已启用服务的重复开启请求。状态为 `requiresApproval` 时只引导用户进入系统设置。[界面](../macos/Sources/TailRemote/UI/HubViewModel.swift)按服务阻止并发请求。注册成功后若状态尚未刷新，5 秒内不重复提交开启请求。升级前快照只供 `doctor` 对照，不用于恢复授权或覆盖用户的关闭操作。
+
 ## 后台服务升级测试
 
-`tests/macos/test-service-update.sh` 仅在 GitHub 托管的临时 Mac 上运行。它使用单独生成的测试身份和实际安装代码，在 macOS 15 与 26 分别验证登录项已启用、后台服务等待批准两种状态。测试会比较应用目录标识、服务状态、后台记录的标识和数量，并确认新版启动。不会调用重置命令，也不代替管理员批准。
+**2026-12-24，v1.1.0 实机验收通过。** 已授权的 Mac 在线升级后保留了录屏、辅助功能、开机自启和锁屏输入四项授权，未再次要求批准。详见[实机记录和核对方法](Permissions-Upgrade.zh-CN.md#实机验证)。
 
-官网部署后的在线测试使用公开安装包。临时账户若没有既有授权，日志会标注该项未覆盖。真实设备还需确认已批准的锁屏输入、登录自启和录屏。请记录重启后的原始状态再处理系统提示，避免覆盖现场。
+| v1.1.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51551100364) | 对照公开的 v1.0.2，三个组件的签名要求双向兼容，守护进程配置逐字节相同。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51550430744/job/159321005782) | 252 项通过，涵盖首次注册、状态延迟、避免重复请求、目录标识保留以及校验或启动失败后的回退。 |
+| [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51550430370) | 在 macOS 15 和 26 上各验证两种场景。登录项已启用时记录保持 1 条，后台服务待批准时保持 3 条。各组升级前后的记录标识、应用目录标识及服务状态均一致。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51551264891/job/159324498468) | v1.0.2 在线升级至 v1.1.0，重启后再次检查显示已是最新版。临时账户升级前后均无 SilkDesk 后台记录，未覆盖已获批准的服务。 |
+
+[服务测试脚本](../tests/macos/test-service-update.sh)仅在 GitHub 托管的临时 Mac 上使用独立测试身份和正式安装逻辑。上表中的条数只描述测试场景。后续回归应按同一身份比较升级前后的记录标识、数量和服务状态，避免按名称去重或清空系统记录。
+
+在已授权设备上复核时，升级前后都从同一安装位置通过 macOS 打开应用，避免将终端直接启动的进程与系统启动的应用混在一起比较。先记录 `permissions` 的四项状态，再处理系统提示。原先关闭的服务应保持关闭，待批准的服务仍由用户或管理员决定。若有异常，保留版本号和状态变化，避免反复注册或全局重置权限。
 
 ## 上游变更的人工审核
 

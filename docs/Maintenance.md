@@ -100,19 +100,19 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 网关密钥的跨版本访问
 
-**已核实的行为。** v1.1.0 和 v1.2.0 使用相同的[钥匙串读取逻辑](../macos/Sources/TailRemote/GatewayCertificateManager.swift)。自动 HTTPS 通过 `kSecClassGenericPassword` 保存 32 字节的存储密钥，服务名为 `org.eu.doufei.silkdesk.gateway`，账户为网关身份 UUID。缓存只在当前进程内有效。新进程在匹配已批准网络后需要重新读取原项目。[网关协调器](../macos/Sources/TailRemote/GatewayCoordinator.swift)在常规启动时请求无交互读取，失败后暂停该轮自动重试。界面中的「修复 HTTPS」允许交互。`keychain-locked` 对应 `errSecInteractionNotAllowed`，单凭这个状态无法断定钥匙串已锁定。
+**已核实的行为。** v1.1.0 和 v1.2.0 使用相同的[钥匙串读取逻辑](https://github.com/doulongfei/silkdesk/blob/v1.2.0/macos/Sources/TailRemote/GatewayCertificateManager.swift)。自动 HTTPS 通过 `kSecClassGenericPassword` 保存 32 字节的存储密钥，服务名为 `org.eu.doufei.silkdesk.gateway`，账户为网关身份 UUID。缓存只在当前进程内有效。新进程在匹配已批准网络后需要重新读取原项目。[网关协调器](../macos/Sources/TailRemote/GatewayCoordinator.swift)在常规启动时请求无交互读取，失败后暂停该轮自动重试。界面中的「修复 HTTPS」允许交互。`keychain-locked` 对应 `errSecInteractionNotAllowed`，单凭这个状态无法断定钥匙串已锁定。
 
 **正式包对照。** 核对两个正式版的 arm64 更新 ZIP，主程序的签名证书和内嵌签名要求相同，均无 Team ID。主程序 CDHash 前缀从 `ed240435ba75` 变为 `89cddc26a8aa`。这是应用代码的标识，与网关根证书指纹和钥匙串项目编号无关。
 
-**待验证的原因。** 当前实现沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
+**待验证的原因。** v1.2.0 沿用 [macOS 文件型钥匙串](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains)。[Apple 公开的 securityd 实现](https://github.com/apple-oss-distributions/Security/blob/db15acbe6a7f257a859ad9a3bb86097bfe0679d9/securityd/src/clientid.cpp#L187-L288)会对无法归入已知签名类别的已签名程序使用 CDHash 区分访问分区。固定自签名证书能保持代码签名要求兼容，仍可能因新构建的 CDHash 改变而再次询问。实机反馈只确认升级时出现提示，尚未确认该项目此前的授权方式、钥匙串锁定状态及具体触发路径。参见[用户排查步骤](LAN-Gateway.zh-CN.md#lan-钥匙串访问)。
 
-### 后续优化与验收建议
+### 自动 HTTPS 存储密钥迁移（尚未发布）
 
-以下是后续验证计划，v1.2.0 未更改钥匙串策略。
+当前主分支以[独立的本地密钥文件](LAN-Gateway.zh-CN.md#本地密钥文件)替代自动 HTTPS 对登录钥匙串的长期依赖。`GatewayKeyFile` 复用已有私有文件写入逻辑，以独占方式原子提交并读回核对。文件由用户权限保护，内容为原始密钥。`settings.json` 不包含此密钥，`local.key` 仍随进程退出删除。每个身份只在偏好设置中增加一个标记，用来区分未迁移和已丢失密钥的情况。
 
-1. 用隔离的 macOS 测试账户、临时项目和同一自签名身份的 A、B 两个构建，分别验证 A 授权后重启 A、A 在线更新至 B、B 授权后重启 B。保持安装位置与网关身份一致。分别记录普通允许、始终允许、拒绝及钥匙串锁定时的结果，核对 HTTPS 实际可用性和原根指纹。只记录触发入口、错误类别与提示次数。
-2. 优先验证当前无交互读取在文件型钥匙串上是否生效。需要用户确认时，显示「等待钥匙串授权」，由用户主动发起一次访问。合并并发请求，覆盖首次启动、唤醒、网络变化和诊断路径。取消后保持原身份并停止重试，避免后台重复打扰。区分用户取消和认证失败，无法判定锁定原因时不误报。
-3. 若证实仅跨构建触发，再评估由代码保持稳定的签名组件执行受限密钥操作。先验证调用方签名和身份、最小接口、旧项目迁移及回退。首次迁移或组件更新仍可能需要确认。不缓存登录密码、不明文落盘、不放宽其他应用访问权限、不自动重建证书。
+旧身份可在授权后继续使用原钥匙串密钥。网关核对原 CA、HTTPS 监听和备份后才提交迁移，保留旧项目用于回退。只读诊断不提交迁移。已迁移的密钥丢失、文件不安全或内容错误时，保留原数据，禁止自动生成替代密钥或更换根证书。
+
+回归测试见 [GatewayKeyFileTests](../macos/Tests/HostHTTPServerTests/GatewayKeyFileTests.swift) 和 [Caddy 集成测试](../macos/Tests/HostHTTPServerTests/DirectShortTokenTests.swift)。实机升级应在被控 Mac 旁进行，核对迁移前后根指纹和控制端信任状态。完全退出后重新启动，确认自动 HTTPS 可用且不再请求旧密钥。不要上传密钥或含有密钥的备份。
 
 ## 上游变更的人工审核
 

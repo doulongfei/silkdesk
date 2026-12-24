@@ -68,7 +68,7 @@
 
 **v1.2.0 是当前稳定基线。** 在已授权的 Apple 芯片 Mac 上从 v1.1.0 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。[实机验证记录](docs/Permissions-Upgrade.zh-CN.md#实机验证) · [权限继承方案](docs/Maintenance.md#权限继承的稳定基线)
 
-使用局域网自动 HTTPS 时，macOS 可能单独询问是否允许访问「SilkDesk LAN」钥匙串项目。[如何处理钥匙串提示](docs/LAN-Gateway.zh-CN.md#lan-钥匙串访问)
+v1.2.0 的局域网自动 HTTPS 可能单独请求访问「SilkDesk LAN」钥匙串项目。[正式版提示处理](docs/LAN-Gateway.zh-CN.md#lan-钥匙串访问) · [主分支的本地密钥迁移说明（尚未发布）](docs/LAN-Gateway.zh-CN.md#本地密钥文件)
 
 - **从 TailRemote 切换**　先关闭旧应用的登录启动和远程解锁，再退出它。SilkDesk 使用独立身份，需重新授权、设置访问码和核对局域网证书。
 - **已安装 SilkDesk**　先结束远程会话，点击窗口左下角的版本号或向上箭头，确认版本后选择「立即更新」。重启后请核对「开机自启」和「允许在 Mac 锁屏时输入」的状态。若两项同时待批准，请先检查系统设置中的后台活动。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)

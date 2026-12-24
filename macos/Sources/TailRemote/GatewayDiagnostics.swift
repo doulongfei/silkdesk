@@ -6,7 +6,8 @@ enum GatewayFault {
     static let persistent: Set<String> = [
         "missing-root", "incomplete-root", "root-io", "root-decryption", "invalid-pair",
         "invalid-root", "root-time", "changed-root", "storage", "invalid-pin",
-        "keychain-missing", "keychain-locked", "keychain-denied", "keychain-error", "keychain-invalid",
+        "key-file-missing", "key-file-invalid", "key-file-permissions", "key-file-io",
+        "keychain-missing", "keychain-pending", "keychain-locked", "keychain-denied", "keychain-error", "keychain-invalid",
         "backup-invalid", "backup-absent", "backup-unreadable"
     ]
 
@@ -29,7 +30,9 @@ enum GatewayFault {
     static func advice(_ code: String) -> String {
         switch code {
         case "missing-root", "incomplete-root", "root-decryption", "invalid-pair", "invalid-root": return "verify-backup"
-        case "keychain-locked", "keychain-denied", "keychain-error": return "unlock-keychain"
+        case "key-file-missing", "key-file-invalid": return "restore-key-file"
+        case "key-file-permissions", "key-file-io": return "check-key-file"
+        case "keychain-pending", "keychain-locked", "keychain-denied", "keychain-error": return "unlock-keychain"
         case "keychain-invalid", "keychain-missing": return "restore-keychain"
         case "root-time": return "check-clock-expiry"
         case "root-io", "storage", "backup-unreadable": return "check-storage"

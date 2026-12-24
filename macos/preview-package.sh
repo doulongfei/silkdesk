@@ -25,6 +25,6 @@ for label in "$@"; do
     app="$mount/TailRemote.app"
     [[ $(/usr/libexec/PlistBuddy -c 'Print :TailRemotePreview' "$app/Contents/Info.plist") == "$GITHUB_RUN_NUMBER$label" ]]
     installed+=("$app")
-    (cd dist && shasum -a 256 "${dmg##*/}") | tee "$dmg.sha256" "$GITHUB_STEP_SUMMARY"
+    (cd dist && shasum -a 256 "${dmg##*/}") | tee "$dmg.sha256" | tee -a "$GITHUB_STEP_SUMMARY"
 done
 bash macos/preview-verify.sh "$pin" "${installed[@]}"

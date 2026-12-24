@@ -19,6 +19,7 @@ on:
       - 'lan-gateway/**'
       - 'tailrtc/**'
       - 'tests/*.test.mjs'
+      - 'tests/macos/preview_fixture.sh'
 permissions:
   contents: read
 jobs:
@@ -39,6 +40,7 @@ jobs:
           test -x "$tool"
           echo "PREVIEW_OPENSSL=$tool" >> "$GITHUB_ENV"
       - name: Test signing, mounted upgrades and negative cases with disposable keys
+        timeout-minutes: 5
         if: github.ref == 'refs/heads/lan-https'
         run: bash tests/macos/preview_fixture.sh
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -102,6 +104,7 @@ jobs:
             ditto macos/.build/TailRemote.app "$RUNNER_TEMP/preview-$label/TailRemote.app"
           done
       - name: Seal all three executables and discard temporary keychain
+        timeout-minutes: 4
         env:
           PREVIEW_P12: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12 || '' }}
           PREVIEW_P12_PASSWORD: ${{ github.ref == 'refs/heads/main' && secrets.PREVIEW_P12_PASSWORD || '' }}
@@ -145,6 +148,7 @@ jobs:
               sleep 4
               if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/startup.log"; exit 1; fi
               kill -TERM "$pid"
+              wait "$pid" || true
             else
               echo "Cross-compiled for Apple Silicon. Launch test requires arm64." >> "$GITHUB_STEP_SUMMARY"
             fi

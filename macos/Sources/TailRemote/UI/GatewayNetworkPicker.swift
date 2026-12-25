@@ -164,7 +164,7 @@ final class GatewayNetworkPicker {
         return scroll
     }
 
-    func selection() throws -> GatewayOptions {
+    func selection(discover: () -> [GatewayAddress] = GatewayAddress.discover) throws -> GatewayOptions {
         guard let number = UInt16(port.stringValue), DirectNetworkConfig.isValidPort(number) else {
             throw LANHTTPS.Failure(lanText("请填写有效的 HTTPS 端口。", "Enter a valid HTTPS port."))
         }
@@ -194,11 +194,18 @@ final class GatewayNetworkPicker {
                                       vpn: rules.isEmpty ? nil : rules,
                                       delegatedVPN: delegated.isEmpty ? nil : delegated,
                                       vpnMedia: ports == .standard ? nil : ports)
-        let rows = GatewayAddress.discover().compactMap { $0.approved(by: settings) }
+        let live = discover()
+        let rows = live.compactMap { $0.approved(by: settings) }
         for key in settings.tunnelKeys where !rows.contains(where: { $0.network == key }) {
             if previous?.tunnelKeys.contains(key) == true && previous?.vpn?[key] == rules[key] { continue }
-            throw LANHTTPS.Failure(lanText("VPN 已变化，请重新打开管理网络并核对地址。",
-                                         "VPN changed. Reopen Networks and verify the address."))
+            let name = String(key.split(separator: " ").dropFirst().first ?? "VPN")
+            let changed = live.contains { $0.isVPN && $0.name == name }
+            let reason = changed
+                ? lanText("隧道身份或地址已更改。请取消并重新打开管理网络，核对后重新勾选。",
+                          "Tunnel identity or address changed. Cancel and reopen Networks to review and select it again.")
+                : lanText("找不到可用的隧道地址。请检查 VPN 连接和地址冲突，然后取消并重新打开管理网络。",
+                          "No usable tunnel address. Check VPN connectivity and address conflicts, then cancel and reopen Networks.")
+            throw LANHTTPS.Failure(name + " · " + reason)
         }
         guard !rows.isEmpty || previous != nil else {
             throw LANHTTPS.Failure(lanText("请先选择一个在线网络。", "Select at least one online network."))

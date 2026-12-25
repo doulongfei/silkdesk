@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.0/SilkDesk-1.7.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.0/SilkDesk-1.7.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,9 +13,9 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.6.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.6.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.7.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.7.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.7.0/SilkDesk-1.7.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.7.0/SilkDesk-1.7.0-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
@@ -45,7 +45,7 @@
 
 ### 自己用固定码，访客用一次性邀请
 
-**局域网和 VPN 可以同时开启 HTTPS。** 在「LAN / VPN → 管理网络」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。默认不允许 VPN 访问。建议只授权控制端的单个组网 IP，应用后从下拉菜单选择已就绪的 VPN 地址。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
+**局域网和 VPN 可以同时开启 HTTPS。** 在「LAN / VPN → 管理网络」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。新隧道默认关闭。勾选后可沿用 NetBird 等组网工具的访问策略，无需重复填写 IP。已有白名单继续生效。请核对控制端组可访问被控端 TCP 7445 和 UDP 45000–45100（默认值），再从下拉菜单选择就绪的 VPN 地址并登录。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
 
 在直连模式下，可以收藏固定地址，自己用固定码登录。临时协作时可以单独生成临时码，或发送 **120 秒内有效、只能兑换一次** 的 HTTPS 邀请链接或二维码。主机端可以单独锁定或结束某次登录。[查看访问方式和空闲锁定规则](docs/LAN-Gateway.zh-CN.md)
 
@@ -73,7 +73,7 @@
 | --- | --- | --- |
 | 在家访问办公室的 Mac | Tailscale | 让两端加入可互访的网络，在管理控制台开启 HTTPS |
 | 同一局域网 | 内置 HTTPS 网关 | 选择可信网卡和子网，核对根证书指纹后在控制端信任 |
-| NetBird 等 VPN | 内置 HTTPS 网关 | 在「管理网络」勾选被控 Mac 的 VPN 地址，填入控制端的组网 IPv4 |
+| NetBird 等 VPN | 内置 HTTPS 网关 | 在「管理网络」勾选被控 Mac 的 VPN 地址，沿用组网策略或额外限定控制端 IP |
 
 [官网](https://silkdesk.doufei.eu.org/)用于下载和查阅说明。**远控时请打开被控 Mac 给出的地址**，不要将直连端口暴露到公网。
 

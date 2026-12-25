@@ -2,15 +2,13 @@
 
 ## 仓库与提交
 
-**当前实机回归基线为 [SilkDesk v1.10.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.0)。** 标签指向源码提交 [8ede857](https://github.com/doulongfei/silkdesk/commit/8ede8573ec37cbfd0e1fd30c005ce9a8133a6a45)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/dc3b0c6986572c4dd8837969f55328cc1419824a/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和两端界面](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
-
-v1.10.0 基于 [6d67173](https://github.com/doulongfei/silkdesk/commit/6d671735f1f6814751eaca1f51c39273abf12cee)。验证分支只用于 CI，主分支按相同文件树独立提交。控制端复用现有采样、快捷键路由、切屏和传输队列。新增面板应在关闭时释放订阅，并忽略已关闭面板的异步结果。回归时检查画质与网络职责、键盘四页、工具栏和隐私屏。Mac 测试覆盖七页固定窗口、无地址与部分可用、Tailscale 故障时直连可用、撤销重登访客和对锁定会话暂停传输。
+**当前实机回归基线为 [SilkDesk v1.10.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.1)。** 标签指向源码提交 [24f4e86](https://github.com/doulongfei/silkdesk/commit/24f4e86033c608f352ea407c1e50a2b843cb82a6)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ffd112168b7ceeec1561eba72deed281da101e6e/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、主窗口布局和尺寸记忆](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
 **v1.10.1 主窗口回归。** 开发起点为 [452f018](https://github.com/doulongfei/silkdesk/commit/452f018a132487bfa16cb1f819673e846c2b83c8)。主窗口以内容区的点数保存尺寸。默认宽 560 pt，宽度范围 500–760 pt。只有手动改变高度后才保存高度，自动布局和屏幕高度限制不得覆盖手动偏好。恢复默认尺寸只清除主窗口尺寸设置。
 
-v1.10.1 的[源码提交](https://github.com/doulongfei/silkdesk/commit/24f4e86033c608f352ea407c1e50a2b843cb82a6)通过了 [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51812234780)（含 305 项 macOS 测试）、[4 组后台服务连续性测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234703)和[双架构签名构建与原生验证](https://github.com/doulongfei/silkdesk/actions/runs/51812234707)。
+用 `testWindowSizeRemembersOnlyManualDimensions` 检查尺寸范围、屏幕高度限制和重置。用 `testHubWindowKeepsReadableAddressesAndRestoresAfterResize` 检查实际 AppKit 窗口、连接数、设备名、IPv4 地址、端口和尺寸恢复。验收时按[主窗口检查步骤](Permissions-Upgrade.zh-CN.md#从-v1100-升级后检查主窗口)复核真实设备。
 
-用 `testWindowSizeRemembersOnlyManualDimensions` 检查尺寸范围、屏幕高度限制和重置。用 `testHubWindowKeepsReadableAddressesAndRestoresAfterResize` 检查实际 AppKit 窗口、连接数、设备名、IPv4 地址、端口和尺寸恢复。验收时按[主窗口检查步骤](Permissions-Upgrade.zh-CN.md#从-v1100-升级后检查主窗口)复核真实设备。实机基线仍为 v1.10.0。
+v1.10.0 基于 [6d67173](https://github.com/doulongfei/silkdesk/commit/6d671735f1f6814751eaca1f51c39273abf12cee)。验证分支只用于 CI，主分支按相同文件树独立提交。控制端复用现有采样、快捷键路由、切屏和传输队列。新增面板应在关闭时释放订阅，并忽略已关闭面板的异步结果。回归时检查画质与网络职责、键盘四页、工具栏和隐私屏。Mac 测试覆盖七页固定窗口、无地址与部分可用、Tailscale 故障时直连可用、撤销重登访客和对锁定会话暂停传输。
 
 v1.9.1 基于 v1.9.0 发布后的 [bddb649](https://github.com/doulongfei/silkdesk/commit/bddb649cf1939eb7750699ec72dd03f6eb25d61f)。使用 `testPreferencesKeepFixedGeometryAcrossAllSections` 检查七个分类、地址宽度和设备名换行。发布后核对官网版本说明里的源码链接是否指向打包提交，并按[升级检查](Permissions-Upgrade.zh-CN.md#从-v190-升级后检查两端)单独记录已授权设备的结果。
 
@@ -90,6 +88,17 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
+**2026-12-26，v1.10.1 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。主窗口布局和尺寸记忆均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
+
+| v1.10.1 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51812234707) | Apple 芯片版和 Intel 版均通过签名构建和原生验证。 |
+| [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51812234780) | 全部通过，包括 [305 项 macOS 主机测试和 5 项发布流程测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234780/job/160179837119)及 [204 项 JavaScript 测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234780/job/160179837056)。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51812234703) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51813956017) | Apple 芯片测试机分别从 [v1.10.0](https://github.com/doulongfei/silkdesk/actions/runs/51813956017/job/160185685967) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/51813956017/job/160185685939) 在线升级，重启后均确认运行 v1.10.1。两个架构的全新安装测试均通过。 |
+
+### 历史回归记录
+
 **2026-12-25，v1.10.0 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留，浏览器控制端与被控 Mac 界面均正常。授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。以下自动化升级在临时账户执行，未预先授予这四项权限。
 
 | v1.10.0 自动化记录 | 覆盖范围和结果 |
@@ -99,8 +108,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51805420795/job/160158062663) | 204 项 JavaScript 测试和 Chromium 冒烟测试通过。 |
 | [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51805420832) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51807406283/job/160164838323) | Apple 芯片测试机从 v1.9.1 在线升级，重启后确认运行 v1.10.0。 |
-
-### 历史回归记录
 
 **2026-12-25，v1.9.1 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入均保留，浏览器控制端与被控 Mac 界面均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
 

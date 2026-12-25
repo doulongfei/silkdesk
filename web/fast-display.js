@@ -12,7 +12,7 @@ export function compatible(active, host, display, prefs, size) {
     active.hasFrameStamp && active.viewReady && active.id && !active.waitingForScreen &&
     active.pc.connectionState === 'connected' && !display.isVirtual && !initial.virtual &&
     initial.codec === prefs.codec && initial.hdr === !!(prefs.hdr && display.hdr) &&
-    active.audio === prefs.audio && initial.lan === !!prefs.lan &&
+    !active.changingAudio && active.audio === prefs.audio && initial.lan === !!prefs.lan &&
     active.offerMaxSize?.maxWidth === size?.maxWidth && active.offerMaxSize?.maxHeight === size?.maxHeight;
 }
 

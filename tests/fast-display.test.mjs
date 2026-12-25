@@ -87,6 +87,7 @@ test('incompatible offers and missing compositor metadata require full negotiati
     assert.ok(!compatible(active,host,{hdr:true},{...prefs,...change}));
   assert.ok(!compatible(active,host,{},prefs,{maxWidth:2000,maxHeight:1000}));
   assert.ok(!compatible(active,host,{isVirtual:true},prefs));
+  assert.ok(!compatible({...active,changingAudio:true},host,{},prefs));
   assert.ok(!compatible({...active,hasFrameStamp:false},host,{},prefs));
   assert.ok(!compatible(active,{}, {},prefs));
 });

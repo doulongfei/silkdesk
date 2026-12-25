@@ -1,4 +1,4 @@
-// Package health probes each real socket through Caddy, including the private
+// Package health probes each bound Caddy listener, including the private
 // authenticated backend, without DNS, a system proxy, or the system trust store.
 package health
 

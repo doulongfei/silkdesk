@@ -349,6 +349,7 @@ export function initSession({
         // A stable object per view also invalidates delayed drag/drop callbacks.
         active.clipboardView = { id: active.id + '~' + sequence, sendInput: active.sendInput };
         active.resetPresentationWatchdog?.();
+        active.resumeVideo?.();
         ownership.ready(display.id, getLoginID());
         resetRemoteCursor();
         scheduleHide();
@@ -361,10 +362,10 @@ export function initSession({
     api('/api/sessions/' + encodeURIComponent(active.id) + '/display', 'POST', body,
         { signal: controller.signal, loginID: getLoginID() })
       .then(() => { if (live()) fast.commit(); })
-      .catch(error => {
+      .catch(async error => {
         if (!live() || controller.signal.aborted) return;
-        if (error.status === 404) { void active.refreshDisplays(); }
-        fast.retry();
+        if (error.status === 404) await active.refreshDisplays();
+        if (live()) fast.retry();
       });
     return true;
   }
@@ -802,7 +803,7 @@ export function initSession({
       ensureVideoPlaying();
     } catch (error) {
       if (generation !== version) return;
-      if (error.status === 404 && getHost()?.privacyScreen && onMissingDisplay) {
+      if (error.status === 404 && (getHost()?.privacyScreen || getHost()?.fastDisplay === 1) && onMissingDisplay) {
         const selected = getDisplay()?.id;
         const status = await api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) }).catch(() => null);
         if (generation !== version) return;

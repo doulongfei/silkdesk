@@ -172,7 +172,7 @@ function startViewer() {
 
   $('sound').onclick = async () => {
     const activeSession = getCurrent();
-    if (!prefs || !activeSession?.id) return;
+    if (!prefs || !activeSession?.id || viewGate.pending) return;
     const enable = !(prefs.audio && !video.muted);
     prefs.audio = enable;
     save();
@@ -184,6 +184,7 @@ function startViewer() {
     }
     const sound = $('sound');
     sound.title = t('toolbar.sound');
+    activeSession.changingAudio = true;
     const playing = video.play().then(() => null, (error) => error);
     try {
       if (!activeSession.audio) {
@@ -207,6 +208,7 @@ function startViewer() {
       refreshSound();
       sound.title = t('toolbar.unmute');
     } finally {
+      activeSession.changingAudio = false;
       if (getCurrent() === activeSession) sound.disabled = false;
       restoreStageFocus(sound);
     }
@@ -521,7 +523,7 @@ function startViewer() {
         valid,
         notice(state) {
           banner.hidden = !state;
-          $('displayButton').toggleAttribute('aria-busy', !!state);
+          $('displayButton').setAttribute('aria-busy', String(!!state));
           if (!state) {
             $('viewRetry').onclick = $('viewBack').onclick = null;
             return;

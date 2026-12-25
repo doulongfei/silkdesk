@@ -90,6 +90,7 @@ final class MainWindowController: NSObject {
     private let defaults: UserDefaults
     private var preferredSize: HubWindowSize
     private var resizeStart: NSSize?
+    private var idleWidth: NSLayoutConstraint?
     private var suppressNextBecomeKeyRefresh = false
 
     init(model: HubViewModel, defaults: UserDefaults = .standard) {
@@ -124,6 +125,12 @@ final class MainWindowController: NSObject {
         win.collectionBehavior.insert(.fullScreenNone)
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
+        // A stack's fitting width changes when rows are hidden or replaced.
+        // Prefer the saved width over intrinsic sizes, except during a live drag.
+        let width = controller.view.widthAnchor.constraint(equalToConstant: initial.width)
+        width.priority = .init(999)
+        width.isActive = true
+        idleWidth = width
         win.contentViewController = controller
         win.contentMinSize = NSSize(width: HubTheme.minWidth, height: HubTheme.minHeight)
         win.contentMaxSize = NSSize(width: HubTheme.maxWidth, height: HubTheme.maxManualHeight)
@@ -171,6 +178,8 @@ final class MainWindowController: NSObject {
         guard let window, let before = resizeStart else { return }
         resizeStart = nil
         preferredSize.record(from: before, to: window.contentRect(forFrameRect: window.frame).size, defaults: defaults)
+        idleWidth?.constant = preferredSize.width
+        idleWidth?.isActive = true
         window.repositionTrafficLights()
         if let controller = window.contentViewController as? HubViewController {
             fitWindowHeight(to: controller.naturalContentHeight())
@@ -179,6 +188,7 @@ final class MainWindowController: NSObject {
 
     func resetWindowSize() {
         preferredSize.reset(defaults: defaults)
+        idleWidth?.constant = preferredSize.width
         guard let window, let controller = window.contentViewController as? HubViewController else { return }
         fitWindowHeight(to: controller.naturalContentHeight())
     }
@@ -199,6 +209,7 @@ final class MainWindowController: NSObject {
     @objc private func windowWillStartLiveResize(_ notification: Notification) {
         guard let window else { return }
         resizeStart = window.contentRect(forFrameRect: window.frame).size
+        idleWidth?.isActive = false
     }
 
     private func fitWindowHeight(to desiredContentHeight: CGFloat) {
@@ -230,6 +241,7 @@ final class MainWindowController: NSObject {
         peerTimer?.invalidate()
         peerTimer = nil
         resizeStart = nil
+        idleWidth?.isActive = true
         let closingWindow = notification.object as? NSWindow ?? window
         (closingWindow?.contentViewController as? HubViewController)?.closeDetails()
         // Hide Dock icon again once closed.

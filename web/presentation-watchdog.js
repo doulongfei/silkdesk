@@ -8,6 +8,7 @@ export function createPresentationWatchdog({
   readDiag,
   onResumeVideo,
   onRequestKeyframe,
+  onPresented,
   onReconnect,
   checkIntervalMs = DEFAULT_CHECK_INTERVAL_MS,
   minDecodedDelta = DEFAULT_MIN_DECODED_DELTA,
@@ -48,6 +49,7 @@ export function createPresentationWatchdog({
     rvfcHandle = null;
     if (!running || !isSessionActive()) return;
     presentedFrames++;
+    onPresented?.(metadata?.rtpTimestamp);
     compositorCount = metadata?.presentedFrames ?? presentedFrames;
     stage = 0;
     scheduleRvfc();

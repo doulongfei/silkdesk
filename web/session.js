@@ -1,3 +1,4 @@
+import { beginFastDisplay, compatible } from './fast-display.js';
 import { tabOwnership } from './view-lifecycle.js';
 import { requiresCover } from './privacy-screen.js';
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
@@ -258,6 +259,7 @@ export function initSession({
   function retire(session, { pageExit = false, deleteRemote = true, replacing = false, displaySwitch = false } = {}) {
     if (!session) return;
     if (session.waitingForScreen && !shielded()) video.style.visibility = '';
+    session.fast?.cancel();
     session.detachInputLoss?.();
     session.stopJb?.();
     session.stopPresentationWatchdog?.();
@@ -318,6 +320,55 @@ export function initSession({
     },
   });
 
+  function switchView(active, { valid, notice, confirm }) {
+    const host = getHost(), display = getDisplay(), prefs = getPrefs();
+    const plan = streamMode(prefs);
+    if (!active || active !== current || needsLease() || suppressAutoReconnect ||
+        !active.canSend() || !compatible(active, host, display, prefs, plan.size)) return false;
+    const sequence = ++active.viewSequence;
+    const live = () => current === active && active.viewSequence === sequence && valid();
+    const controller = new AbortController();
+    function fallback() {
+      if (!live()) return;
+      stopSession({ replacing: true });
+      void connect();
+    }
+    const fast = active.fast = beginFastDisplay({
+      sequence, vpn: host.vpnPath === true, fallback,
+      send: message => live() && !needsLease() && active.sendRaw(message),
+      notice: state => {
+        if (!state) controller.abort();
+        notice(state);
+      },
+      complete: () => {
+        if (!live()) return;
+        if (needsLease() || !active.canSend() || !confirm(sequence)) return fallback();
+        active.fast = null;
+        active.displayID = display.id;
+        active.sendInput.selectView(sequence);
+        // A stable object per view also invalidates delayed drag/drop callbacks.
+        active.clipboardView = { id: active.id + '~' + sequence, sendInput: active.sendInput };
+        active.resetPresentationWatchdog?.();
+        ownership.ready(display.id, getLoginID());
+        resetRemoteCursor();
+        scheduleHide();
+      },
+    });
+    const body = { displayId: display.id, fps: prefs.fps, updateBitrate: true,
+      showCursor: false, userInitiated: true, viewSequence: sequence };
+    const cap = videoCap(prefs, plan.geometry, active.videoCodec);
+    if (cap !== null) body.maxBitrateMbps = cap;
+    api('/api/sessions/' + encodeURIComponent(active.id) + '/display', 'POST', body,
+        { signal: controller.signal, loginID: getLoginID() })
+      .then(() => { if (live()) fast.commit(); })
+      .catch(error => {
+        if (!live() || controller.signal.aborted) return;
+        if (error.status === 404) { void active.refreshDisplays(); }
+        fast.retry();
+      });
+    return true;
+  }
+
   async function connect(switchDirection = false) {
     if (needsLease()) {
       waitingForLease = true;
@@ -359,7 +410,9 @@ export function initSession({
       channel.binaryType = 'arraybuffer';
       const mouseChannel = pc.createDataChannel('mouse', { ordered: false, maxRetransmits: 0 });
       const session = {
-        displayID: display.id, pc,
+        displayID: display.id, pc, viewSequence: 0,
+        offerView: { codec: prefs.codec, hdr: !!(prefs.hdr && display.hdr), lan: !!prefs.lan, virtual: !!display.isVirtual },
+        canSend: () => channel.readyState === 'open' && login === getLoginID(),
         sendInput: inputSender(channel, mouseChannel),
         sendRaw: (text) => {
           if (channel.readyState !== 'open') return false;
@@ -428,6 +481,10 @@ export function initSession({
           if (!shielded()) await getTransfer().handleRemoteMessage(msg);
           return;
         }
+        if (typeof data === 'string' && data.startsWith('view-')) {
+          if (!needsLease()) session.fast?.message(data);
+          return;
+        }
         if (typeof data === 'string' && data.startsWith('app-switch-received')) {
           const receipt = /^app-switch-received:([1-9][0-9]{0,9})$/.exec(data);
           if (receipt && !shielded()) onAppReceived?.(session, Number(receipt[1]));
@@ -458,6 +515,7 @@ export function initSession({
         const acknowledge = () => {
           if (current !== session || generation !== version || video.srcObject !== stream ||
               channel.readyState !== 'open' || !onViewReady(session)) return;
+          session.viewReady = true;
           session.sendRaw('video-ready');
           ownership.ready(display.id, login);
         };
@@ -598,7 +656,11 @@ export function initSession({
       const presentationWatchdog = createPresentationWatchdog({
         video,
         isSessionActive: () => current === session && session.pc?.connectionState === 'connected',
-        isSuppressed: () => Boolean(ov()?.hostUpdating || suppressAutoReconnect),
+        isSuppressed: () => Boolean(session.fast || ov()?.hostUpdating || suppressAutoReconnect),
+        onPresented: stamp => {
+          session.hasFrameStamp = Number.isInteger(stamp);
+          session.fast?.frame(stamp);
+        },
         readDiag: () => readSessionVideoDiag(pc),
         onResumeVideo: () => session.resumeVideo?.(),
         onRequestKeyframe: () => session.sendRaw('request-keyframe'),
@@ -643,6 +705,7 @@ export function initSession({
           jb.start();
           presentationWatchdog.start();
         } else if (pc.connectionState === 'disconnected') {
+          if (session.fast) { session.fast.retry(); return; }
           markGap();
           jb.stop();
           presentationWatchdog.stop();
@@ -654,6 +717,7 @@ export function initSession({
             scheduleAutoReconnect(t('conn.lost'));
           }, 1500);
         } else if (pc.connectionState === 'failed') {
+          if (session.fast) { session.fast.retry(); return; }
           markGap();
           jb.stop();
           presentationWatchdog.stop();
@@ -896,6 +960,7 @@ export function initSession({
     setSuppressAutoReconnect,
     resetStartupRecovery,
     resetHevcAutoFallback,
+    switchView,
     selectTab: id => ownership.select(id, getLoginID(), true),
     stopSession,
     connect,

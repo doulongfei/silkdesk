@@ -17,13 +17,19 @@ export function optionalStorage(name) {
   };
 }
 
-// Only a new stream can prove frame provenance, even with identical geometry.
+// Ordinary playing events prove readiness only for a replacement stream.
 // Do not release the gate from an old stream's delayed playing event.
 export function createViewGate() {
   let target = null, retired = null;
   return {
     reset() { target = retired = null; },
     begin(id, previous) { target = id; retired = previous; },
+    confirmSwitch(session, current, id, sequence) {
+      if (!session || session !== current || session !== retired || id !== target ||
+          !sequence || sequence !== session.viewSequence) return false;
+      target = retired = null;
+      return true;
+    },
     ready(session, current, id) {
       if (!session || session !== current || session === retired ||
           session.displayID !== id || (target !== null && target !== id)) return false;

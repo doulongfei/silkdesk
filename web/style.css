@@ -2189,3 +2189,23 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 }
 
 .sourceLink{font:500 12px/1.4 system-ui;color:#95dfef;text-decoration:underline;text-underline-offset:3px;pointer-events:auto}
+
+#viewNotice:not([hidden]) {
+  position: fixed;
+  left: 50%;
+  bottom: max(28px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(24, 26, 32, .93);
+  color: white;
+  box-shadow: 0 4px 20px #0004;
+  font-size: 13px;
+  width: max-content;
+  max-width: 92vw;
+}
+#viewNotice button { flex: none; color: #94caff; }

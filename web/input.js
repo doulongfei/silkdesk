@@ -13,7 +13,7 @@ export { canSwapCtrlCmd };
 const buttonBits = [1, 4, 2, 8, 16];
 const clamp = (n) => Math.max(0, Math.min(1, n));
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, inputPaused = () => false, isKeyboardLocked = () => false, getSwapCtrlCmd, setSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, send, cancelPending, mode, getHost, getDisplay, runShortcut, inputPaused = () => false, switchingView = () => false, isKeyboardLocked = () => false, getSwapCtrlCmd, setSwapCtrlCmd, onBeforePaste, onRemoteClipboardAction, pasteTimeoutMs = 10000 }) {
   const rawTransmit = send;
   let wireButtons = 0;
   let flushPendingTapRef = null;
@@ -520,7 +520,10 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
   function hardwareKey(event) {
     const down = event.type === 'keydown';
     const raw = rawKeyCode(event);
-    if (useDesktopKeys() && inputPaused()) return;
+    if (useDesktopKeys() && inputPaused()) {
+      if (switchingView()) router.switchOnly(event, raw, down);
+      return;
+    }
     const prefix = router.route(event, raw, down);
     if (prefix === 'handled') return;
     if (!down && modifierBits[raw] && useDesktopKeys() && !held.has(raw)) return;

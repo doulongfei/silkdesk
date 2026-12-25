@@ -20,6 +20,7 @@ var gateway atomic.Pointer[ingress]
 
 type ingress struct {
 	networks map[netip.Addr]netip.Prefix
+	probes   map[netip.Addr]*probeInlet
 	tunnels  map[netip.Addr]tunnelRule
 	hostname string
 	port     uint16

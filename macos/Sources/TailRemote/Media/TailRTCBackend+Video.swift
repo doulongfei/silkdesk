@@ -460,6 +460,7 @@ extension TailRTCSession {
             ? UInt32(truncatingIfNeeded: (UInt64(bitPattern: timestampNs) &* 90) / 1_000_000)
             : 0
         let encodeStartUs = (DispatchTime.now().uptimeNanoseconds / 1_000) & 0x7FFF_FFFF
+        stateLock.withLock { $0.viewFrames.submit(rtpTs90k) }
         let refconBits = (UInt64(rtpTs90k) << 32) | (encodeStartUs << 1) | (shouldForceKF ? 1 : 0)
         let sourceRefcon = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: refconBits))
         let encStatus = VTCompressionSessionEncodeFrame(
@@ -611,6 +612,11 @@ extension TailRTCSession {
         }
         if sentOK {
             if isKeyframe {
+                if let sequence = stateLock.withLock({ $0.viewFrames.sentKeyframe(rtpTs90k) }) {
+                    Task { @MainActor [weak self] in
+                        self?.sendDataChannelText("view-frame:\(sequence):\(rtpTs90k)")
+                    }
+                }
                 clearKeyFrameDropCount()
             }
             statsLock.withLock { stats in

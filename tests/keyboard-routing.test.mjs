@@ -723,3 +723,21 @@ test('a claimed Finder job does not block modifier release or further remote inp
   await wait(10);
   assert.deepEqual(take(),[]);
 });
+
+test('pending view admits a second display shortcut but no remote keys', t => {
+  let switching = false;
+  const {down,up,actions,sent,input} = setup(t, {
+    inputPaused: () => switching, switchingView: () => switching,
+    getDisplay: () => displays[Number(switching)],
+  });
+  down('ControlLeft',2); down('AltLeft',6); down('Digit2',6);
+  switching = true;
+  input.releaseForView();
+  up('Digit2',6); down('KeyA',6); up('KeyA',6);
+  down('Digit1',6); up('Digit1',6); up('AltLeft',2); up('ControlLeft');
+  assert.deepEqual(actions.map(a => a.display.id), ['b','a']);
+  assert.deepEqual(sent,[]);
+  switching = false;
+  down('KeyB'); up('KeyB');
+  assert.equal(sent[0].modifiers,0);
+});

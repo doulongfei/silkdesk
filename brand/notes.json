@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "修复 NetBird 等 VPN 正常收发数据时，管理网络误报「VPN 已变化」的问题。升级后若原隧道显示离线，请核对当前 VPN 地址，取消旧条目并重新勾选在线条目。原来指定过控制端 IP 的用户请核对限制。沿用原根证书。请在被控 Mac 旁结束传输后更新。",
-  "en": "Fixes false VPN change alerts during normal tunnel traffic. If a tunnel appears offline after updating, verify its address, deselect the old entry and select the current one. Review any controller IP restrictions. Keep your existing root certificate. Finish transfers before updating at the host."
+  "zh-Hans": "兼容的双屏切换沿用现有连接，确认新画面后恢复输入。VPN 的 HTTPS 自检不再要求本机通过隧道地址连接自己。保留当前根证书。请在被控 Mac 旁结束传输后更新，并刷新控制端网页。",
+  "en": "Compatible display switches reuse the connection and resume input after the new picture is confirmed. VPN HTTPS checks no longer require dialing the Mac’s own tunnel IP. Keep the current root certificate. Finish transfers, update at the Mac and reload the viewer."
 }

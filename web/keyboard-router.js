@@ -119,6 +119,23 @@ export function keyboardRouter({ state, keys, client, desktop, host, display, lo
       if (switcher.active()) suspend(event, 'Escape');
       else { suspend(event); keyTap('Escape'); }
     },
+    // During a view transition handle only local display chords. Never
+    // start remote chord timers, restore a wire modifier or transmit text.
+    switchOnly(event, code, down) {
+      const flags = physicalMask(event);
+      for (const side of suspended) {
+        if (!(flags & modifierBits[side]) || (!down && side === code)) suspended.delete(side);
+      }
+      consumed &= flags;
+      if (!down) local.delete(code);
+      if (panelOpen() || composing(event)) return;
+      event.preventDefault();
+      if (!down || event.repeat || protectedAlt(event, suspended, keys, mac)) return;
+      const action = shortcut(event, keys, host().displays || [], display?.()?.id, locked(), mac);
+      if (!action?.display) return;
+      local.add(code);
+      runShortcut(action);
+    },
     route, mapping: () => desktop() ? switcher.mapping() : null,
     flags: mask => normalizer.flags(mask) & ~consumed,
     resumePointer(event) {

@@ -61,6 +61,8 @@ extension HostController {
             "name": deviceName,
             "platform": "macos",
             "appSwitchAck": 1,
+            "fastDisplay": 1,
+            "vpnPath": req.directAccess?.network.hasPrefix("vpn ") == true,
             "transferProtocol": 1,
             "privacyScreen": media.privacy.installed,
             "url": access?.url.absoluteString as Any,
@@ -325,10 +327,14 @@ extension HostController {
                    let id = req.directAccess?.authID, sessionManager?.activity(id) != true {
                     throw PlatformError("Session expired.", status: 401)
                 }
+                let sequence = try JSONObject.optInt(body, "viewSequence")
+                if let sequence, !(1...Int(UInt32.max)).contains(sequence) {
+                    throw PlatformError("Invalid display sequence.", status: 400)
+                }
                 ok = try await media.switchDisplay(
                     sessionID: sessionID, displayID: targetDisplay,
                     maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,
-                    fps: fps, showCursor: showCursor
+                    fps: fps, showCursor: showCursor, sequence: sequence.map { UInt32($0) }
                 )
             } else {
                 ok = try await media.updateStream(

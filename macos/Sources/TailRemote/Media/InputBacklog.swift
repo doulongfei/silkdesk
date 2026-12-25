@@ -17,8 +17,10 @@ struct InputBacklog {
 
     mutating func accept(_ packet: Data) -> Result {
         guard !stopped else { return .ignored }
-        let hover = packet.count == 10 && packet.first == 1 && pressed.isEmpty
-        if hover && tailHover && !packets.isEmpty && packets.last?.dropFirst().first == packet.dropFirst().first {
+        let offset = packet.first == 10 && packet.count > 5 ? 5 : 0
+        let body = packet.dropFirst(offset)
+        let hover = body.count == 10 && body.first == 1 && pressed.isEmpty
+        if hover && tailHover && !packets.isEmpty && packets.last?.prefix(offset + 2) == packet.prefix(offset + 2) {
             packets[packets.count - 1] = packet
             coalesced += 1
             return .queued
@@ -28,10 +30,10 @@ struct InputBacklog {
             if hover { coalesced += 1; return .ignored }
             return invalidate()
         }
-        if packet.count == 11 {
-            let button = packet[packet.startIndex + 2]
-            if packet.first == 2 { pressed.insert(button) }
-            if packet.first == 3 { pressed.remove(button) }
+        if body.count == 11 {
+            let button = body[body.startIndex + 2]
+            if body.first == 2 { pressed.insert(button) }
+            if body.first == 3 { pressed.remove(button) }
         }
         tailHover = hover
         packets.append(packet)
@@ -72,5 +74,63 @@ enum StreamChange {
         guard current() else { return false }
         guard transport() else { retire(); return false }
         return true
+    }
+}
+
+// Input may arrive on either SCTP channel, including late unordered mouse
+// events. The reliable acknowledgement alone cannot fence those events.
+struct ViewFence {
+    private(set) var sequence: UInt32 = 0
+    private(set) var pending = false
+
+    mutating func begin(_ next: UInt32?) -> Bool {
+        guard let next else { return sequence == 0 }
+        guard next > sequence else { return false }
+        sequence = next
+        pending = true
+        return true
+    }
+
+    mutating func acknowledge(_ packet: Data, proof: UInt32?) -> Bool {
+        guard pending, let proof, packet == Data("view-ready:\(sequence):\(proof)".utf8) else { return false }
+        pending = false
+        return true
+    }
+
+    func acceptsClipboard(_ key: String, session: String) -> Bool {
+        !pending && key == (sequence == 0 ? session : "\(session)~\(sequence)")
+    }
+
+    func input(_ packet: Data) -> Data? {
+        guard !pending else { return nil }
+        if sequence == 0 { return packet.first == 10 ? nil : packet }
+        guard packet.count > 5, packet.first == 10,
+              packet.dropFirst().prefix(4).reduce(UInt32(0), { ($0 << 8) | UInt32($1) }) == sequence else { return nil }
+        return Data(packet.dropFirst(5))
+    }
+}
+
+// Mutated under stateLock. Only timestamps submitted after the new capture
+// source is installed qualify. Delayed VideoToolbox callbacks are unrelated.
+struct ViewFrames {
+    private(set) var sequence: UInt32 = 0
+    private var submitted = Set<UInt32>()
+    private(set) var proof: UInt32?
+
+    mutating func arm(_ value: UInt32) {
+        sequence = value
+        submitted.removeAll(keepingCapacity: true)
+        proof = nil
+    }
+
+    mutating func submit(_ stamp: UInt32) {
+        if sequence != 0 && proof == nil && submitted.count < 1024 { submitted.insert(stamp) }
+    }
+
+    mutating func sentKeyframe(_ stamp: UInt32) -> UInt32? {
+        guard proof == nil, submitted.contains(stamp) else { return nil }
+        submitted.removeAll(keepingCapacity: true)
+        proof = stamp
+        return sequence
     }
 }

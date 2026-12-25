@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/netip"
 	"os"
 	"regexp"
@@ -26,6 +27,7 @@ func (c config) prepare() (ingress, []byte, error) {
 	if c.Port < 1024 || c.Backend < 1024 || c.Port == c.Backend || len(c.Secret) != 64 || len(c.CIDRs) == 0 || len(c.CIDRs) > 128 || (c.Hostname != "" && !localName.MatchString(c.Hostname)) {
 		return g, nil, os.ErrInvalid
 	}
+	g.probes = make(map[netip.Addr]*probeInlet)
 	g.tunnels = make(map[netip.Addr]tunnelRule)
 	var names, listen []string
 	for _, cidr := range c.CIDRs {
@@ -40,6 +42,7 @@ func (c config) prepare() (ingress, []byte, error) {
 				return g, nil, os.ErrInvalid
 			}
 			g.tunnels[ip] = rule
+			g.probes[ip] = newInlet(net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, c.Port)))
 		} else if (!ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLoopback()) || !safeRange(p) {
 			return g, nil, os.ErrInvalid
 		}

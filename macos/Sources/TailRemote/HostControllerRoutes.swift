@@ -36,6 +36,7 @@ extension HostController {
         case ("GET", "/api/control-state"):
             return ["viewing": media.hasViewer(address: req.clientIP)]
         case ("POST", "/api/control-state"):
+            transfers.cancelPeer(req.clientIP)
             media.endViewers(address: req.clientIP)
             return ["viewing": false]
         case ("POST", "/api/update/install"):
@@ -60,6 +61,7 @@ extension HostController {
             "name": deviceName,
             "platform": "macos",
             "appSwitchAck": 1,
+            "transferProtocol": 1,
             "privacyScreen": media.privacy.installed,
             "url": access?.url.absoluteString as Any,
             "sameDevice": isSameDeviceRequest(req),

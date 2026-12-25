@@ -39,6 +39,7 @@ final class DirectSessionManager: @unchecked Sendable {
         var activity: Instant
         var seen: Instant
         var locked = false
+        var suspendTransfers = false
         var intent: PrivacyIntent = .disabled
         var lockedAt: Instant?
         var privacyDeadline: Instant?
@@ -146,6 +147,27 @@ final class DirectSessionManager: @unchecked Sendable {
         }
     }
 
+    // A transfer is scoped to one login, not to a display or to the rotating
+    // cookie. Looking it up never advances either presence or idle activity.
+    struct TransferAccess: Sendable {
+        let owner: UUID
+        let auth: UUID
+        let locked: Bool
+        let suspended: Bool
+    }
+
+    func transferAccess(auth: UUID? = nil, owner: UUID? = nil) -> TransferAccess? {
+        lock.withLock {
+            expire()
+            guard auth != nil || owner != nil,
+                  let s = sessions.values.first(where: {
+                      (auth == nil || $0.id == auth) && (owner == nil || $0.managementID == owner)
+                  }), !s.locked || s.kind != .invitation else { return nil }
+            return TransferAccess(owner: s.managementID, auth: s.id, locked: s.locked,
+                                  suspended: s.locked && (s.suspendTransfers || s.kind != .fixed))
+        }
+    }
+
     func privacyOwner(_ id: UUID) -> PrivacyOwner? {
         lock.withLock {
             expire()
@@ -228,20 +250,29 @@ final class DirectSessionManager: @unchecked Sendable {
         lock.withLock {
             expire()
             guard let key = sessions.first(where: { $0.value.managementID == id })?.key else { return }
-            if end { sessions.removeValue(forKey: key) } else { sessions[key]?.lock(at: clock()) }
+            if end { sessions.removeValue(forKey: key) } else {
+                sessions[key]?.suspendTransfers = true
+                sessions[key]?.lock(at: clock())
+            }
         }
     }
 
-    func lockLogin(_ id: UUID) {
+    func lockLogin(_ id: UUID, pauseTransfers: Bool = false) {
         lock.withLock {
-            if let key = sessions.first(where: { $0.value.id == id })?.key { sessions[key]?.lock(at: clock()) }
+            if let key = sessions.first(where: { $0.value.id == id })?.key {
+                if pauseTransfers { sessions[key]?.suspendTransfers = true }
+                sessions[key]?.lock(at: clock())
+            }
         }
     }
 
     func lockAll() {
         lock.withLock {
             expire()
-            for key in Array(sessions.keys) { sessions[key]?.lock(at: clock()) }
+            for key in Array(sessions.keys) {
+                sessions[key]?.suspendTransfers = true
+                sessions[key]?.lock(at: clock())
+            }
             invites.removeAll()
             copies.removeAll()
             temporary.clear()
@@ -368,6 +399,7 @@ final class DirectSessionManager: @unchecked Sendable {
             entry.seen = clock()
             entry.activity = entry.seen
             entry.locked = false
+            entry.suspendTransfers = false
             entry.lockedAt = nil
             entry.privacyDeadline = entry.intent == .disabled ? nil : entry.seen.advanced(by: .seconds(policy.grace))
             entry.streams.removeAll()

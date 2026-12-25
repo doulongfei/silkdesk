@@ -115,6 +115,16 @@ enum DirectNetwork {
         enumerateInterfaces(collectLinkLocal: false).active
     }
 
+    // The verified HTTPS socket determines the sole WebRTC host candidate.
+    // A missing or invalid gateway address can never fall back to default LAN.
+    static func mediaIP(access: DirectAccess?, hostHeader: String?, clientIP: String?) -> String? {
+        if let access, access.transport == .gateway || access.identity != nil {
+            guard access.identity != nil, GatewayAddress.parse(access.address) != nil else { return nil }
+            return access.address
+        }
+        return resolveHostIP(hostHeader: hostHeader, clientIP: clientIP)
+    }
+
     static func resolveHostIP(hostHeader: String?, clientIP: String?) -> String? {
         let lists = enumerateInterfaces(collectLinkLocal: true)
         return resolveHostIP(

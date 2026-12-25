@@ -125,6 +125,11 @@ final class GatewayCoordinator {
         host?.enforceDirectAccess(plan, manager: server.directSessions)
         guard !plan.addresses.isEmpty else {
             await server.stopGateway()
+            if interactive && !createKey && !rotating {
+                // An explicit revocation may leave only offline networks.
+                publish(nil, error: "No approved interface · 未匹配到已授权网络")
+                return
+            }
             throw LANHTTPS.Failure("No approved interface · 未匹配到已授权网络")
         }
         if let blockedReason { throw LANHTTPS.Failure(blockedReason) }

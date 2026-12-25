@@ -8,10 +8,17 @@ import (
 	"io"
 )
 
+type Tunnel struct {
+	Name    string
+	Index   uint32
+	Sources []string
+}
+
 type Listeners struct {
 	CIDRs    []string
 	Hostname string
 	Port     uint16
+	Tunnels  map[string]Tunnel
 }
 
 type Status struct {

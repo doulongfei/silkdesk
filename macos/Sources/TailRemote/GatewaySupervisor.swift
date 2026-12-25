@@ -3,10 +3,12 @@ import Security
 
 struct GatewayUpdate: Encodable, Sendable {
     let cidrs: [String]
+    let tunnels: [String: GatewayTunnel]
     let hostname: String
     let port: UInt16
     init(_ plan: GatewayPlan) {
         cidrs = plan.addresses.map(\.cidr)
+        tunnels = plan.tunnels
         hostname = plan.hostname
         port = plan.options.port
     }

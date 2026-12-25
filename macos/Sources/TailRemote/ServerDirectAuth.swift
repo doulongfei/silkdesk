@@ -78,7 +78,7 @@ extension HostHTTPServer {
                    (!plan.hostname.isEmpty && host.lowercased() == "\(plan.hostname):\(directConfig.port)"))) else {
                 return .error("Network not authorized.", status: 403)
             }
-            access = DirectAccess(transport: transport, address: localIP, network: row.network,
+            access = DirectAccess(transport: transport, address: localIP, network: row.scope,
                                   identity: plan.options.identity, authID: nil)
         }
         let mediaHost = access.identity != nil ? localIP : host

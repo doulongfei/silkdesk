@@ -96,14 +96,15 @@ final class LANNetworkCard {
         }
         let names = LANNames.names()
         func row(_ name: String, _ ip: String, _ info: String, _ color: NSColor) {
-            let text = HubTheme.makeLabel(names[name] ?? name, size: 12.5, weight: .medium)
+            let tunnel = VPNPolicy.tunnelName(name)
+            let text = HubTheme.makeLabel(tunnel ? "VPN" : (names[name] ?? name), size: 12.5, weight: .medium)
             text.lineBreakMode = .byTruncatingTail
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            let id = HubTheme.makeLabel(names[name] == nil ? "" : name, size: 11, color: .secondaryLabelColor)
+            let id = HubTheme.makeLabel(!tunnel && names[name] == nil ? "" : name, size: 11, color: .secondaryLabelColor)
             let address = HubTheme.makeLabel(ip, size: 12, monospaced: true, color: .secondaryLabelColor)
             let note = HubTheme.makeLabel(info, size: 12, color: color)
             let wifi = (names[name] ?? "").lowercased().contains("wi-fi")
-            let icon = HubTheme.makeSymbolView(wifi ? "wifi" : "network", size: 15, tint: .secondaryLabelColor)
+            let icon = HubTheme.makeSymbolView(tunnel ? "lock.shield" : (wifi ? "wifi" : "network"), size: 15, tint: .secondaryLabelColor)
             let stack = HubTheme.makeStack([icon, text, id, HubTheme.makeSpacer(), address, HubTheme.makeSpacer(minWidth: 10),
                                            HubTheme.makeDot(size: 6, color: color), note], orientation: .horizontal, alignment: .centerY, spacing: 8)
             rows.addArrangedSubview(stack)
@@ -116,12 +117,18 @@ final class LANNetworkCard {
             if let options {
                 let live = GatewayAddress.discover()
                 if gateway?.status == nil {
-                    for item in live where options.networks.contains(item.network) {
+                    for item in live where item.approved(by: options) != nil {
                         row(item.name, item.ip, lanText("未就绪", "Not ready"), .systemOrange)
                     }
                 }
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
                     row(live.first { $0.ip == ip }?.name ?? "LAN", ip, reason == "bind" ? lanText("端口占用", "Port busy") : reason, .systemOrange)
+                }
+                for key in (options.vpn ?? [:]).keys.sorted() where !live.contains(where: { $0.network == key }) {
+                    let parts = key.split(separator: " ")
+                    if parts.count == 4 {
+                        row(String(parts[1]), String(parts[2]), lanText("离线", "Offline"), .secondaryLabelColor)
+                    }
                 }
                 for key in options.networks where !live.contains(where: { $0.network == key }) {
                     let fields = key.split(separator: " ")

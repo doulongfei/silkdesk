@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.4.1/SilkDesk-1.4.1-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.4.1/SilkDesk-1.4.1-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,9 +13,9 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.4.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.1)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.5.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.5.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.4.1/SilkDesk-1.4.1-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.4.1/SilkDesk-1.4.1-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
@@ -55,9 +55,11 @@
 
 远程访达中复制文件后，点「下载」才会开始传输，文件夹以 ZIP 取回。浏览器无法直接把远程文件粘进本机资源管理器或访达。[查看快捷键、限制和验证方法](docs/Chrome-LAN.zh-CN.md#跨设备复制粘贴)
 
-### 把文件送到正在操作的 Mac
+### 切屏继续传，断网接着传
 
-将文件或文件夹拖进浏览器，选择桌面、下载目录或剪贴板。传输面板会显示进度，支持中途取消。浏览器界面内置中文等语言资源，使用局域网时也能直接加载。
+在受信任的 HTTPS 页面上传文件或文件夹，切换远程显示器、重建画面或普通锁定个人固定码会话，已登记的任务会继续。断网后保留原标签页，重连或解锁后自动核对进度并续传。需要停下时选「暂停」或「锁定并暂停传输」。切屏后若需粘贴到应用，请先确认目标窗口。
+
+从 Mac 取回大文件时，桌面 Chrome 可选「可续传下载」，一次保存一个文件或一个文件夹 ZIP。普通下载由浏览器管理。请在关页、刷新或升级主机前完成传输。[适用条件和断线验证](docs/Chrome-LAN.zh-CN.md#文件传输与断点续传)
 
 ## 三步开始使用
 

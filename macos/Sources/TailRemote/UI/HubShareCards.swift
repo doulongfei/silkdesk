@@ -629,7 +629,7 @@ final class DirectShareCard: NSObject {
             let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
                 ?? state.directInterfaces[0]
             selectedInterfaceAddress = selected.address
-            let label = LANNames.names()[selected.name]
+            let label = VPNPolicy.tunnelName(selected.name) ? nil : LANNames.names()[selected.name]
             interfaceLabel.stringValue = label.map { $0 + " · " + selected.name } ?? selected.label
             interfacePicker.customAccessibilityLabel = selected.label
             interfaceChevron.isHidden = state.directInterfaces.count <= 1

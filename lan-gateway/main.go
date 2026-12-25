@@ -58,7 +58,7 @@ func serve(in io.Reader, out io.Writer) string {
 	}
 	defer caddy.Stop()
 	service := supervisor{initial: c}
-	next := control.Listeners{CIDRs: c.CIDRs, Hostname: c.Hostname, Port: c.Port}
+	next := control.Listeners{CIDRs: c.CIDRs, Tunnels: c.Tunnels, Hostname: c.Hostname, Port: c.Port}
 	for {
 		status := service.apply(next)
 		if status.Error != "" {

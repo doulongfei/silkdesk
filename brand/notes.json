@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "在受信任的 HTTPS 页面传输文件，切屏和个人固定码会话普通锁定时，已登记的任务继续。断网后保留断点，在原页面重连或解锁后自动核对续传。桌面 Chrome 可选择「可续传下载」保存单个文件或文件夹 ZIP。应用焦点改变后需点击确认粘贴。保留签名、后台服务与 HTTPS 密钥存储。请先完成传输并退出远程会话，在被控 Mac 旁更新，再重新打开连接页。",
-  "en": "Registered file tasks continue through display changes and ordinary fixed-code locks. Reconnect or unlock in the same secure tab to resume from verified progress. Desktop Chrome can save a file or folder ZIP with Resumable download. Confirm paste after changing focus. Signing, background services and HTTPS key storage are unchanged. Finish transfers, end sessions, update at the Mac and reopen the viewer."
+  "zh-Hans": "自动 HTTPS 可同时使用局域网和 NetBird 等 VPN 的 IPv4 地址。VPN 默认关闭。在「管理网络」里勾选被控 Mac 的隧道，填写控制端的组网 IPv4 后应用。仅在校验通过的入口生成邀请，VPN 断开时保留其他已授权网络。沿用根证书、签名与后台服务。升级前请完成文件传输，保留本地操作手段。",
+  "en": "Use automatic HTTPS on LAN and VPN IPv4 addresses together. VPN access is off by default. In Networks, select the Mac’s tunnel and enter the controller’s VPN IPv4 address. Only verified endpoints offer invites. Other approved networks stay available when a tunnel disconnects. Existing root, signing and background services are retained. Finish file transfers and keep local access before updating."
 }

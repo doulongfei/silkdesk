@@ -126,45 +126,32 @@ final class LANHTTPSMenu: NSObject {
         }
         let previous = GatewayOptions.saved
         let alert = NSAlert()
-        alert.messageText = tr("Automatic LAN HTTPS · Caddy", "自动局域网 HTTPS · Caddy")
+        alert.messageText = tr("LAN / VPN · Automatic HTTPS", "LAN / VPN · 自动 HTTPS")
         alert.informativeText = tr(
-            "Select trusted networks only. Each entry matches the interface, subnet and router IP. Different Wi-Fi networks may share these values. Trust the exported root once per client. Dual mode accepts HTTP requests only from selected networks.",
-            "仅勾选可信网络。按网卡、子网和网关 IP 匹配，不同 Wi-Fi 可能具有相同参数。每台客户端需核对并信任一次根证书。双协议模式仅允许所选网络访问 HTTP。")
-        let port = NSTextField(string: String(previous?.port ?? LANHTTPS.saved?.port ?? 7445))
-        let only = NSButton(checkboxWithTitle: tr("HTTPS only · disable HTTP", "仅 HTTPS，关闭 HTTP 入口"), target: nil, action: nil)
-        only.state = (previous?.only ?? true) ? .on : .off
-        if previous == nil && GatewayViewModel.usingGateway { only.isEnabled = false }
-        let current = GatewayAddress.discover()
-        let networks = Set(current.map(\.network) + (previous?.networks ?? [])).sorted()
-        guard !networks.isEmpty else {
-            NSAlert(error: LANHTTPS.Failure(tr("No private IPv4 network", "未找到局域网 IPv4 网卡"))).runModal()
-            return
-        }
-        let stack = NSStackView(views: [NSTextField(labelWithString: tr("HTTPS port", "HTTPS 端口")), port, only])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 6
-        port.widthAnchor.constraint(equalToConstant: 120).isActive = true
-        let toggles = networks.map { name -> NSButton in
-            let online = current.contains { $0.network == name }
-            let label = name + (online ? "" : tr(" · offline", " · 离线"))
-            let button = NSButton(checkboxWithTitle: label, target: nil, action: nil)
-            button.state = previous?.networks.contains(name) == true ? .on : .off
-            stack.addArrangedSubview(button)
-            return button
-        }
-        stack.frame = NSRect(x: 0, y: 0, width: 400, height: 90 + toggles.count * 26)
-        alert.accessoryView = stack
+            "Only select trusted networks. LAN matches the interface, subnet and router. VPN access requires a controller address. Keep your existing root certificate.",
+            "仅勾选可信网络。局域网按网卡、子网和网关匹配。VPN 需指定允许访问的控制端。新增地址沿用原根证书。")
+        let picker = GatewayNetworkPicker(previous: previous, current: GatewayAddress.discover())
+        alert.accessoryView = picker.view()
         alert.addButton(withTitle: tr("Apply", "应用"))
         alert.addButton(withTitle: tr("Cancel", "取消"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let selected = zip(networks, toggles).compactMap { $0.1.state == .on ? $0.0 : nil }
-        guard let number = UInt16(port.stringValue), DirectNetworkConfig.isValidPort(number),
-              current.contains(where: { selected.contains($0.network) }) else {
-            NSAlert(error: LANHTTPS.Failure(tr("Select a current network and a valid port", "请选择当前网络并填写有效端口"))).runModal()
-            return
+        while alert.runModal() == .alertFirstButtonReturn {
+            do {
+                let options = try picker.selection()
+                if GatewayPlan.current(options).addresses.isEmpty {
+                    let warning = NSAlert()
+                    warning.messageText = tr("No selected network is online", "没有已选网络在线")
+                    warning.informativeText = tr("Applying will disconnect direct sessions until an approved network returns.",
+                                                 "应用后会断开直连会话，直到已授权的网络上线。")
+                    warning.addButton(withTitle: tr("Go back", "返回"))
+                    warning.addButton(withTitle: tr("Apply", "应用"))
+                    guard warning.runModal() == .alertSecondButtonReturn else { continue }
+                }
+                apply(options)
+                return
+            } catch {
+                NSAlert(error: error).runModal()
+            }
         }
-        apply(GatewayOptions(port: number, only: only.state == .on, networks: selected, identity: GatewayOptions.currentIdentity))
     }
 
     @objc private func rotateRoot() {
@@ -186,13 +173,14 @@ final class LANHTTPSMenu: NSObject {
     private func apply(_ options: GatewayOptions?) {
         guard !busy else { return }
         busy = true
+        let newIdentity = GatewayOptions.saved?.identity != options?.identity
         coordinator.apply(options) { [weak self] error in
             guard let self else { return }
             self.busy = false
             // Return to the direct-update queue before opening any modal UI.
             Task { @MainActor [weak self] in
                 if let error { NSAlert(error: error).runModal() }
-                else if let options, self?.coordinator.status?.plan.options == options { self?.exportRoot() }
+                else if newIdentity, let options, self?.coordinator.status?.plan.options == options { self?.exportRoot() }
             }
         }
     }
@@ -213,7 +201,7 @@ final class LANHTTPSMenu: NSObject {
     }
 
     func append(to menu: NSMenu) {
-        let title = tr("LAN HTTPS", "局域网 HTTPS")
+        let title = tr("LAN / VPN HTTPS", "LAN / VPN HTTPS")
         let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         let sub = NSMenu(title: title)
         item.submenu = sub

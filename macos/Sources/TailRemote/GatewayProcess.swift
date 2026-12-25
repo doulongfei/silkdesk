@@ -3,6 +3,7 @@ import Darwin
 
 struct GatewayLaunch: Encodable, Sendable {
     let cidrs: [String]
+    let tunnels: [String: GatewayTunnel]
     let hostname: String
     let port: UInt16
     let backend: UInt16

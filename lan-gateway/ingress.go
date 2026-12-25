@@ -20,6 +20,7 @@ var gateway atomic.Pointer[ingress]
 
 type ingress struct {
 	networks map[netip.Addr]netip.Prefix
+	tunnels  map[netip.Addr]tunnelRule
 	hostname string
 	port     uint16
 	proxy    *httputil.ReverseProxy
@@ -66,10 +67,9 @@ func (g ingress) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.H
 		return nil
 	}
 	addr := local.AddrPort().Addr().Unmap()
-	prefix, ok := g.networks[addr]
 	host, port, err := net.SplitHostPort(strings.ToLower(r.Host))
-	allowedName := host == addr.String() || (host != "" && host == g.hostname)
-	if !ok || !prefix.Contains(peer.Addr().Unmap()) || !allowedName || err != nil || port != strconv.Itoa(int(g.port)) ||
+	if err != nil || port != strconv.Itoa(int(g.port)) ||
+		!g.permits(addr, peer.Addr().Unmap(), host, r, tunnelActive) ||
 		(r.TLS.ServerName != "" && !strings.EqualFold(r.TLS.ServerName, host)) {
 		w.WriteHeader(http.StatusMisdirectedRequest)
 		return nil

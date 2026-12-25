@@ -143,3 +143,118 @@ final class ResumableTransferTests: XCTestCase {
         XCTAssertEqual(expired.status, 410)
     }
 }
+
+extension HostHTTPServerTests {
+    // Real loopback HTTP, not a direct call to the route. Exercise the
+    // streaming body limit, connection reset, response length and byte ranges.
+    func testResumableUploadAndDownloadOverHTTP() async throws {
+        let host = await MainActor.run { HostController() }
+        let base = uploads!.resolvingSymlinksInPath()
+        let grant = try await MainActor.run { try host.transfer.grants.issueFolder(base, session: "local") }
+        let instance = HostHTTPServer(webRoot: root, port: 0, handler: { await host.handle($0) },
+            createUpload: { _, _, _, _, _, _ in throw TransferAPI.invalid }, downloadLookup: { _ in nil })
+        let running = Task { try await instance.run() }
+        defer { running.cancel(); Task { await instance.stop() } }
+        try await instance.waitUntilListening()
+        let bound = await instance.listeningPort
+        let port = try XCTUnwrap(bound)
+        let authority = "127.0.0.1:\(port)"
+        let key = String(repeating: "f", count: 64)
+        let headers = ["Origin":"http://" + authority, "X-Transfer-Key":key, LocalKeyStore.headerName:instance.localKey]
+        var id = UUID().uuidString
+        func call(_ op: String, _ body: Data = Data(), fields: [String:String] = [:]) throws -> WireResponse {
+            let url = TransferAPI.prefix + op + "?task=" + id + "&start=0" + (["chunk","complete","status"].contains(op) ? "&item=0" : "")
+            return try request(url, method: ["range","status"].contains(op) ? "GET" : "POST",
+                headers: headers.merging(fields, uniquingKeysWith: { _, b in b }), body: body, on: port)
+        }
+        let bytes = payload(TransferAPI.block + 40000)
+        let create = try JSONSerialization.data(withJSONObject: ["destination":"folder","count":1,"total":bytes.count,"ticket":grant])
+        XCTAssertEqual(try call("create", create, fields:["Origin":"https://invalid.example"]).status, 403)
+        XCTAssertEqual(try call("create", create).status, 200)
+        let items = [TransferManifestItem(path:"sample.bin", directory:false, size:bytes.count)]
+        XCTAssertEqual(try call("manifest", JSONEncoder().encode(items)).status, 200)
+        XCTAssertEqual(try call("seal").status, 200)
+        var chain = ""
+        for offset in [0, TransferAPI.block] {
+            let data = bytes.subdata(in: offset..<min(offset + TransferAPI.block, bytes.count))
+            let sha = digest(data)
+            chain = digest(Data((chain + sha).utf8))
+            let fields = ["X-Transfer-Offset":String(offset), "X-Transfer-SHA256":sha, "X-Transfer-Chain":chain]
+            if offset > 0 {
+                let client = try TCPClient(port:port)
+                let lines = headers.merging(fields, uniquingKeysWith: { _, b in b }).map { "\($0.key): \($0.value)\r\n" }.joined()
+                try client.write("POST \(TransferAPI.prefix)chunk?task=\(id)&item=0 HTTP/1.1\r\nHost: \(authority)\r\n\(lines)Content-Length: \(data.count)\r\n\r\n")
+                try client.write(Data(data.prefix(1000)))
+                client.close(reset:true)
+                try await Task.sleep(for:.milliseconds(200))
+                XCTAssertEqual(try call("status").json["offset"] as? Int, offset)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: base.appendingPathComponent("sample.bin").path))
+            }
+            let reply = try call("chunk", data, fields:fields)
+            XCTAssertEqual(reply.status, 200)
+            XCTAssertEqual(reply.json["offset"] as? Int, offset + data.count)
+        }
+        let end = ["X-Transfer-Offset":String(bytes.count), "X-Transfer-Chain":chain]
+        XCTAssertEqual(try call("complete", fields:end).status, 200)
+        XCTAssertEqual(try call("complete", fields:end).status, 200)
+        XCTAssertEqual(try call("finish").status, 200)
+        let url = base.appendingPathComponent("sample.bin")
+        XCTAssertEqual(try digest(Data(contentsOf:url)), digest(bytes))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:base.path), ["sample.bin"])
+        let token = try await MainActor.run {
+            try XCTUnwrap(host.transfer.grants.issue([url], session:"local").first?["token"] as? String)
+        }
+        id = UUID().uuidString
+        let info = try call("create", JSONSerialization.data(withJSONObject: ["destination":"download","count":1,"total":0,"token":token]))
+        let etag = try XCTUnwrap(info.json["tag"] as? String)
+        XCTAssertEqual(try call("range", fields:["Range":"bytes=0-3","If-Range":"other"]).status, 412)
+        XCTAssertEqual(try call("range", fields:["Range":"bytes=45-9","If-Range":etag]).status, 416)
+        var received = Data()
+        for offset in [0, TransferAPI.block] {
+            let end = min(offset + TransferAPI.block, bytes.count) - 1
+            let response = try call("range", fields:["Range":"bytes=\(offset)-\(end)","If-Range":etag])
+            XCTAssertEqual(response.status, 206)
+            XCTAssertEqual(response.headers["content-range"], "bytes \(offset)-\(end)/\(bytes.count)")
+            XCTAssertEqual(response.headers["x-transfer-sha256"], digest(response.body))
+            received.append(response.body)
+        }
+        XCTAssertEqual(digest(received), digest(bytes))
+        XCTAssertEqual(try call("finish").status, 200)
+    }
+}
+
+extension ResumableTransferTests {
+    @MainActor
+    func testRevokedDragCannotReleaseAtTarget() async {
+        let geometry = NativeFileDrag.computeDragGeometry(normX:0.5, normY:0.5,
+            displayBounds:CGRect(x:0, y:0, width:1000, height:800), primaryDisplayHeight:800, steps:3)
+        var permitted = true, cancelled = false
+        var up: CGPoint?
+        let outcome = await NativeFileDrag.runEventSequence(geometry:geometry, postMouseEvent: { type, point, _ in
+            if type == .leftMouseUp { up = point }
+            return true
+        }, postCancelKey:{ cancelled = true }, waitForSessionStart:{ permitted = false; return true },
+            waitForSessionEnd:{ .copy }, stepDelayMs:0, settleBeforeDownMs:0, hoverBeforeUpMs:0, authorized:{ permitted })
+        XCTAssertEqual(outcome, .cancelled)
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(up, geometry.startCG)
+    }
+
+    func testRollbackVerifiesBytesBeforeRefreshingFileStamp() throws {
+        let dir = try TransferDirectory(scratch())
+        let url = dir.url.appendingPathComponent("partial")
+        let prefix = Data("prefix".utf8)
+        try Data("prefix-tail".utf8).write(to:url)
+        let handle = try FileHandle(forUpdating:url)
+        defer { try? handle.close() }
+        let item = TransferManifestItem(path:"a", directory:false, size:10)
+        var slot = TransferSlot(item:item, parent:dir, root:dir, name:"a")
+        slot.offset = prefix.count
+        slot.chain = digest(Data(digest(prefix).utf8))
+        let renewed = try slot.rollback(handle)
+        XCTAssertEqual(renewed.size, prefix.count)
+        try handle.seek(toOffset:0)
+        try handle.write(contentsOf:Data([0]))
+        XCTAssertThrowsError(try slot.rollback(handle))
+    }
+}

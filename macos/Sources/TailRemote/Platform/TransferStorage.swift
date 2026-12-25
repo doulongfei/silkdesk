@@ -177,6 +177,12 @@ struct TransferStamp: Sendable, Equatable {
     }
 }
 
+// A short write may change ctime even after truncate. Only trust a new
+// stamp when we independently verify the entire acknowledged prefix.
+struct RolledBackWrite: Error {
+    let stamp: TransferStamp
+}
+
 struct TransferSlot: Sendable {
     let item: TransferManifestItem
     let parent: TransferDirectory
@@ -187,6 +193,23 @@ struct TransferSlot: Sendable {
     var part: TransferPart?
     var stamp: TransferStamp?
     var receipt: String?
+
+    func rollback(_ handle: FileHandle) throws -> TransferStamp {
+        try handle.truncate(atOffset: UInt64(offset))
+        let restored = try TransferStamp(fd: handle.fileDescriptor)
+        guard restored.size == offset else { throw TransferAPI.corrupt }
+        try handle.seek(toOffset: 0)
+        var verified = ""
+        var remaining = offset
+        while remaining > 0 {
+            let count = min(remaining, TransferAPI.block)
+            guard let block = try handle.read(upToCount: count), block.count == count else { throw TransferAPI.corrupt }
+            verified = TransferAPI.hash(Data((verified + TransferAPI.hash(block)).utf8))
+            remaining -= count
+        }
+        guard verified == chain, try TransferStamp(fd: handle.fileDescriptor) == restored else { throw TransferAPI.corrupt }
+        return restored
+    }
 
     // The in-memory commitment is SHA256(previous hex || block SHA256 hex).
     // Never append unverified bytes or infer an offset from the file length.
@@ -228,8 +251,9 @@ struct TransferSlot: Sendable {
                 next.stamp = try TransferStamp(fd: file)
                 guard next.stamp?.size == next.offset else { throw TransferAPI.space }
             } catch {
-                try? handle.truncate(atOffset: UInt64(offset))
-                throw TransferAPI.space
+                guard part != nil else { throw TransferAPI.space }
+                guard let stamp = try? rollback(handle) else { throw TransferAPI.corrupt }
+                throw RolledBackWrite(stamp: stamp)
             }
         } else {
             try handle.synchronize()

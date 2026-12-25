@@ -345,7 +345,7 @@ final class DropTargetProbe {
         return child
     }
 
-    private nonisolated static func enclosingWindow(for element: AXUIElement) -> AXUIElement? {
+    nonisolated static func enclosingWindow(for element: AXUIElement) -> AXUIElement? {
         if axStringAttribute(element, kAXRoleAttribute) == kAXWindowRole {
             return element
         }

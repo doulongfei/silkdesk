@@ -15,9 +15,11 @@ const lost = () => { throw new TypeError('connection dropped'); };
 
 function fixture(t, before = () => {}, after = () => {}) {
   let login = 'login-1', session = 'screen-A', seq = 0;
-  const calls = [], slots = [], pages = [];
+  const calls = [], slots = [], pages = [], batches = new Map();
   let count = 0, sealed = false, delivered = false, active = 0, maximum = 0;
   async function send(job, op, options = {}) {
+    if (!batches.has(job.id)) batches.set(job.id, batches.size === 0 ? slots : []);
+    const rows = batches.get(job.id);
     const { query = {}, data, headers = {} } = options;
     const index = query.item;
     const call = { op, index, data, headers, login: job.login, key: job.key, session: query.session };
@@ -32,7 +34,7 @@ function fixture(t, before = () => {}, after = () => {}) {
     if (op === 'seal') sealed = reply.sealed = true;
     if (op === 'deliver') delivered = reply.delivered = true;
     if (index !== undefined) {
-      const slot = slots[index] ??= { offset: 0, chain: '', done: false };
+      const slot = rows[index] ??= { offset: 0, chain: '', done: false };
       if (op === 'chunk' || op === 'complete') {
         assert.equal(Number(headers['X-Transfer-Offset']), slot.offset);
         assert.equal(slot.done, false);
@@ -94,7 +96,7 @@ for (const op of ['chunk', 'complete', 'finish']) {
       if (drop && call.op === op) { drop = false; lost(); }
     });
     const job = f.add([file('a', BLOCK + 5)]);
-    await until(() => job.state === 'network');
+    if (op !== 'finish') await until(() => job.state === 'network');
     f.tasks.wake();
     f.tasks.wake();
     await until(() => job.state === 'done');
@@ -198,4 +200,52 @@ test('a different prefix or unknown receipt cannot be spliced into a task', asyn
   assert.equal(await verifyReplacement(item, new File(['zzz'], 'a', { lastModified: 5 })), false);
   assert.throws(() => reconcile(item, { offset: 3, chain: 'wrong', done: true }));
   assert.throws(() => reconcile(item, { offset: 4, chain, done: true }));
+});
+
+test('download creation response lost during lock uses resume and the same snapshot, never a second token', async t => {
+  const f = fixture(t, undefined, call => {
+    if (call.op === 'create') { f.tasks.setLocked(true); lost(); }
+  });
+  const job = f.add([{ size: 0 }], 'download', { token:'once', handle: { async createWritable() {
+    return { write: async () => {}, close: async () => {}, abort: async () => {} };
+  } } });
+  await until(() => job.state === 'unlock');
+  f.unlock();
+  await until(() => job.state === 'done');
+  assert.equal(f.calls.filter(c => c.op === 'create').length, 1);
+  assert.equal(f.calls.filter(c => c.op === 'resume').length, 1);
+  assert.equal(job.uploadedBytes, BLOCK + 5);
+});
+
+test('confirmation is consumed by pause or blur, not replayed by continue', async t => {
+  let waiting = true;
+  const f = fixture(t, call => {
+    if (call.op === 'status' && waiting) { waiting = false; f.tasks.pause(job); }
+  });
+  const job = f.add(undefined, 'clipboard', { interaction:-1 });
+  await until(() => job.state === 'ready');
+  await f.tasks.action(job);
+  await until(() => job.state === 'paused');
+  await f.tasks.action(job);
+  await until(() => job.state === 'ready');
+  assert.equal(f.calls.filter(c => c.op === 'deliver').length, 0);
+});
+
+test('explicit lock-and-pause blocks new chunks locally and revocation only cancels clipboard tasks', async t => {
+  let started = false;
+  const f = fixture(t, call => {
+    if (call.op === 'chunk' && !started) {
+      started = true;
+      f.tasks.setLocked(true, true);
+    }
+  });
+  const queued = f.add([file('a', BLOCK + 1)]);
+  const clip = f.add([file('b')], 'folder', { clipboardOrigin:true });
+  await until(() => queued.state === 'unlock');
+  f.tasks.policy(false, true);
+  assert.equal(f.tasks.jobs.has(clip.id), false);
+  assert.equal(f.tasks.jobs.has(queued.id), true);
+  f.unlock();
+  await until(() => queued.state === 'done');
+  assert.equal(queued.uploadedBytes, BLOCK + 1);
 });

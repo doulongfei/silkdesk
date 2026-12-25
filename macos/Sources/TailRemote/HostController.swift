@@ -95,7 +95,10 @@ final class HostController {
             self?.transfer.setWatching(count > 0)
         }
         engine.onCopyShortcut = { [weak self] in self?.transfer.copyShortcut() }
-        engine.onClipboardRevoked = { [weak self] id in self?.transfer.grants.revoke(id) }
+        engine.onClipboardRevoked = { [weak self] id in
+            self?.transfer.grants.revoke(id)
+            self?.transfers.retireGesture(id)
+        }
         transfer.onClipboardEvent = { [weak engine] frame in engine?.notifyClipboardChange(frame) }
         AppUpdater.shared.onStateChanged = { [weak engine] update in
             if let frame = BinaryControlFrame.encodeHostUpdate(from: update) {

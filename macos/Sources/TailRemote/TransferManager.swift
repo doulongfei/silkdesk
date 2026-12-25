@@ -36,6 +36,7 @@ struct TransferSpec: Decodable, Equatable {
     let path: String?
     let token: String?
     let sendOnly: Bool?
+    let focus: String?
     let drop: Drop?
 
     struct Drop: Decodable, Equatable {
@@ -86,6 +87,8 @@ final class TransferJob {
     var highWater = 0
     var revision: UInt32 = 0
     var focus: TransferFocus?
+    var gestureValid = false
+    var deliveryTask: Task<NativeFileDrag.DropOutcome, Never>?
     var delivered = false
     var delivering = false
     var finished = false
@@ -138,6 +141,7 @@ final class TransferJob {
     }
 
     func cancel() {
+        deliveryTask?.cancel()
         gate.withLock { $0 = false }
         let parts = slots.compactMap(\.part)
         HTTPFileIO.async { for part in parts { part.discard() } }
@@ -155,7 +159,9 @@ final class TransferManager {
 
     func add(_ job: TransferJob) throws {
         prune()
-        guard jobs[job.id] == nil, ended[job.id] == nil else { throw TransferAPI.interrupted }
+        guard jobs[job.id] == nil, ended[job.id] == nil else {
+            throw PlatformError("Transfer ended.", status: 410)
+        }
         let pending = jobs.values.filter { !$0.finished }
         guard pending.count < 32, pending.filter({ $0.owner == job.owner }).count < 12,
               pending.reduce(job.spec.count, { $0 + $1.spec.count }) <= 40000,
@@ -175,6 +181,14 @@ final class TransferManager {
             remove(id)
         }
         ended = ended.filter { $0.value.duration(to: now) < .seconds(1800) }
+    }
+
+    func retireGesture(_ session: String) {
+        for job in jobs.values where job.session == session {
+            job.gestureValid = false
+            job.focus = nil
+            job.deliveryTask?.cancel()
+        }
     }
 
     func cancelPeer(_ address: String?) {

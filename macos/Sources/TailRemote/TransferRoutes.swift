@@ -16,6 +16,13 @@ struct TransferFocus {
         self.window = window
         self.field = field
     }
+    func contains(_ point: CGPoint) -> Bool {
+        var element: AXUIElement?
+        let system = AXUIElementCreateSystemWide()
+        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &element) == .success,
+              let element, let target = DropTargetProbe.enclosingWindow(for: element) else { return false }
+        return CFEqual(target, window)
+    }
     func current() -> Bool {
         guard let now = TransferFocus() else { return false }
         return pid == now.pid && CFEqual(window, now.window) && CFEqual(field, now.field)
@@ -62,7 +69,7 @@ extension HostController {
         }
         transfers.prune()
         if op == "create" && transfers.jobs[id] == nil {
-            let session = try clipboardSession(req)
+            guard let session = try? clipboardSession(req) else { throw TransferAPI.denied }
             let spec = try JSONDecoder().decode(TransferSpec.self, from: req.body)
             try spec.validate()
             let job = TransferJob(id: id, spec: spec, owner: owner, session: session, key: key, manager: sessionManager)
@@ -74,7 +81,9 @@ extension HostController {
                 return try job.status(nil)
             } catch {
                 transfers.remove(id)
-                throw error
+                // No confirmed prefix exists. A consumed grant or changed
+                // origin must be explicitly selected again.
+                throw PlatformError("Select the original files or destination again.", status: 410)
             }
         }
         guard let job = transfers.jobs[id] else { throw PlatformError("Transfer expired.", status: 410) }
@@ -103,6 +112,7 @@ extension HostController {
         let index = req.query["item"].flatMap(Int.init)
         if op == "status" { return try job.status(index) }
         if op == "pause" {
+            job.deliveryTask?.cancel()
             job.paused = true
             job.focus = nil
             job.gate.withLock { $0 = false }
@@ -115,7 +125,7 @@ extension HostController {
         }
         if op == "manifest" || op == "seal" {
             if job.sealed { return try job.status(nil) }
-            guard try clipboardSession(req) == job.session, job.directory != nil else { throw TransferAPI.denied }
+            guard (try? clipboardSession(req)) == job.session, job.directory != nil else { throw TransferAPI.denied }
             return try await registerTransfer(req, job: job, seal: op == "seal")
         }
         guard job.sealed else { throw TransferAPI.denied }
@@ -151,8 +161,11 @@ extension HostController {
             return
         }
         if spec.destination == "clipboard" {
-            job.revision = transfer.revision
-            job.focus = TransferFocus()
+            if let gesture = transfer.grants.takeGesture(spec.focus, session: job.session) {
+                job.gestureValid = true
+                job.revision = gesture.revision
+                job.focus = gesture.focus
+            }
         }
         let folder = try spec.ticket.flatMap {
             try transfer.grants.upload(ticket: $0, session: job.session, transfer: transfer).folder
@@ -225,8 +238,14 @@ extension HostController {
         }
         let digest = req.transferHeaders["x-transfer-sha256"] ?? ""
         let chain = req.transferHeaders["x-transfer-chain"] ?? ""
-        let next = try await HTTPFileIO.run { [bytes] in
-            try original.apply(bytes: bytes, digest: digest, expected: chain, allowed: permit)
+        let next: TransferSlot
+        do {
+            next = try await HTTPFileIO.run { [bytes] in
+                try original.apply(bytes: bytes, digest: digest, expected: chain, allowed: permit)
+            }
+        } catch let rollback as RolledBackWrite {
+            job.slots[index].stamp = rollback.stamp
+            throw TransferAPI.space
         }
         // If pause or auth rotation raced a successful disk write, keep its
         // acknowledgement. A terminal cancellation always wins over a late write.
@@ -277,7 +296,7 @@ extension HostController {
         let manual = req.query["confirm"] == "1"
         let sendOnly = job.spec.sendOnly == true
         if !manual {
-            guard session == job.session, transfer.revision == job.revision,
+            guard job.gestureValid, session == job.session, transfer.revision == job.revision,
                   sendOnly || job.focus?.current() == true else { throw TransferAPI.interrupted }
         }
         var names = [String](), roots = Set<String>()
@@ -291,18 +310,39 @@ extension HostController {
         let files = try transfer.resolveClipboardFiles(names, stagingID: job.staging)
         guard files.count == names.count, job.allowed() else { throw TransferAPI.interrupted }
         job.delivering = true
-        defer { job.delivering = false }
-        if !manual, let drop = job.spec.drop, let display = media.clipboardDisplay(session) {
-            let result = await nativeFileDrag.performDropWithFallback(urls: files.map(\.url), at: drop.x,
-                                                                      normY: drop.y, displayID: display) { false }
-            guard result.dropped || result.pending else { throw TransferAPI.interrupted }
-            job.delivered = true
-            return try .json(["delivered": true, "pending": result.pending, "dropped": result.dropped])
+        defer { job.delivering = false; job.deliveryTask = nil }
+        let permitted: @MainActor () -> Bool = { [weak self, weak job] in
+            guard let self, let job, job.allowed(), job.loginState()?.locked != true,
+                  (try? self.clipboardSession(req)) == session else { return false }
+            return manual || (self.transfer.revision == job.revision &&
+                              (sendOnly || job.focus?.current() == true))
         }
+        if !manual, let drop = job.spec.drop {
+            guard let display = media.clipboardDisplay(session) else { throw TransferAPI.interrupted }
+            let point = DropTargetProbe.screenPoint(normX: drop.x, normY: drop.y, displayID: display)
+            let task = Task { @MainActor [weak self, weak job] () -> NativeFileDrag.DropOutcome in
+                guard let self, let job else { return .cancelled }
+                let result = await self.nativeFileDrag.performDropWithFallback(
+                    urls: files.map(\.url), at: drop.x, normY: drop.y, displayID: display,
+                    authorized: {
+                        permitted() && self.media.clipboardDisplay(session) == display &&
+                            job.focus?.contains(point) == true
+                    }, fallback: { false })
+                if result.pending { return .indeterminate }
+                return result.dropped ? .dropped : .rejected
+            }
+            job.deliveryTask = task
+            let outcome = await task.value
+            guard outcome == .dropped || outcome == .indeterminate else { throw TransferAPI.interrupted }
+            job.delivered = true
+            return try .json(["delivered": true, "pending": outcome == .indeterminate, "dropped": outcome == .dropped])
+        }
+        guard permitted() else { throw TransferAPI.interrupted }
         try transfer.writeClipboardFiles(files)
         job.delivered = true
         var pasted = false
-        if !sendOnly && CGPreflightPostEventAccess() {
+        if !sendOnly && CGPreflightPostEventAccess(), job.allowed(), job.loginState()?.locked != true,
+           (try? clipboardSession(req)) == session, manual || job.focus?.current() == true {
             let source = CGEventSource(stateID: .privateState)
             pasted = await DropTargetProbe.postCommandVPasteEvents(
                 makeKeyEvent: { CGEvent(keyboardEventSource: source, virtualKey: $0, keyDown: $1) },

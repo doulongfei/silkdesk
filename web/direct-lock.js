@@ -145,7 +145,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, te
     stop();
     document.body.classList.add('direct-locked');
     screen.showModal();
-    shutdown();
+    shutdown(manual && pauseTransfers);
     form.hidden = manual;
     if (!manual) el('lockCode').focus();
     timer = setInterval(inspect, 10000);

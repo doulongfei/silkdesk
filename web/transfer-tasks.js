@@ -20,7 +20,7 @@ async function request(job, op, { query = {}, headers = {}, data, signal = job.c
   const abort = () => scope.abort();
   signal.throwIfAborted();
   signal.addEventListener('abort', abort, { once: true });
-  const timer = setTimeout(abort, op === 'create' || op === 'seal' ? 120000 : 45000);
+  const timer = setTimeout(abort, ['chunk', 'range', 'create', 'seal'].includes(op) ? 240000 : 30000);
   try {
     const response = await fetch(url, {
       method: op === 'status' || op === 'range' ? 'GET' : 'POST',
@@ -68,7 +68,7 @@ export async function verifyReplacement(item, file) {
 // An acknowledged offset is trusted only if it represents either our known
 // prefix or the single outstanding block whose acknowledgement may be lost.
 export function reconcile(item, receipt) {
-  const next = receipt.offset === item.pending?.offset && receipt.chain === item.pending?.chain;
+  const next = !!item.pending && receipt.offset === item.pending?.offset && receipt.chain === item.pending?.chain;
   check(next || (receipt.offset === item.offset && receipt.chain === item.chain));
   check(typeof receipt.done === 'boolean' && (!receipt.done || receipt.offset === item.size));
   item.offset = receipt.offset;
@@ -90,9 +90,10 @@ export class TransferTasks {
     const now = performance.now();
     const job = {
       id: crypto.randomUUID(), key: newKey(), login: this.login(), session: options.sessionKey,
-      interaction: this.interaction(), destination, topLevelNames, targetLabel: options.targetLabel,
+      interaction: options.interaction ?? this.interaction(), destination, topLevelNames, targetLabel: options.targetLabel,
       items: items.map((row, index) => ({ ...row, index, offset: 0, chain: '', done: false })),
       totalBytes: items.reduce((sum, item) => sum + item.size, 0), uploadedBytes: 0, completedFiles: 0,
+      clipboardOrigin: options.clipboardOrigin || destination === 'clipboard',
       download: destination === 'download', handle: options.handle, sendOnly: !!options.sendOnly,
       state: 'preparing', controller: new AbortController(), retry: 0, registering: false,
       active: 0, nextItem: 0, lastSample: now, sampleBytes: 0, speedBps: 0, since: Date.now(),
@@ -100,7 +101,7 @@ export class TransferTasks {
     };
     const drop = options.autoPaste;
     job.spec = { destination, count: items.length, total: job.totalBytes, ticket: options.ticket,
-      path: options.destPath, sendOnly: job.sendOnly, token: options.token,
+      path: options.destPath, focus: options.focus, sendOnly: job.sendOnly, token: options.token,
       drop: drop ? { x: drop.x, y: drop.y } : undefined };
     this.jobs.set(job.id, job);
     this.publish();
@@ -110,11 +111,12 @@ export class TransferTasks {
 
   publish() { this.render(Array.from(this.jobs.values()), this.locked); }
 
-  setLocked(on) {
+  setLocked(on, suspend = false) {
     this.locked = on;
     for (const job of this.jobs.values()) {
-      job.safe = false;
+      job.safe = job.confirm = false;
       if (terminal.has(job.state)) continue;
+      if (on && suspend && !waiting.has(job.state)) this.wait(job, 'unlock');
       if (on && job.state === 'network') this.wait(job, 'unlock');
       if (!on && job.login !== this.login()) {
         job.rotate = true;
@@ -124,8 +126,15 @@ export class TransferTasks {
     this.publish();
   }
 
+  policy(send, receive) {
+    this.invalidateGesture();
+    for (const job of this.jobs.values()) {
+      if ((!send && job.clipboardOrigin) || (!receive && job.download)) this.cancel(job);
+    }
+  }
+
   invalidateGesture() {
-    for (const job of this.jobs.values()) job.safe = false;
+    for (const job of this.jobs.values()) job.safe = job.confirm = false;
   }
 
   wake() {
@@ -137,7 +146,7 @@ export class TransferTasks {
 
   wait(job, state) {
     clearTimeout(job.timer);
-    job.safe = false;
+    job.safe = job.confirm = false;
     job.state = state;
     job.controller.abort();
     this.publish();
@@ -191,8 +200,9 @@ export class TransferTasks {
       try {
         const handle = await window.showSaveFilePicker({ suggestedName: job.topLevelNames[0].name });
         if (job.state !== 'save' || this.locked) return;
+        void job.writer?.abort().catch(() => {});
         job.handle = handle;
-        job.uploadedBytes = 0;
+        job.uploadedBytes = job.sampleBytes = 0;
         job.writer = null;
       } catch { return; }
     } else if (!waiting.has(job.state)) return this.pause(job);
@@ -205,6 +215,7 @@ export class TransferTasks {
       this.wait(job, 'cancelled');
       void job.writer?.abort().catch(() => {});
       if (job.key) {
+        job.login = this.login() || job.login;
         void this.send(job, 'cancel', { keepalive: exiting, signal: AbortSignal.timeout(5000) }).catch(() => {});
       }
     }
@@ -228,7 +239,12 @@ export class TransferTasks {
     if (status === 'save' || status === 'source') return this.wait(job, status);
     if (status === 507 || status === 424) return this.wait(job, status === 507 ? 'space' : 'target');
     if (this.locked || status === 423) return this.wait(job, 'unlock');
-    if (status === 401 && job.login === this.login() && job.retry > 2) return this.wait(job, 'unlock');
+    if (status === 401 && job.login === this.login() && job.retry > 2) {
+      this.wait(job, 'expired');
+      void job.writer?.abort().catch(() => {});
+      this.release(job);
+      return;
+    }
     this.wait(job, 'network');
     const seconds = Math.max(error.retry || 0, Math.min(15, 2 ** Math.min(4, job.retry++)) * (0.9 + this.random() * 0.2));
     job.timer = setTimeout(() => this.retryNow(job), seconds * 1000);
@@ -242,23 +258,32 @@ export class TransferTasks {
   // Registration is independent of the two data slots. Every accepted batch
   // includes its queued siblings. No UI reset is able to abort sealed bytes.
   pump() {
-    for (const job of this.jobs.values()) {
-      if (waiting.has(job.state) || terminal.has(job.state) || job.registering) continue;
-      if (!job.sealed || job.checking) {
-        if (!job.active) this.run(job, null);
-        continue;
-      }
-      if (this.workers >= 2) continue;
+    const rows = Array.from(this.jobs.values());
+    const runnable = job => !waiting.has(job.state) && !terminal.has(job.state) && !job.registering;
+    for (const job of rows) {
+      if (runnable(job) && !job.active && (!job.sealed || job.checking)) this.run(job, null);
+    }
+    // Round-robin across batches at block boundaries. A large file must
+    // never let later sealed batches expire while occupying both slots.
+    let idle = 0;
+    while (this.workers < 2 && idle < rows.length) {
+      const index = (this.cursor || 0) % rows.length;
+      const job = rows[index];
+      this.cursor = index + 1;
+      idle++;
+      if (!runnable(job) || !job.sealed || job.checking || job.active >= 2) continue;
       if (job.completedFiles === job.items.length) {
         if (!job.active) this.run(job, 'finish');
         continue;
       }
-      while (this.workers < 2 && job.active < 2) {
-        while (job.nextItem < job.items.length && job.items[job.nextItem].done) job.nextItem++;
-        const item = job.items[job.nextItem++];
-        if (!item) break;
-        this.run(job, item);
-      }
+      while (job.nextItem < job.items.length && job.items[job.nextItem].done) job.nextItem++;
+      let indexInBatch = job.nextItem;
+      while (indexInBatch < job.items.length && (job.items[indexInBatch].busy || job.items[indexInBatch].done)) indexInBatch++;
+      const item = job.items[indexInBatch];
+      if (!item) continue;
+      item.busy = true;
+      this.run(job, item);
+      idle = 0;
     }
   }
 
@@ -279,16 +304,30 @@ export class TransferTasks {
       this.fail(job, error);
     }).finally(() => {
       if (registration) job.registering = false;
-      else { job.active--; this.workers--; }
+      else {
+        if (item !== 'finish') item.busy = false;
+        job.active--;
+        this.workers--;
+      }
       this.pump();
     });
+  }
+
+  created(job, state) {
+    job.created = true;
+    if (job.download) {
+      check(state.sealed && Number.isSafeInteger(state.size) && state.size >= 0 && state.tag);
+      job.sealed = true;
+      job.tag = state.tag;
+      job.totalBytes = job.items[0].size = state.size;
+    }
   }
 
   async prepare(job, signal) {
     const query = { session: job.session };
     await job.pauseRequest;
     signal.throwIfAborted();
-    if (job.rotate && job.created) {
+    if (job.rotate && job.createSent) {
       job.login = this.login();
       job.nextKey ||= newKey();
       const state = await this.send(job, 'resume', { headers: { 'X-Transfer-Next': job.nextKey }, signal });
@@ -296,6 +335,7 @@ export class TransferTasks {
       job.key = job.nextKey;
       job.nextKey = null;
       job.rotate = job.needResume = false;
+      if (!job.created) this.created(job, state);
       job.delivered ||= state.delivered;
     } else if (job.needResume) {
       await this.send(job, 'resume', { signal });
@@ -305,15 +345,10 @@ export class TransferTasks {
     if (!job.created) {
       job.login = this.login();
       job.rotate = false;
+      job.createSent = true;
       const state = await this.send(job, 'create', { query, data: job.spec, signal });
       signal.throwIfAborted();
-      job.created = true;
-      if (job.download) {
-        check(state.sealed && Number.isSafeInteger(state.size) && state.size >= 0 && state.tag);
-        job.sealed = true;
-        job.tag = state.tag;
-        job.totalBytes = job.items[0].size = state.size;
-      }
+      this.created(job, state);
     }
     if (!job.sealed) {
       for (let i = 0; i < job.items.length; i += 128) {
@@ -350,8 +385,10 @@ export class TransferTasks {
       job.lastSample = now;
       job.sampleBytes = job.uploadedBytes;
     }
-    job.since = Date.now();
-    job.retry = 0;
+    if (bytes || completed) {
+      job.since = Date.now();
+      job.retry = 0;
+    }
     this.publish();
   }
 
@@ -368,7 +405,7 @@ export class TransferTasks {
       signal.throwIfAborted();
       accept(state);
     }
-    while (item.offset < item.size) {
+    if (item.offset < item.size) {
       signal.throwIfAborted();
       const bytes = await read(item, item.offset);
       const digest = await hash(bytes);
@@ -381,6 +418,7 @@ export class TransferTasks {
       signal.throwIfAborted();
       check(receipt.offset === item.pending.offset);
       accept(receipt);
+      if (item.offset < item.size) return;
     }
     if (item.done) return;
     signal.throwIfAborted();
@@ -398,7 +436,7 @@ export class TransferTasks {
       catch { throw failure('save'); }
       if (job.state === 'cancelled') await job.writer.abort();
     }
-    while (job.uploadedBytes < job.totalBytes) {
+    if (job.uploadedBytes < job.totalBytes) {
       signal.throwIfAborted();
       const start = job.uploadedBytes, end = Math.min(start + BLOCK, job.totalBytes) - 1;
       const data = await this.send(job, 'range', { signal, headers: { Range: 'bytes=' + start + '-' + end, 'If-Range': job.tag } });
@@ -406,6 +444,7 @@ export class TransferTasks {
       try { await job.writer.write({ type: 'write', position: start, data }); }
       catch { throw failure('save'); }
       this.progress(job, data.byteLength, false);
+      if (job.uploadedBytes < job.totalBytes) return;
     }
     signal.throwIfAborted();
     job.closing = true;
@@ -438,8 +477,9 @@ export class TransferTasks {
       }
     }
     signal.throwIfAborted();
-    await this.send(job, 'finish', { signal });
-    signal.throwIfAborted();
+    // Per-file receipts, confirmed delivery or local close already committed
+    // all user-visible effects. Losing the cleanup reply cannot undo them.
+    void this.send(job, 'finish', { signal: AbortSignal.timeout(10000) }).catch(() => {});
     job.state = 'done';
     this.release(job);
     this.publish();

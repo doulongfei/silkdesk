@@ -42,7 +42,7 @@ async function imageRequest(url, { signal, loginID }, blob) {
 
 export function installClipboard({
   getCurrent, getLoginID = () => undefined, getHost, showTransferToast, hideTransferToast,
-  showClipboardSurface, restoreStageFocus, uploadFiles, onLocalPaste, cancelFileJobs, managedDownload,
+  showClipboardSurface, restoreStageFocus, uploadFiles, onLocalPaste, cancelFileJobs, managedDownload, onFilePolicy,
 }) {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(prefKey)); } catch {}
@@ -106,12 +106,14 @@ export function installClipboard({
     try { value = JSON.parse(event.newValue); } catch { return; }
     resetSession();
     prefs = settings(value);
+    onFilePolicy?.(canSend('files'), receiving() && prefs.files);
     onPreferences?.(prefs);
   });
 
   function configure(change) {
     resetSession();
     prefs = settings({ ...prefs, ...change });
+    onFilePolicy?.(canSend('files'), receiving() && prefs.files);
     try { localStorage.setItem(prefKey, JSON.stringify(prefs)); } catch {}
   }
 
@@ -281,7 +283,7 @@ export function installClipboard({
     });
   }
 
-  async function syncClipboardBeforePaste(payload, { force = false, plain = false, sendOnly = false, signal, keepAlive, releaseInput } = {}) {
+  async function syncClipboardBeforePaste(payload, { force = false, plain = false, sendOnly = false, signal, keepAlive, releaseInput, interaction } = {}) {
     if (!activeSessionKey() || signal?.aborted) return false;
     const ctx = context(signal, 0);
     try {
@@ -347,7 +349,7 @@ export function installClipboard({
         if (plain || !canSend('files')) throw Error(t('clip.disabled'));
         if (data.kind === 'image') data = { kind: 'files', files: [new File([data.blob], 'clipboard.png', { type: 'image/png' })] };
         owner = null;
-        const result = await uploadFiles(data, { ...ctx, keepAlive, sendOnly, releaseInput, mac: mac() });
+        const result = await uploadFiles(data, { ...ctx, keepAlive, sendOnly, releaseInput, interaction, mac: mac() });
         ctx.check();
         return result || false;
       } else if (data.kind === 'image') {

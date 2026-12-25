@@ -377,12 +377,12 @@ function startViewer() {
       video.volume = previousVolume;
     }
     video.style.visibility = on || getCurrent()?.waitingForScreen ? 'hidden' : '';
-  }, shutdown() {
+  }, shutdown(suspend) {
     beginSelection();
     panels?.closePanel();
     session.setSuppressAutoReconnect(true);
     void capture.release(true).catch(() => {});
-    transfer?.setLocked(true);
+    transfer?.setLocked(true, suspend);
     transfer?.resetSession();
     session.stopSession({ deleteRemote: false });
     video.pause();

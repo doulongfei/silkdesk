@@ -211,6 +211,12 @@ extension HostHTTPServer {
             let bound = directSessions.authenticated(cookieValue, access: access, peer: peerIP)
             let state = directSessions.state(cookieValue, access: access, peer: peerIP,
                                              heartbeat: request.path == "/api/session-lease")
+            if let state, state.locked, request.path == "/api/session-lock", request.method == "POST",
+               request.query["pauseTransfers"] == "1", headers["x-login-id"] == state.id.uuidString,
+               originMatches(headers["origin"], expected: origin) {
+                directSessions.lockLogin(state.id, pauseTransfers: true)
+                return HostResponse(status: 204, headers: ["cache-control": "no-store"])
+            }
             if let state, state.locked, TransferAPI.whileLocked(request.method, request.path),
                headers["x-login-id"] == state.id.uuidString,
                directSessions.transferAccess(auth: state.id) != nil {

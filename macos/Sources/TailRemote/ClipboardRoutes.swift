@@ -39,12 +39,19 @@ extension HostController {
             throw ClipboardContent.changed
         }
         switch (req.method, req.path) {
+        case ("POST", "/api/clipboard/focus"):
+            let focus = transfer.grants.capture(session: session, revision: revision, focus: TransferFocus())
+            return try .json(["kind": "clipboard", "focus": focus])
         case ("POST", "/api/clipboard/target"):
+            let focus = req.query["task"] == "1" ? TransferFocus() : nil
             guard let display = media.clipboardDisplay(session) else { throw ClipboardContent.changed }
             let url = await DropTargetProbe.focusedFinderFolder(display: display)
             _ = try clipboardSession(req)
             guard media.clipboardDisplay(session) == display else { throw ClipboardContent.changed }
-            guard let url else { return try .json(["kind": "clipboard"]) }
+            guard let url else {
+                let gesture = transfer.grants.capture(session: session, revision: revision, focus: focus)
+                return try .json(["kind": "clipboard", "focus": gesture])
+            }
             let ticket = try transfer.grants.issueFolder(url, session: session)
             return try .json(["kind": "folder", "ticket": ticket, "label": url.lastPathComponent])
         case ("POST", "/api/clipboard/upload"):

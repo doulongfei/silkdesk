@@ -137,7 +137,7 @@ final class LANHTTPSMenu: NSObject {
         while alert.runModal() == .alertFirstButtonReturn {
             do {
                 let options = try picker.selection()
-                if options.delegatedVPN?.contains(where: { previous?.vpn?[$0] != nil }) == true {
+                if options.needsDelegationConfirmation(previous: previous) {
                     let confirm = NSAlert()
                     confirm.messageText = tr("Remove the additional IP restriction?", "移除额外的 IP 限制？")
                     confirm.informativeText = tr("All peers allowed by the VPN can reach the login page. Review the VPN rules first.",

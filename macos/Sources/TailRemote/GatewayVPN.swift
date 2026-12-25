@@ -89,6 +89,19 @@ enum VPNPolicy {
     }
 }
 
+extension GatewayOptions {
+    // A new link must be selected explicitly. If a previous identity at this
+    // endpoint had a list, require confirmation before delegating to the VPN.
+    func needsDelegationConfirmation(previous: Self?) -> Bool {
+        guard let previous, let restricted = previous.vpn else { return false }
+        return (delegatedVPN ?? []).contains { key in
+            guard previous.delegatedVPN?.contains(key) != true else { return false }
+            let endpoint = key.split(separator: " ").prefix(3)
+            return restricted.keys.contains { $0.split(separator: " ").prefix(3).elementsEqual(endpoint) }
+        }
+    }
+}
+
 extension GatewayAddress {
     var isVPN: Bool { interfaceIndex != 0 }
     var binding: String {

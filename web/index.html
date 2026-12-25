@@ -74,6 +74,7 @@
         </aside>
         <div id="transferToast" hidden role="status" aria-live="polite">
           <span id="transferToastText"></span>
+          <button type="button" id="transferSave" hidden data-i18n="task.download">Resumable download</button>
           <button type="button" id="transferToastAction" hidden></button>
           <button type="button" id="transferToastDismiss" aria-label="Dismiss" data-i18n-aria="toast.dismiss">×</button>
         </div>
@@ -141,6 +142,7 @@
           <rect x="15" y="23" width="22" height="16" rx="3" stroke="#76bfff" stroke-width="2.5"/>
         </svg>
         <h2 id="lockedTitle" data-i18n="lock.title">Remote session locked</h2>
+        <p id="lockTransfers" hidden></p>
         <p id="lockHint" data-i18n="lock.hint">Enter your SilkDesk passcode, not your macOS password.</p>
         <button id="lockRetry" type="button" hidden data-i18n="lock.retry">Retry lock</button>
         <form id="lockForm">
@@ -156,7 +158,7 @@
           <div class="connectionBrand">
             <img src="/icon.svg" alt="" width="24" height="24" />
             <span>SilkDesk</span>
-            <a class="sourceLink" href="https://github.com/doulongfei/silkdesk/tree/v1.4.1" target="_blank" rel="noopener noreferrer">Source · AGPLv3</a>
+            <a class="sourceLink" href="https://github.com/doulongfei/silkdesk/tree/v1.5.0" target="_blank" rel="noopener noreferrer">Source · AGPLv3</a>
           </div>
           <div class="connectionBadge" aria-hidden="true">
             <div class="spinner"></div>
@@ -274,6 +276,7 @@
         </button>
         <span class="divider" aria-hidden="true"></span>
         <button id="logoutDirect" type="button" hidden data-i18n="lock.logout">Sign out</button>
+        <button id="lockPause" type="button" hidden data-i18n="task.lockPause">Lock and pause transfers</button>
         <button id="lockDirect" type="button" hidden data-i18n="lock.now">Lock</button>
         <button id="full" aria-label="Toggle full screen" data-i18n-aria="toolbar.fullscreenAria">
           <svg class="icon icon-enter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

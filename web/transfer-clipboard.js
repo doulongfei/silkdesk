@@ -42,7 +42,7 @@ async function imageRequest(url, { signal, loginID }, blob) {
 
 export function installClipboard({
   getCurrent, getLoginID = () => undefined, getHost, showTransferToast, hideTransferToast,
-  showClipboardSurface, restoreStageFocus, uploadFiles, onLocalPaste, cancelFileJobs,
+  showClipboardSurface, restoreStageFocus, uploadFiles, onLocalPaste, cancelFileJobs, managedDownload,
 }) {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(prefKey)); } catch {}
@@ -375,6 +375,11 @@ export function installClipboard({
       : t('transfer.fileCount', { count: list.length });
     hint(label, {
       actionLabel: t('transfer.download'), autoHideMs: 12000,
+      save: list.length === 1 && managedDownload?.available() ? () => {
+        if (!valid()) return;
+        hideTransferToast?.();
+        void managedDownload.save(list[0], ctx.sessionKey, ctx.loginID);
+      } : null,
       onAction() {
         hideTransferToast?.();
         if (!valid()) return;

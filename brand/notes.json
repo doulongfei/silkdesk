@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "优化从本机向远程 Mac 粘贴文件。可识别的访达窗口直接接收文件，其他应用沿用系统粘贴。支持多选和目录，浏览器只给出文件名时可选择或拖入原文件。传输队列支持取消和重试明确失败的项目。沿用原签名和 HTTPS 密钥存储。请结束远程会话，在被控 Mac 旁更新，重新打开浏览器连接。",
-  "en": "Paste files and folders into the focused Finder window. Other apps use native paste. Choose or drag the originals when the browser supplies only names. Cancel transfers or retry confirmed failures in the queue. Signing and HTTPS key storage are unchanged. End remote sessions, update at the Mac and reopen the viewer."
+  "zh-Hans": "在受信任的 HTTPS 页面传输文件，切屏和个人固定码会话普通锁定时，已登记的任务继续。断网后保留断点，在原页面重连或解锁后自动核对续传。桌面 Chrome 可选择「可续传下载」保存单个文件或文件夹 ZIP。应用焦点改变后需点击确认粘贴。保留签名、后台服务与 HTTPS 密钥存储。请先完成传输并退出远程会话，在被控 Mac 旁更新，再重新打开连接页。",
+  "en": "Registered file tasks continue through display changes and ordinary fixed-code locks. Reconnect or unlock in the same secure tab to resume from verified progress. Desktop Chrome can save a file or folder ZIP with Resumable download. Confirm paste after changing focus. Signing, background services and HTTPS key storage are unchanged. Finish transfers, end sessions, update at the Mac and reopen the viewer."
 }

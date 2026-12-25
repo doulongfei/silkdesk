@@ -1,3 +1,4 @@
+import { TransferTasks, supportsTasks } from './transfer-tasks.js';
 import { api } from './api.js';
 import { t } from './i18n.js';
 import { installClipboard } from './transfer-clipboard.js';
@@ -133,6 +134,8 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
   function hideTransferToast({ restoreFocus = false } = {}) {
     const active = document.activeElement;
     const toast = $('transferToast');
+    const save = $('transferSave');
+    if (save) { save.hidden = true; save.onclick = null; }
     const hadToastFocus = Boolean(restoreFocus && active && toast?.contains?.(active));
     clearClipboardSurface();
     clearTimeout(toastTimer);
@@ -148,7 +151,9 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
     if (hadToastFocus) restoreToastFocus();
   }
 
-  function showTransferToast(text, { actionLabel, onAction, autoHideMs } = {}) {
+  function showTransferToast(text, { actionLabel, onAction, autoHideMs, save } = {}) {
+    const saveButton = $('transferSave');
+    if (saveButton) { saveButton.hidden = !save; saveButton.onclick = save || null; }
     clearClipboardSurface();
     clearTimeout(toastTimer);
     clearTimeout(toastHideTimer);
@@ -271,6 +276,19 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
     getCurrent, getLoginID, getHost, getHostName,
     onLocalPaste,
     cancelFileJobs: () => enqueueDropJob.cancelPastes(),
+    managedDownload: {
+      available: () => supportsTasks(getHost()) && typeof window.showSaveFilePicker === 'function',
+      async save(file, sessionKey, loginID) {
+        try {
+          const handle = await window.showSaveFilePicker({ suggestedName: file.name });
+          if (getCurrent()?.id !== sessionKey || getLoginID() !== loginID || !clipboard.receiving() ||
+              !clipboard.preferences().files) return;
+          tasks.add([{ size: file.size }], [{ name: file.name }], 'download', { sessionKey, handle, token: file.token });
+        } catch (error) {
+          if (error.name !== 'AbortError') showTransferToast(t('task.save'), { autoHideMs: 4000 });
+        }
+      },
+    },
     async uploadFiles(payload, options) {
       const { mac, sendOnly, signal, keepAlive, check } = options;
       // Resolve the keyboard target once, before directory enumeration or
@@ -308,6 +326,13 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
       check();
       const { items, topLevelNames } = selection;
       if (!items.length) throw Error(t('clip.scanFailed'));
+      if (mac && supportsTasks(getHost())) {
+        options.releaseInput?.();
+        tasks.add(items, topLevelNames, target.kind, {
+          sessionKey: options.sessionKey, ticket: target.ticket, targetLabel: target.label, sendOnly,
+        });
+        return { handled: true };
+      }
       if (direct) options.releaseInput?.();
       const done = await enqueueDropJob(items, topLevelNames, target.kind, {
         ...options, uploadURL, targetLabel: target.label, pasteJob: true,
@@ -322,6 +347,22 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
   });
   const enqueueDropJob = createTransferQueue(showTransferToast, (files, autoPaste, options) =>
     clipboard.commitDroppedFiles(files, autoPaste, stageInteractionSeq, options), getHost);
+  const tasks = new TransferTasks({
+    current: () => getCurrent()?.id, login: getLoginID,
+    interaction: () => stageInteractionSeq,
+    canSend: () => !document.hidden && document.hasFocus?.() !== false && clipboard.canSend('files'),
+    render: enqueueDropJob.renderTasks,
+    notify: name => showTransferToast(t('task.' + name), { autoHideMs: 4500 }),
+  });
+  tasks.sourcePrompt = t('task.confirmSource');
+  window.addEventListener('blur', () => tasks.invalidateGesture());
+  window.addEventListener('online', () => tasks.wake());
+  window.addEventListener('pageshow', () => tasks.wake());
+  window.addEventListener('pagehide', event => { if (!event.persisted) tasks.cancelAll(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) tasks.invalidateGesture();
+    else tasks.wake();
+  });
   let enumeration = new AbortController();
   function cancelTransfers() {
     clipboard.cancelPending();
@@ -702,7 +743,13 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
       showTransferToast(t('clip.disabled'), { autoHideMs: 3500 });
       return;
     }
-    enqueueDropJob(items, topLevelNames, destination, { ...jobOpts, sessionKey: dropSessionKey, loginID });
+    if (supportsTasks(getHost())) {
+      tasks.add(items, topLevelNames, destination, {
+        ...jobOpts, sessionKey: dropSessionKey, sendOnly: destination === 'clipboard' && !jobOpts.autoPaste,
+      });
+    } else {
+      enqueueDropJob(items, topLevelNames, destination, { ...jobOpts, sessionKey: dropSessionKey, loginID });
+    }
     if (destination === 'clipboard') {
       stage.focus({ preventScroll: true });
     }
@@ -713,8 +760,9 @@ export function installTransfer({ stage, zoom, getCurrent, getHost, getLoginID =
       showTransferToast(text, typeof opts === 'number' ? { autoHideMs: opts } : (opts || {})),
     clipboard,
     hideToast: hideTransferToast,
-    resetSession(options) { cancelTransfers(); clipboard.resetSession(options); },
-    cancelTransfers,
+    resetSession(options) { tasks.invalidateGesture(); cancelTransfers(); clipboard.resetSession(options); },
+    setLocked(on) { tasks.setLocked(on); },
+    cancelTransfers() { tasks.cancelAll(); cancelTransfers(); },
     hasActionToast: () => !$('transferToast').hidden && (!$('transferToastAction').hidden || surfaceOpen),
     syncClipboardBeforePaste: clipboard.syncClipboardBeforePaste,
     noteRemoteClipboardAction: clipboard.noteRemoteClipboardAction,

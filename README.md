@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.10.0/SilkDesk-1.10.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.10.0/SilkDesk-1.10.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.10.1/SilkDesk-1.10.1-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.10.1/SilkDesk-1.10.1-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,13 +13,17 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.10.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.10.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.1)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.10.0/SilkDesk-1.10.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.10.0/SilkDesk-1.10.0-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.10.1/SilkDesk-1.10.1-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.10.1/SilkDesk-1.10.1-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
-## v1.10.0 常用入口
+## v1.10.1 主窗口
+
+被控 Mac 主窗口默认宽度为 560 pt，可拖动左右边缘调整到 500–760 pt。设备名过长时会换行，方便对照连接数、完整 IPv4 地址和端口。应用重启后会记住手动调整的尺寸。在「设置 → 通用」中点「恢复主窗口默认尺寸」，即可恢复默认宽度和自动高度。
+
+## 常用入口
 
 控制端点信号图标查看延迟、丢包与帧率，点滑杆图标调整画质。原「局域网」模式改名为「高画质」，每块屏幕沿用原来的参数。键盘设置集中在键盘图标下。点剪贴板图标可上传文件、查看传输任务或调整同步方向。
 

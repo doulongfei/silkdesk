@@ -6,7 +6,11 @@
 
 v1.10.0 基于 [6d67173](https://github.com/doulongfei/silkdesk/commit/6d671735f1f6814751eaca1f51c39273abf12cee)。验证分支只用于 CI，主分支按相同文件树独立提交。控制端复用现有采样、快捷键路由、切屏和传输队列。新增面板应在关闭时释放订阅，并忽略已关闭面板的异步结果。回归时检查画质与网络职责、键盘四页、工具栏和隐私屏。Mac 测试覆盖七页固定窗口、无地址与部分可用、Tailscale 故障时直连可用、撤销重登访客和对锁定会话暂停传输。
 
-**主窗口布局待改进。** v1.10.0 的 LAN / VPN 主窗口在实机截图中截断了连接数、设备名、HTTPS 端口和访问地址。后续调整时，检查窗口首次显示和刷新后的实际内容宽度，确保常用 IPv4 地址和端口可直接核对。分别测试中英文、长设备名、多个会话以及局域网和 VPN 同时在线的情况。设置窗口继续独立检查七个分类的尺寸与位置。
+**v1.10.1 主窗口回归。** 开发起点为 [452f018](https://github.com/doulongfei/silkdesk/commit/452f018a132487bfa16cb1f819673e846c2b83c8)。主窗口以内容区的点数保存尺寸。默认宽 560 pt，宽度范围 500–760 pt。只有手动改变高度后才保存高度，自动布局和屏幕高度限制不得覆盖手动偏好。恢复默认尺寸只清除主窗口尺寸设置。
+
+v1.10.1 的[源码提交](https://github.com/doulongfei/silkdesk/commit/24f4e86033c608f352ea407c1e50a2b843cb82a6)通过了 [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51812234780)（含 305 项 macOS 测试）、[4 组后台服务连续性测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234703)和[双架构签名构建与原生验证](https://github.com/doulongfei/silkdesk/actions/runs/51812234707)。
+
+用 `testWindowSizeRemembersOnlyManualDimensions` 检查尺寸范围、屏幕高度限制和重置。用 `testHubWindowKeepsReadableAddressesAndRestoresAfterResize` 检查实际 AppKit 窗口、连接数、设备名、IPv4 地址、端口和尺寸恢复。验收时按[主窗口检查步骤](Permissions-Upgrade.zh-CN.md#从-v1100-升级后检查主窗口)复核真实设备。实机基线仍为 v1.10.0。
 
 v1.9.1 基于 v1.9.0 发布后的 [bddb649](https://github.com/doulongfei/silkdesk/commit/bddb649cf1939eb7750699ec72dd03f6eb25d61f)。使用 `testPreferencesKeepFixedGeometryAcrossAllSections` 检查七个分类、地址宽度和设备名换行。发布后核对官网版本说明里的源码链接是否指向打包提交，并按[升级检查](Permissions-Upgrade.zh-CN.md#从-v190-升级后检查两端)单独记录已授权设备的结果。
 

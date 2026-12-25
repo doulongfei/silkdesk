@@ -279,7 +279,7 @@ final class PlatformTransfer {
         return (canonicalURL, release)
     }
 
-    private nonisolated static func ensureSafeSubdirectories(under root: URL, segments: [String]) throws -> URL {
+    nonisolated static func ensureSafeSubdirectories(under root: URL, segments: [String]) throws -> URL {
         var cur = root
         for seg in segments {
             cur = cur.appendingPathComponent(seg, isDirectory: true)
@@ -307,6 +307,30 @@ final class PlatformTransfer {
 
     private nonisolated static func clipboardRoot(scoped: Bool) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(scoped ? "SilkDeskPaste" : "SilkDeskClipboard", isDirectory: true)
+    }
+
+    nonisolated func taskBase(_ destination: String, ticket: ClipboardGrants.Entry?,
+                              path: String?, stagingID: UUID) throws -> URL {
+        switch destination {
+        case "desktop", "downloads":
+            let dir: FileManager.SearchPathDirectory = destination == "desktop" ? .desktopDirectory : .downloadsDirectory
+            return try FileManager.default.url(for: dir, in: .userDomainMask, appropriateFor: nil, create: false)
+        case "folder":
+            if let ticket {
+                let grant = PasteUpload(transfer: self, folder: ticket, stagingID: nil, active: { true })
+                guard let url = try grant.directory() else { throw ClipboardContent.changed }
+                return url
+            }
+            guard let path else { throw ClipboardContent.changed }
+            return try validateFolderDestination(path, percentDecode: false)
+        case "clipboard":
+            let root = Self.clipboardRoot(scoped: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            guard Self.lstatMode(at: root.path) == S_IFDIR else { throw ClipboardContent.changed }
+            Self.pruneOldClipboardFiles(in: root, preserving: stagingID.uuidString)
+            return try Self.ensureSafeSubdirectories(under: root, segments: [stagingID.uuidString])
+        default: throw TransferAPI.invalid
+        }
     }
 
     func resolveClipboardFiles(_ filenames: [String], stagingID: UUID? = nil) throws -> [ResolvedClipboardFile] {
@@ -371,7 +395,7 @@ final class PlatformTransfer {
         try writeClipboardFiles(items, imageFallback: imageFallback)
     }
 
-    private nonisolated func resolveOrReserveTopDir(
+    nonisolated func resolveOrReserveTopDir(
         in baseDir: URL,
         destination: String,
         transferId: String,
@@ -666,7 +690,7 @@ final class PlatformTransfer {
         }
     }
 
-    private nonisolated static func reserveFile<T>(in directory: URL, filename: String,
+    nonisolated static func reserveFile<T>(in directory: URL, filename: String,
                                                   tryOpen: (URL) throws -> T?) throws -> T {
         let initial = directory.appendingPathComponent(filename)
         if let result = try tryOpen(initial) { return result }

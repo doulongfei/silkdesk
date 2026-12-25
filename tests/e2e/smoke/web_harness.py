@@ -1347,6 +1347,68 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("!!window.logoutSent && document.getElementById('lockedScreen').open", sid),
                    "Sign out failure opened the session or missed the server")
         print("Direct login warning, manual lock, video shutdown, scoped unlock and logout passed")
+        status_state.update(transferProtocol=1, directLoginID="one")
+        cdp.call("Page.navigate", {"url": f"{base_url}/display/mac-1?tasks=1"}, session_id=sid)
+        wait_until(lambda: cdp.evaluate("location.search === '?tasks=1' && !!window.macOffer && "
+                   "!document.getElementById('lockDirect').hidden", sid), "Missing task viewer")
+        cdp.evaluate("""(() => {
+          const prior = window.fetch;
+          const t = window.transfer150 = {chunks: [], auth: 0, finished: 0, created: 0, resume: 0};
+          window.fetch = async (url, opts) => {
+            if (url.startsWith('/api/clipboard/target?')) return Response.json({kind:'folder',ticket:'opaque',label:'Folder'});
+            if (url === '/api/session-state') return Response.json({kind:'fixed',locked:!t.auth,id:t.auth?'two':'one'});
+            if (url === '/api/session-lease') return Response.json({seconds:600,id:t.auth?'two':'one'});
+            if (url === '/api/auth') { t.auth++; return Response.json({ok:true}); }
+            if (!url.startsWith('/api/transfers/v1/')) return prior(url,opts);
+            const op = url.split('?')[0].split('/').pop();
+            const proof = opts.headers['X-Transfer-Key'];
+            if (!proof || url.includes(proof)) throw Error('Invalid task headers');
+            if (op === 'create') {
+              t.created++;
+              t.key = proof;
+              if (JSON.parse(opts.body).ticket !== 'opaque') throw Error('Missing Finder grant');
+              return Response.json({count:0,sealed:false});
+            }
+            if (op === 'resume') {
+              if (opts.headers['X-Login-ID'] !== 'two' || proof !== t.key) throw Error('Missing rotation');
+              t.key = opts.headers['X-Transfer-Next'];
+              t.resume++;
+            }
+            if (op === 'chunk') {
+              if (proof !== t.key) throw Error('Stale task key');
+              t.chunks.push(+opts.headers['X-Transfer-Offset']);
+              t.offset = opts.body.byteLength;
+              t.chain = opts.headers['X-Transfer-Chain'];
+              return new Promise((resolve,reject) => { t.drop = () => reject(new TypeError('lost acknowledgement')); });
+            }
+            if (op === 'finish') t.finished++;
+            return Response.json({count:1,sealed:op!=='manifest',offset:t.offset,chain:t.chain,done:op==='complete'});
+          };
+          const stage = document.getElementById('stage');
+          stage.focus();
+          for (const type of ['keydown','keyup']) stage.dispatchEvent(new KeyboardEvent(type,
+            {code:'KeyV',key:'v',metaKey:true,bubbles:true,cancelable:true}));
+          const dt = new DataTransfer();
+          dt.items.add(new File(['transfer-bytes'],'private-name.bin'));
+          document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("!!transfer150.drop", sid), "Task upload did not start")
+        cdp.evaluate("macChord('Digit2')", sid)
+        wait_until(lambda: cdp.evaluate("location.pathname.endsWith('mac-2') && macVideoReady", sid),
+                   "Task screen switch did not reconnect")
+        cdp.evaluate("document.getElementById('lockDirect').click()", sid)
+        wait_until(lambda: cdp.evaluate("document.activeElement.id === 'lockCode' && "
+                   "!document.getElementById('lockTransfers').hidden && !document.getElementById('lockedScreen')"
+                   ".textContent.includes('private-name')", sid), "Lock must show only aggregate progress")
+        cdp.evaluate("transfer150.drop()", sid)
+        status_state.update(directLoginID="two")
+        cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
+        wait_until(lambda: cdp.evaluate("window.transfer150?.finished === 1 && !document.getElementById('lockedScreen').open",
+                   sid), "No in-page completion after unlock")
+        if not cdp.evaluate("transfer150.auth === 1 && transfer150.created === 1 && transfer150.resume === 1 && "
+                            "transfer150.chunks.join(',') === '0' && !macFrames.some(f=>f[1]==='KeyV')", sid):
+            raise RuntimeError("Duplicate write, session or paste after unlock")
+        print("Chromium file task, screen switch, lock, lost acknowledgement and in-place resume passed")
         print(f"Mac viewer emulation passed: standalone fullscreen ({state}), shortcuts and display switch")
     finally:
         close_cdp_target(cdp, target, sid)

@@ -52,7 +52,10 @@ final class MediaEngine {
         }
     }
 
+    var onEmergencyDisconnect: (() -> Void)?
+
     func emergencyDisconnect() {
+        onEmergencyDisconnect?()
         for id in Array(sessions.keys) {
             sessions[id]?.sendMessage("privacy-emergency")
             close(sessionID: id, reason: .emergency)

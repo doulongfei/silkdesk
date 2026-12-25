@@ -14,6 +14,8 @@ struct HostRequest: Sendable {
     let clientIP: String?
     let hostHeader: String?
     let query: [String: String]
+    var transferHeaders: [String: String] = [:]
+    var chunkRequest: HTTPRequest?
 
     init(
         method: String,
@@ -46,6 +48,7 @@ struct HostResponse: Sendable {
     var body = Data()
     var file: HTTPFileBody?
     var pasteUpload: PasteUpload?
+    var transferAuthorized: (@Sendable () -> Bool)?
 
     init(status: Int, headers: [String: String], body: Data = Data(), file: HTTPFileBody? = nil) {
         self.status = status
@@ -740,10 +743,12 @@ actor HostHTTPServer {
             let token = direct ? directConfig.token : nil
             do {
                 let streaming = request.path == "/api/clipboard/upload" && request.method == "POST"
-                let input = HostRequest(
+                let transfers = TransferAPI.matches(request.path)
+                let chunk = transfers && request.path == TransferAPI.prefix + "chunk"
+                var input = HostRequest(
                     method: request.method,
                     path: request.path,
-                    body: streaming ? Data() : try await request.readBodyData(maxBytes: maxBytes),
+                    body: streaming || chunk ? Data() : try await request.readBodyData(maxBytes: maxBytes),
                     local: local,
                     direct: direct,
                     directToken: token,
@@ -752,6 +757,12 @@ actor HostHTTPServer {
                     directAccess: directAccess,
                     query: request.query
                 )
+                if transfers {
+                    input.transferHeaders = request.headers.filter {
+                        $0.key.hasPrefix("x-transfer-") || ["x-login-id", "range", "if-range"].contains($0.key)
+                    }
+                    if chunk { input.chunkRequest = request }
+                }
                 let response = try await handler(input)
                 guard streaming, let paste = response.pasteUpload else { return response }
                 let result = await handleFileUpload(request, paste: paste, authorized: { authorized() && paste.active() })

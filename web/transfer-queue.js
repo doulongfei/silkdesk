@@ -117,6 +117,7 @@ function sendUploadXhr({ loginID, uploadURL, file, isDir = false, name = '', rel
 
 export function createTransferQueue(showTransferToast, commitDroppedFiles, getHost) {
   const jobs = [];
+  let tasks = [];
   const rowNodes = new Map();
   let nextJobId = 0;
   let activeUploads = 0;
@@ -138,6 +139,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
   }
 
   function destinationBadgeLabel(job) {
+    if (job.download) return t('transfer.download');
     if (job.destination === 'folder' && job.targetLabel) return job.targetLabel;
     if (job.destination === 'desktop') return t('drop.desktop.title');
     if (job.destination === 'clipboard') return job.autoPaste?.appLabel || t('drop.clipboard.title');
@@ -279,13 +281,13 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     btn.type = 'button';
     btn.className = 'tqCancel';
     btn.textContent = '×';
-    btn.onclick = () => cancelJob(job);
+    btn.onclick = () => job.manager ? job.manager.cancel(job) : cancelJob(job);
 
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'tqRetry';
     retry.textContent = t('clip.retryFiles');
-    retry.onclick = () => retryJob(job);
+    retry.onclick = () => job.manager ? job.manager.action(job) : retryJob(job);
     top.append(badge, title, retry, btn);
 
     const track = document.createElement('div');
@@ -305,7 +307,35 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     return { row, badge, title, retry, btn, fill, metaLeft, metaRight };
   }
 
+  function updateTaskRow(entry, job) {
+    const state = job.state;
+    const finished = ['done','invalid','expired'].includes(state);
+    const running = ['preparing','running','checking'].includes(state);
+    entry.row.className = 'tqRow status-' + (finished && state !== 'done' ? 'error' : state);
+    entry.badge.className = 'tqBadge dest-' + job.destination;
+    entry.badge.textContent = destinationBadgeLabel(job);
+    entry.title.textContent = entry.title.title = jobTitle(job);
+    entry.btn.disabled = !!job.closing;
+    entry.btn.setAttribute('aria-label', t(finished ? 'toast.dismiss' : 'transfer.cancel'));
+    entry.retry.hidden = finished || state === 'unlock' || !!job.closing;
+    const action = state === 'ready' ? (job.sendOnly ? 'send' : 'paste') :
+      state === 'source' || state === 'save' ? 'choose' : running ? 'pause' : 'resume';
+    entry.retry.textContent = t('task.' + action);
+    const ratio = job.totalBytes ? job.uploadedBytes / job.totalBytes : job.completedFiles / job.items.length;
+    entry.fill.style.transform = 'scaleX(' + Math.min(1, ratio) + ')';
+    const pct = Math.floor(100 * ratio);
+    const progress = pct + '% · ' + formatBytes(job.uploadedBytes) + ' / ' + formatBytes(job.totalBytes);
+    let label = t('task.' + state);
+    if (state === 'ready' && job.sendOnly) label = t('task.sendReady');
+    if (state === 'running') label = job.closing ? t('task.saving') : progress;
+    if (state === 'done' && !job.download) label = job.pasted === true ? t('task.sent') : destinationDoneLabel(job);
+    entry.metaLeft.textContent = label;
+    entry.metaRight.textContent = state === 'running' ? formatSpeed(job.speedBps) :
+      finished ? formatBytes(job.uploadedBytes) : pct + '%';
+  }
+
   function updateJobRow(entry, job) {
+    if (job.manager) return updateTaskRow(entry, job);
     const rowClass = `tqRow status-${job.status}`;
     if (entry.row.className !== rowClass) entry.row.className = rowClass;
 
@@ -366,7 +396,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
 
   function renderQueue() {
     if (!queueEl || !queueListEl) return;
-    const visible = jobs.filter((j) => j.showInQueue);
+    const visible = [...tasks, ...jobs.filter((j) => j.showInQueue)];
     if (visible.length === 0) {
       queueEl.hidden = true;
       if (rowNodes.size > 0) {
@@ -376,7 +406,8 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
       return;
     }
     queueEl.hidden = false;
-    const activeCount = visible.filter((j) => j.status === 'running' || j.status === 'committing').length;
+    const activeCount = visible.filter(j => j.manager ? !['done','expired','invalid'].includes(j.state)
+      : j.status === 'running' || j.status === 'committing').length;
     const headerText = activeCount > 0
       ? t('transfer.queueTitle', { active: activeCount })
       : t('transfer.queueDone');
@@ -620,6 +651,22 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
     return done.finally(() => signal?.removeEventListener('abort', cancel));
   }
 
+  enqueueDropJob.renderTasks = (rows, locked) => {
+    const active = rows.filter(job => !['done', 'expired', 'invalid', 'cancelled'].includes(job.state));
+    const total = active.reduce((sum, job) => sum + job.totalBytes, 0);
+    const bytes = active.reduce((sum, job) => sum + job.uploadedBytes, 0);
+    const summary = $('lockTransfers');
+    if (summary) {
+      summary.hidden = !locked || !active.length;
+      summary.textContent = summary.hidden ? '' : t('task.summary', {
+        count: active.length, progress: total ? Math.floor(100 * bytes / total) : 0,
+      });
+    }
+    const pause = $('lockPause');
+    if (pause) pause.hidden = locked || !active.length || !getHost()?.directLock;
+    tasks = locked ? [] : rows;
+    scheduleRenderQueue();
+  };
   enqueueDropJob.cancelPastes = () => {
     cancelling = true;
     try {

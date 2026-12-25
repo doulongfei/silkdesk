@@ -743,7 +743,7 @@ body.view-mode {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#transferToastAction {
+#transferSave, #transferToastAction {
   border: 0;
   border-radius: 999px;
   padding: 4px 11px;
@@ -755,7 +755,7 @@ body.view-mode {
   cursor: pointer;
   flex: none;
 }
-#transferToastAction:hover {
+#transferSave:hover, #transferToastAction:hover {
   background: rgba(59, 130, 246, 0.5);
   color: #ffffff;
 }
@@ -910,6 +910,11 @@ body.view-mode {
   font-size: 12.5px;
   font-weight: 550;
 }
+.tqRow.status-paused .tqFill { background: #fbbf24; }
+.tqRow.status-ready .tqFill { background: #34d399; }
+.tqRow.status-ready .tqMeta { color: #a7f3d0; }
+#transferToast:has(#transferSave:not([hidden])) { flex-wrap: wrap; border-radius: 15px; }
+#lockTransfers { color: #93c5fd; font-variant-numeric: tabular-nums; }
 .tqRetry {
   flex: none;
   font-size: 11px;

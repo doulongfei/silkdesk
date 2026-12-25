@@ -87,7 +87,7 @@ extension HostHTTPServer {
                                cookie: extractDirectCookie(request, secure: secure, session: session))
         if let expected = headers["x-login-id"],
            request.path.hasPrefix("/api/session-") || request.path.hasPrefix("/api/sessions/") || request.path == "/api/auth" || request.path == "/api/offer" ||
-           request.path == "/api/files/upload" || request.path.hasPrefix("/api/clipboard") {
+           request.path == "/api/files/upload" || TransferAPI.matches(request.path) || request.path.hasPrefix("/api/clipboard") {
             let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
             guard active?.id.uuidString == expected else {
                 return .error("Session changed.", status: 401, code: "direct-ended", authRequired: true)
@@ -211,6 +211,21 @@ extension HostHTTPServer {
             let bound = directSessions.authenticated(cookieValue, access: access, peer: peerIP)
             let state = directSessions.state(cookieValue, access: access, peer: peerIP,
                                              heartbeat: request.path == "/api/session-lease")
+            if let state, state.locked, request.path == "/api/session-lock", request.method == "POST",
+               request.query["pauseTransfers"] == "1", headers["x-login-id"] == state.id.uuidString,
+               originMatches(headers["origin"], expected: origin) {
+                directSessions.lockLogin(state.id, pauseTransfers: true)
+                return HostResponse(status: 204, headers: ["cache-control": "no-store"])
+            }
+            if let state, state.locked, TransferAPI.whileLocked(request.method, request.path),
+               headers["x-login-id"] == state.id.uuidString,
+               directSessions.transferAccess(auth: state.id) != nil {
+                // This is deliberately not a general authenticated session.
+                let restricted = DirectAccess(transport: access.transport, address: access.address,
+                    network: access.network, identity: access.identity, authID: state.id)
+                return await response(to: request, local: false, direct: true, origin: origin, clientIP: peerIP,
+                                      hostHeader: mediaHost, directAccess: restricted)
+            }
             if state?.locked == true {
                 if request.path.hasPrefix("/api/") {
                     return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
@@ -254,7 +269,7 @@ extension HostHTTPServer {
             }
             if request.path == "/api/session-lock", request.method == "POST" {
                 guard originMatches(headers["origin"], expected: origin) else { return .error("Wrong origin.", status: 403) }
-                directSessions.lockLogin(id)
+                directSessions.lockLogin(id, pauseTransfers: request.query["pauseTransfers"] == "1")
                 return HostResponse(status: 204, headers: ["cache-control": "no-store"])
             }
         }

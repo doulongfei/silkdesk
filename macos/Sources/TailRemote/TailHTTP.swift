@@ -589,6 +589,13 @@ final class TailHTTPConnection: @unchecked Sendable {
                 guard file.authorized() else { throw CancellationError() }
                 try await send(data); remaining -= data.count
             }
+        } else if let authorized = response.transferAuthorized {
+            for offset in stride(from: 0, to: response.body.count, by: 65536) {
+                let end = min(offset + 65536, response.body.count)
+                try await pacer.pace(bytes: end - offset)
+                guard authorized() else { throw CancellationError() }
+                try await send(response.body[offset..<end])
+            }
         } else if !response.body.isEmpty { try await send(response.body) }
     }
     func serve(_ handler: TailHTTPServer.Handler) async {

@@ -158,3 +158,27 @@ test('folder commit keeps the requested Linux root and resolved Mac root', async
     assert.match(paths[0], /^[^/]+\/dir$/);
   }
 });
+
+for (const lost of [false, true]) {
+  test('unlock preserves the page and only submits the passcode once, lost response = ' + lost, async t => {
+    const old = globalThis.setInterval;
+    globalThis.setInterval = noop;
+    t.after(() => { globalThis.setInterval = old; });
+    let submits = 0, reconnects = 0;
+    const lock = installLock({ async api(path) {
+      if (path.endsWith('lease')) return { id:'old', seconds:60 };
+      if (path.endsWith('state')) return submits ? { id:'new', locked:false } : { id:'old', locked:true };
+      if (path.endsWith('auth')) { submits++; if (lost) throw Error('dropped'); return {}; }
+    }, t:v=>v, shutdown:noop, privacy:noop, verified:noop, reconnect() { reconnects++; } });
+    lock.sync(true, 'old');
+    lock.show();
+    await flush();
+    el('lockCode').value = 'passcode';
+    await el('lockForm').onsubmit({ preventDefault:noop });
+    assert.equal(submits, 1);
+    assert.equal(reconnects, 1);
+    assert.equal(el('lockCode').value, '');
+    assert.equal(lock.locked, false);
+    assert.equal(lock.loginID, undefined);
+  });
+}

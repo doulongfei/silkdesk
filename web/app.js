@@ -365,12 +365,11 @@ function startViewer() {
   refreshPin();
 
   let previousVolume = 1;
-  const directLock = installLock({ api, t, release: () => input?.releaseAll(), verified: () => session?.resumeVerified(), privacy(on) {
+  const directLock = installLock({ api, t, reconnect: load, terminate: () => transfer?.cancelTransfers(), release: () => input?.releaseAll(), verified: () => session?.resumeVerified(), privacy(on) {
     if (on) {
       previousVolume = video.volume;
       video.volume = 0;
       input?.releaseAll();
-      transfer?.cancelTransfers?.();
       transfer?.resetSession?.();
       panels?.closePanel();
       void capture.release(true).catch(() => {});
@@ -378,12 +377,13 @@ function startViewer() {
       video.volume = previousVolume;
     }
     video.style.visibility = on || getCurrent()?.waitingForScreen ? 'hidden' : '';
-  }, shutdown() {
+  }, shutdown(suspend) {
     beginSelection();
     panels?.closePanel();
     session.setSuppressAutoReconnect(true);
     void capture.release(true).catch(() => {});
-    transfer?.cancelTransfers?.();
+    transfer?.setLocked(true, suspend);
+    transfer?.resetSession();
     session.stopSession({ deleteRemote: false });
     video.pause();
     video.srcObject = null;
@@ -407,6 +407,7 @@ function startViewer() {
       if (!isSelectionCurrent(generation)) return;
       host = status;
       directLock.sync(status.directLock === true, status.directLoginID);
+      transfer?.setLocked(false);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();
       }

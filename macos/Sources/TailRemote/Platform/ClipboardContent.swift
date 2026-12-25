@@ -162,6 +162,26 @@ final class ClipboardGrants {
         return PasteUpload(transfer: transfer, folder: folder, stagingID: ticket == nil ? staging[session] : nil, active: { lease.withLock { $0 } })
     }
 
+    struct Gesture {
+        let session: String
+        let revision: UInt32
+        let focus: TransferFocus?
+        let expires: ContinuousClock.Instant
+    }
+    private var gestures: [String: Gesture] = [:]
+
+    func capture(session: String, revision: UInt32, focus: TransferFocus?) -> String {
+        gestures = gestures.filter { $0.value.expires > .now && $0.value.session != session }
+        let token = UUID().uuidString
+        gestures[token] = Gesture(session: session, revision: revision, focus: focus, expires: .now.advanced(by: .seconds(120)))
+        return token
+    }
+
+    func takeGesture(_ token: String?, session: String) -> Gesture? {
+        guard let token, let entry = gestures[token], entry.session == session, entry.expires > .now else { return nil }
+        return gestures.removeValue(forKey: token)
+    }
+
     private var entries: [String: Entry] = [:]
     private var leases: [String: OSAllocatedUnfairLock<Bool>] = [:]
     // Browsers can request all selected folders at once. Coordinate snapshots
@@ -228,6 +248,7 @@ final class ClipboardGrants {
 
     func revoke(_ session: String) {
         leases.removeValue(forKey: session)?.withLock { $0 = false }
+        gestures = gestures.filter { $0.value.session != session }
         staging.removeValue(forKey: session)
         folders = folders.filter { $0.value.session != session }
         activeStreams = activeStreams.filter { folders[$0.key] != nil }
@@ -237,6 +258,7 @@ final class ClipboardGrants {
     func revokeAll() {
         for lease in leases.values { lease.withLock { $0 = false } }
         leases.removeAll()
+        gestures.removeAll()
         staging.removeAll()
         activeStreams.removeAll()
         folders.removeAll()

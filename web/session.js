@@ -397,6 +397,7 @@ export function initSession({
       const directionSwitched = (reason = t('conn.directionSwitched')) => {
         if (current !== session) return;
         suppressAutoReconnect = true;
+        getTransfer?.()?.cancelTransfers?.();
         stopSession({ deleteRemote: false });
         ov()?.showConnection(reason, true);
       };

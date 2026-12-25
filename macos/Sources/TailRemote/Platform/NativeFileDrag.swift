@@ -38,7 +38,7 @@ final class NativeFileDrag {
     private let displayBoundsProvider: (CGDirectDisplayID) -> CGRect
     private let primaryDisplayHeightProvider: () -> CGFloat
     private let timeoutSeconds: TimeInterval
-    private let executor: DragExecutor
+    private let executor: DragExecutor?
 
     private var inFlight = false
     private var nextWaiterID: UInt64 = 0
@@ -55,9 +55,7 @@ final class NativeFileDrag {
         self.displayBoundsProvider = displayBoundsProvider
         self.primaryDisplayHeightProvider = primaryDisplayHeightProvider
         self.timeoutSeconds = timeoutSeconds
-        self.executor = executor ?? { urls, geometry, timeout in
-            await Self.runLiveDrag(urls: urls, geometry: geometry, timeoutSeconds: timeout)
-        }
+        self.executor = executor
     }
 
     /// Computes clamped CG target/start/step coordinates and AppKit panel frame for a drag
@@ -206,6 +204,7 @@ final class NativeFileDrag {
         at normX: Double,
         normY: Double,
         displayID: CGDirectDisplayID,
+        authorized: @escaping @MainActor () -> Bool = { true },
         fallback: @escaping @MainActor () async -> Bool
     ) async -> (dropped: Bool, pasted: Bool, cancelled: Bool, pending: Bool) {
         guard !urls.isEmpty, normX.isFinite, normY.isFinite else {
@@ -222,6 +221,7 @@ final class NativeFileDrag {
             }
         }
 
+        guard authorized() else { return (false, false, true, false) }
         if !hasPostEventAccess() {
             guard !Task.isCancelled else { return (false, false, true, false) }
             let pasted = await fallback()
@@ -247,7 +247,13 @@ final class NativeFileDrag {
             return (false, false, true, false)
         }
 
-        let execResult = await executor(urls, geometry, timeoutSeconds)
+        let execResult: ExecutionResult
+        if let executor {
+            execResult = await executor(urls, geometry, timeoutSeconds)
+        } else {
+            execResult = await Self.runLiveDrag(urls: urls, geometry: geometry, timeoutSeconds: timeoutSeconds,
+                                                authorized: authorized)
+        }
         switch execResult.outcome {
         case .dropped:
             return (true, true, false, false)
@@ -269,7 +275,7 @@ final class NativeFileDrag {
             }
             return (false, false, false, true)
         case .rejected:
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, authorized() else {
                 return (false, false, true, false)
             }
             let pasted = await fallback()
@@ -295,18 +301,20 @@ final class NativeFileDrag {
         waitForSessionEnd: @escaping () async -> NSDragOperation?,
         stepDelayMs: Int = 12,
         settleBeforeDownMs: Int = 15,
-        hoverBeforeUpMs: Int = 40
+        hoverBeforeUpMs: Int = 40,
+        authorized: @MainActor () -> Bool = { true }
     ) async -> DropOutcome {
+        var revoked = false
         var mouseDownPosted = false
         var mouseUpPosted = false
         var lastCursor = geometry.startCG
 
         defer {
             if mouseDownPosted && !mouseUpPosted {
-                if Task.isCancelled {
+                if Task.isCancelled || revoked {
                     postCancelKey()
                 }
-                let releasePoint = (Task.isCancelled || lastCursor == geometry.targetCG) ? geometry.startCG : lastCursor
+                let releasePoint = (Task.isCancelled || revoked || lastCursor == geometry.targetCG) ? geometry.startCG : lastCursor
                 if postMouseEvent(.leftMouseUp, releasePoint, nil) {
                     mouseUpPosted = true
                 }
@@ -322,6 +330,7 @@ final class NativeFileDrag {
             if Task.isCancelled { return .cancelled }
         }
 
+        guard authorized() else { return .cancelled }
         guard postMouseEvent(.leftMouseDown, geometry.startCG, nil) else {
             return .rejected
         }
@@ -350,6 +359,7 @@ final class NativeFileDrag {
         }
 
         if Task.isCancelled { return .cancelled }
+        guard authorized() else { revoked = true; return .cancelled }
         lastCursor = geometry.targetCG
         if postMouseEvent(.leftMouseUp, geometry.targetCG, nil) {
             mouseUpPosted = true
@@ -377,7 +387,8 @@ final class NativeFileDrag {
     private static func runLiveDrag(
         urls: [URL],
         geometry: DragGeometry,
-        timeoutSeconds: TimeInterval
+        timeoutSeconds: TimeInterval,
+        authorized: @escaping @MainActor () -> Bool
     ) async -> ExecutionResult {
         let panel = NonActivatingDragPanel(
             contentRect: geometry.panelFrameNS,
@@ -471,7 +482,8 @@ final class NativeFileDrag {
             },
             waitForSessionEnd: {
                 await sessionState.waitForEnd(timeoutSeconds: timeoutSeconds)
-            }
+            },
+            authorized: authorized
         )
 
         let effectiveOutcome = Self.resolveLiveOutcome(

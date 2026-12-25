@@ -336,7 +336,7 @@ final class DropTargetProbe {
         axAttribute(element, attribute) as? String
     }
 
-    private nonisolated static func axElementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    nonisolated static func axElementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         guard let raw = axAttribute(element, attribute) else { return nil }
         let cfObj = raw as CFTypeRef
         guard CFGetTypeID(cfObj) == AXUIElementGetTypeID() else { return nil }
@@ -345,7 +345,7 @@ final class DropTargetProbe {
         return child
     }
 
-    private nonisolated static func enclosingWindow(for element: AXUIElement) -> AXUIElement? {
+    nonisolated static func enclosingWindow(for element: AXUIElement) -> AXUIElement? {
         if axStringAttribute(element, kAXRoleAttribute) == kAXWindowRole {
             return element
         }

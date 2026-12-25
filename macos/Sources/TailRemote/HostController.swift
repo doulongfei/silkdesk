@@ -13,6 +13,7 @@ final class HostController {
     }()
     let displays: PlatformDisplays
     let transfer = PlatformTransfer()
+    let transfers = TransferManager()
     let dropProbe = DropTargetProbe()
     var nativeFileDrag = NativeFileDrag()
 
@@ -44,6 +45,7 @@ final class HostController {
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
                 guard let self else { return }
+                self.transfers.prune()
                 if self.directConfig.enabled {
                     self.media.enforceDirectAccess(plan: self.allowedPlan, validIDs: manager.validIDs())
                 }
@@ -84,6 +86,7 @@ final class HostController {
     var displayRestoreDelay: Duration = .seconds(3)
     lazy var media: MediaEngine = {
         let engine = MediaEngine()
+        engine.onEmergencyDisconnect = { [weak self] in self?.transfers.cancelAll() }
         engine.onAllSessionsClosed = { [weak self] in
             self?.scheduleDisplayRestore()
         }
@@ -92,7 +95,10 @@ final class HostController {
             self?.transfer.setWatching(count > 0)
         }
         engine.onCopyShortcut = { [weak self] in self?.transfer.copyShortcut() }
-        engine.onClipboardRevoked = { [weak self] id in self?.transfer.grants.revoke(id) }
+        engine.onClipboardRevoked = { [weak self] id in
+            self?.transfer.grants.revoke(id)
+            self?.transfers.retireGesture(id)
+        }
         transfer.onClipboardEvent = { [weak engine] frame in engine?.notifyClipboardChange(frame) }
         AppUpdater.shared.onStateChanged = { [weak engine] update in
             if let frame = BinaryControlFrame.encodeHostUpdate(from: update) {
@@ -298,6 +304,7 @@ final class HostController {
 
     func handle(_ req: HostRequest) async -> HostResponse {
         do {
+            if TransferAPI.matches(req.path) { return await transferResponse(req) }
             if let id = req.directAccess?.authID, sessionManager?.lease(id) == nil {
                 return .error("Session locked.", status: 401, code: "direct-locked", authRequired: true)
             }

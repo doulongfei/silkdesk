@@ -1,7 +1,28 @@
 import XCTest
+import VideoToolbox
 @testable import TailRemote
 
 final class VideoPressureTests: XCTestCase {
+    @MainActor
+    func testAsyncEncoderFailureRequestsRefreshEvenOnAStillDesktop() throws {
+        let session = try TailRTCSession(useSystemAudioCapture: false)
+        defer { session.close() }
+        let box = TailRTCCallbackBox(session: session)
+        var retries = 0
+        session.stateLock.withLock { $0.onFrameDropped = { retries += 1 } }
+        withExtendedLifetime(box) {
+            let ref = Unmanaged.passUnretained(box).toOpaque()
+            for status: OSStatus in [-1, 0] {
+                session.stateLock.withLock { $0.pendingKeyFrame = false }
+                tailrtcVTOutputCallback(outputCallbackRefCon: ref, sourceFrameRefCon: nil,
+                                        status: status, infoFlags: [], sampleBuffer: nil)
+                XCTAssertTrue(session.stateLock.withLock { $0.pendingKeyFrame })
+            }
+        }
+        XCTAssertEqual(retries, 2)
+        XCTAssertEqual(session.statsLock.withLock { $0.encoderDrops }, 2)
+    }
+
     func testEvenPixelFitAvoidsOverShrinkingOddAspectRatios() throws {
         let limits = try XCTUnwrap(CaptureLimits.hevcLevels[153])
         for (width, height) in [(3024, 1964), (1964, 3024), (3840, 2160)] {

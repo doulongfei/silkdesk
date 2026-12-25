@@ -86,7 +86,10 @@ test('incompatible offers and missing compositor metadata require full negotiati
   const active = { hasFrameStamp:true, id:'abc', viewReady:true, pc:{connectionState:'connected'},
     audio:true, offerView:{codec:'auto',hdr:false,lan:false} };
   const host = {platform:'macos',fastDisplay:1}, prefs = {codec:'auto',audio:true};
-  assert.ok(compatible(active,host,{},prefs));
+  active.offerView.fps = 60;
+  assert.ok(!compatible(active,host,{},{...prefs,fps:120}));
+  assert.ok(compatible(active,host,{},{...prefs,fps:60}));
+  assert.ok(compatible(active,host,{},{...prefs,fps:30}));
   for (const change of [{codec:'H264'}, {lan:true}, {hdr:true}, {audio:false}])
     assert.ok(!compatible(active,host,{hdr:true},{...prefs,...change}));
   assert.ok(!compatible(active,host,{},prefs,{maxWidth:2000,maxHeight:1000}));

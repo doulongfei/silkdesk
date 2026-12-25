@@ -773,7 +773,7 @@ export function initSession({
         }
         request.requirePrivacy = true;
       }
-      session.videoCodec = preferred;
+      session.offerView.fps = plan.fps;
       const cap = plan.maxBitrateMbps;
       if (cap !== null) request.maxBitrateMbps = cap;
       if (prefs.lan) request.lanPerformance = true;

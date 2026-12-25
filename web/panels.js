@@ -225,7 +225,7 @@ export function installPanels({
   function setStreamProfile(patch) {
     const p = getPrefs();
     if (!p) return;
-    const before = streamMode(p);
+    const beforeFps = p.fps;
     const wasLan = p.lan;
     Object.assign(p, patch);
     const mode = streamMode(p);
@@ -235,7 +235,7 @@ export function installPanels({
     syncDataSaverUi?.();
     const current = getCurrent();
     // Re-probe codec levels on FPS changes. A bitrate-only update stays in-session.
-    if (!current?.id || (wasLan || p.lan) && (wasLan !== p.lan || mode.fps !== before.fps)
+    if (!current?.id || wasLan !== p.lan || mode.fps !== beforeFps
         || !sameOfferMaxSize(current.offerMaxSize, mode.size)) {
       connect();
       return;

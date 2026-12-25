@@ -4,7 +4,7 @@ import CTailRTC
 import Foundation
 import VideoToolbox
 
-private func tailrtcVTOutputCallback(
+func tailrtcVTOutputCallback(
     outputCallbackRefCon: UnsafeMutableRawPointer?,
     sourceFrameRefCon: UnsafeMutableRawPointer?,
     status: OSStatus,
@@ -22,12 +22,12 @@ private func tailrtcVTOutputCallback(
         if wasForcedKeyFrame {
             session.armKeyFrameAfterDrop()
         }
-        session.statsLock.withLock { $0.encoderDrops += 1 }
-        session.notifyFrameDropped()
+        session.recordEncoderDrop()
         return
     }
     guard status == noErr, let sampleBuffer else {
         session.armKeyFrame()
+        session.recordEncoderDrop()
         return
     }
     let nowUs = (DispatchTime.now().uptimeNanoseconds / 1_000) & 0x7FFF_FFFF
@@ -65,6 +65,11 @@ struct SpeedFallback {
 }
 
 extension TailRTCSession {
+    fileprivate func recordEncoderDrop() {
+        statsLock.withLock { $0.encoderDrops += 1 }
+        notifyFrameDropped()
+    }
+
     // Drop only raw intermediate motion. A pending refresh, the first frame
     // and the retained final image always bypass coalescing.
     func coalesceVideoFrame(eligible: Bool) -> Bool {
@@ -536,9 +541,8 @@ extension TailRTCSession {
             infoFlagsOut: nil
         )
         if encStatus != noErr {
-            statsLock.withLock { $0.encoderDrops += 1 }
             if shouldForceKF { armKeyFrame() }
-            notifyFrameDropped()
+            recordEncoderDrop()
         }
     }
 

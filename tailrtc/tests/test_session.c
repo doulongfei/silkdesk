@@ -525,6 +525,45 @@ static void test_scoped_media(void)
 }
 #endif
 
+/* Exercise the pacing queue without starting the network thread.
+ * Three packets represent two frames. No socket transmission is required. */
+static void test_video_backpressure_stats(void)
+{
+    tailrtc_config_t cfg = {0};
+    tailrtc_t *rtc = tailrtc_create(&cfg);
+    CHECK(rtc != NULL);
+    tailrtc_srtp_keys_t keys = {0};
+    keys.local_key_len = keys.remote_key_len = 30;
+    tailrtc_srtp_t *srtp = tailrtc_srtp_create(&keys);
+    CHECK(srtp != NULL);
+    atomic_store(&rtc->srtp, srtp);
+    rtc->has_remote_addr = 1;
+    atomic_store(&rtc->connected, 1);
+    rtc->pacer_last_us = tailrtc_now_us();
+    rtc->pacer_tokens_bytes = -1000000.0;
+    uint64_t now = tailrtc_now_ms();
+    for (int i = 0; i < 3; ++i) {
+        uint32_t idx;
+        uint8_t *packet = tailrtc_slab_acquire_write(&rtc->tx_slab, &idx);
+        CHECK(packet != NULL);
+        memset(packet, 0, 12);
+        packet[7] = i < 2 ? 1 : 2;
+        tailrtc_slab_commit_write(&rtc->tx_slab, idx, 12, now - 45);
+    }
+    CHECK(tailrtc_drain_tx_slab(rtc) == 3);
+    CHECK(tailrtc_video_queue_ms(rtc) >= 45);
+    uint32_t head;
+    tailrtc_slab_slot_t *blocked = tailrtc_slab_peek_slot(&rtc->tx_slab, &head);
+    CHECK(blocked != NULL);
+    blocked->enqueue_ms = now - 300;
+    CHECK(tailrtc_drain_tx_slab(rtc) == 0);
+    CHECK(tailrtc_video_queue_ms(rtc) == 0);
+    tailrtc_stats_t stats;
+    tailrtc_get_stats(rtc, &stats);
+    CHECK(stats.frames_discarded == 2 && stats.frames_transmitted == 0);
+    tailrtc_destroy(rtc);
+}
+
 int main(void)
 {
 #if defined(_WIN32)
@@ -536,6 +575,7 @@ int main(void)
 #if defined(__linux__)
     test_scoped_media();
 #endif
+    test_video_backpressure_stats();
     /* Scenario 1: Normal teardown after peer DTLS close_notify + PLI + oversized DTLS guard */
     run_session_scenario(0);
 

@@ -16,11 +16,11 @@
     :root{--ink:#101e3b;--muted:#4c607b;--blue:#244add;--line:#d6dfeb;--pale:#f3f6fb}
     *{box-sizing:border-box}body{margin:0;font:16px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC",sans-serif;color:var(--ink);background:#fff}a{color:var(--blue);text-underline-offset:4px;text-decoration-thickness:1px}button{font:inherit;cursor:pointer}a:focus-visible,button:focus-visible{outline:3px solid #df8712;outline-offset:5px}
     .wrap{width:min(1152px,89%);margin:auto}header,nav,.brand,.actions,footer,.taps{display:flex;align-items:center}header{height:86px;justify-content:space-between;border-bottom:1px solid var(--line)}nav{gap:30px}nav a,.brand{color:var(--ink);text-decoration:none}nav a:hover,.brand:hover{color:var(--blue)}.brand{font-weight:750;font-size:23px;letter-spacing:-.7px;gap:11px}.brand img{width:38px}nav{font-size:14px;font-weight:550}
-    .hero{display:grid;grid-template-columns:.99fr 1.05fr;gap:4.8%;align-items:center;padding:83px 0 84px}.eyebrow{font:650 12px/1.5 ui-monospace,monospace;letter-spacing:.1em;color:var(--blue)}h1,h2,h3,p{margin:0}h1{font-size:clamp(36px,4.4vw,60px);letter-spacing:-.045em;line-height:1.2;margin:22px 0}p{color:var(--muted)}.intro{max-width:29em;font-size:17px}.actions{gap:23px;flex-wrap:wrap;margin:30px 0 14px}.download,.taps button{border-radius:10px;display:inline-flex;align-items:center;gap:.7em;font-weight:600}.download{background:var(--blue);padding:14px 21px;color:#fff;text-decoration:none}.download:hover{background:#1735af}.note{font-size:13px}.canvas{background:linear-gradient(145deg,#243562,#0c1633 65%);border-radius:24px;color:white;box-shadow:0 26px 58px -30px #182e6190;overflow:hidden;padding:25px;position:relative}.canvas:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(#8abaff2c .85px, transparent 1px);background-size:18px 18px}.bar,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.bar{font-size:13px;letter-spacing:.04em;color:#c7d8ff}.dot{display:inline-block;width:7px;height:7px;border-radius:100%;background:#84f0d4;vertical-align:2px;margin-right:7px}.row{padding:45px 4px 54px;gap:17px}.monitor{flex:1;position:relative;padding:0;background:#080f23;border:4px solid #0a1229;border-radius:9px;box-shadow:0 14px 20px #02081b55;outline:1px solid #879ac366}.monitor:after{content:"";position:absolute;top:100%;height:18%;left:32%;width:36%;background:linear-gradient(#859aba,#d2def6);clip-path:polygon(30% 0,70% 0,77% 86%,100% 90%,100% 100%,0 100%,0 90%,23% 86%)}.monitor.on{outline:2px solid #83f5d9;outline-offset:4px}.monitor svg{width:100%;display:block;border-radius:5px}.monitor b{position:absolute;left:9%;top:12%;font:600 13px ui-monospace,monospace;color:#fff}.taps{justify-content:center;gap:8px}.taps button{font-size:14px;padding:7px 17px;border:1px solid #8aa1d064;background:#ffffff0a;color:#d6e2ff}.taps [aria-pressed=true]{background:#dbfff7;color:#10393b}.caption{color:#c9d6f3;font-size:13px;text-align:center;margin-top:14px;min-height:22px}
+    .hero{display:grid;grid-template-columns:.99fr 1.05fr;gap:4.8%;align-items:center;padding:83px 0 84px}.eyebrow{font:650 12px/1.5 ui-monospace,monospace;letter-spacing:.1em;color:var(--blue)}h1,h2,h3,p{margin:0}h1{font-size:clamp(36px,4.4vw,60px);letter-spacing:-.045em;line-height:1.2;margin:22px 0}p{color:var(--muted)}.intro{max-width:29em;font-size:17px}.actions{gap:23px;flex-wrap:wrap;margin:30px 0 14px}.download,.taps select{border-radius:10px;display:inline-flex;align-items:center;gap:.7em;font-weight:600}.download{background:var(--blue);padding:14px 21px;color:#fff;text-decoration:none}.download:hover{background:#1735af}.note{font-size:13px}.canvas{background:linear-gradient(145deg,#243562,#0c1633 65%);border-radius:24px;color:white;box-shadow:0 26px 58px -30px #182e6190;overflow:hidden;padding:25px;position:relative}.canvas:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(#8abaff2c .85px, transparent 1px);background-size:18px 18px}.bar,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.bar{font-size:13px;letter-spacing:.04em;color:#c7d8ff}.dot{display:inline-block;width:7px;height:7px;border-radius:100%;background:#84f0d4;vertical-align:2px;margin-right:7px}.row{padding:45px 4px 54px;gap:17px}.monitor{flex:1;position:relative;padding:0;background:#080f23;border:4px solid #0a1229;border-radius:9px;box-shadow:0 14px 20px #02081b55;outline:1px solid #879ac366}.monitor:after{content:"";position:absolute;top:100%;height:18%;left:32%;width:36%;background:linear-gradient(#859aba,#d2def6);clip-path:polygon(30% 0,70% 0,77% 86%,100% 90%,100% 100%,0 100%,0 90%,23% 86%)}.monitor.on{outline:2px solid #83f5d9;outline-offset:4px}.monitor svg{width:100%;display:block;border-radius:5px}.monitor b{position:absolute;left:9%;top:12%;font:600 13px ui-monospace,monospace;color:#fff}.taps{justify-content:center;gap:8px}.taps select{font-size:14px;padding:7px 17px;border:1px solid #8aa1d064;background:#ffffff0a;color:#d6e2ff}.taps label{display:flex;gap:7px;align-items:center;font-size:14px;color:#d6e2ff}.taps select{color-scheme:dark;background:#253354;font-family:inherit;cursor:pointer}.taps select:focus-visible{outline:2px solid #98f7e2}.caption{color:#c9d6f3;font-size:13px;text-align:center;margin-top:14px;min-height:22px}
     .features{background:var(--pale);padding:58px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3.5%}.num{font:600 13px ui-monospace,monospace;color:var(--blue)}h3{margin:11px 0 10px;font-size:21px}.grid p{font-size:15px}.grid a{display:inline-block;font-size:14px;margin-top:14px}.install{display:grid;grid-template-columns:1fr 1.7fr;gap:5%;padding:69px 0}h2{font-size:32px;line-height:1.3;margin-bottom:16px}ol{margin:0;padding:0;list-style:none;counter-reset:steps}li{counter-increment:steps;position:relative;border-bottom:1px solid var(--line);padding:19px 0 19px 46px}li:first-child{padding-top:0}li:before{content:counter(steps, decimal-leading-zero);position:absolute;left:0;color:var(--blue);font:600 14px/2 ui-monospace,monospace}footer{border-top:1px solid var(--line);padding:26px 0 40px;font-size:13px;gap:16px;flex-wrap:wrap}footer p{margin-right:auto}
     @media(min-width:681px) and (max-width:1080px){.features .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 7%}}
     @media(max-width:880px){.hero,.install{grid-template-columns:1fr;gap:38px;padding:46px 0}.hero{max-width:600px;margin:auto}h1{font-size:clamp(36px,7vw,53px)}.grid{grid-template-columns:1fr;gap:31px}.features{padding:40px 0}nav{gap:18px}.brand{font-size:20px}header{height:73px}}
-    @media(max-width:550px){nav a:first-child,nav a:nth-child(2){display:none}.canvas{padding:19px 15px}.row{gap:15px;padding:36px 4px 44px}.taps button{font-size:13px;padding:6px 12px}.bar,.caption{font-size:12px}.intro{font-size:16px}.actions{gap:15px;font-size:15px}.download{padding:13px 15px}footer{gap:12px}.brand img{width:33px}}
+    @media(max-width:550px){nav a:first-child,nav a:nth-child(2){display:none}.canvas{padding:19px 15px}.row{gap:15px;padding:36px 4px 44px}.taps select{font-size:13px;padding:6px 12px}.bar,.caption{font-size:12px}.intro{font-size:16px}.actions{gap:15px;font-size:15px}.download{padding:13px 15px}footer{gap:12px}.brand img{width:33px}}
     .faq{padding:0 0 66px}.faq details{border-top:1px solid var(--line);padding:17px 0}.faq summary{font-weight:600;cursor:pointer}.faq summary:focus-visible{outline:3px solid #df8712;outline-offset:5px}.faq p{margin-top:12px;max-width:51em;font-size:15px}.faq code{overflow-wrap:anywhere;font-size:14px;color:var(--ink)}.fingerprint{padding:13px 16px;border-radius:9px;background:var(--pale);width:fit-content;max-width:100%}#check{scroll-margin-top:28px}
       .actions{flex-wrap:wrap;gap:12px}.actions .download.intel{color:var(--blue);background:#edf2ff;box-shadow:none}.actions .download.intel:hover{background:#dfe8ff}.faq .fingerprint{margin:5px 0 12px}
   </style>
@@ -31,11 +31,11 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">英文版</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
   </header>
   <main class="hero">
-    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.8.0 正式版</div>
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.9.0 正式版</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
-      <p class="intro">用鼠标或快捷键在两块屏幕间切换。兼容时沿用当前连接，确认新画面后再恢复键鼠输入。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
-      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.8.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
+      <p class="intro">拖动短横线，把工具栏停在顺手的一边。从一个菜单切换双屏，或继续使用熟悉的快捷键。Mac 上的局域网与 VPN 地址各有自己的复制、扫码和邀请入口。</p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
+      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.9.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -43,7 +43,7 @@
         <div class="monitor on"><svg viewBox="0 0 220 143" aria-hidden="true"><defs><linearGradient id="o" x2="1" y2="1"><stop stop-color="#80a7ff"/><stop offset="1" stop-color="#2141b5"/></linearGradient></defs><rect width="220" height="143" fill="url(#o)"/><path d="M-10 80Q80 112 138 31T260-4V168H-10Z" fill="#67e3e3"/><path d="M-15 114Q71 138 150 62T246 32V160H-15Z" fill="#337bcb"/><path d="M-15 148Q53 163 167 88T260 97V150H-15Z" fill="#193b92"/></svg><b>01</b></div>
         <div class="monitor"><svg viewBox="0 0 220 143" aria-hidden="true"><defs><linearGradient id="p" x2=".7" y2="1"><stop stop-color="#9849a7"/><stop offset=".8" stop-color="#ffb594"/></linearGradient></defs><rect width="220" height="143" fill="url(#p)"/><circle cx="142" cy="56" r="29" fill="#ffddaf"/><path d="M-20 40Q37 48 91 94T234 63V150H-20Z" fill="#da6282"/><path d="M-20 68Q43 76 89 113T239 79V150H-20Z" fill="#853d96"/><path d="M-20 100Q12 91 90 133T240 103V150H-20Z" fill="#49318c"/></svg><b>02</b></div>
       </div>
-      <div class="taps"><button type="button" aria-pressed="true">屏幕 1</button><button type="button" aria-pressed="false">屏幕 2</button></div>
+      <div class="taps"><label for="demoDisplay"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>显示器</label><select id="demoDisplay" aria-label="切换示意画面"><option>主显示器</option><option>扩展显示器</option></select></div>
       <p class="caption" aria-live="polite">切到屏幕 1 &nbsp; · &nbsp; Mac ⌃ ⌥ 1 &nbsp; / &nbsp; Windows Ctrl + Alt + 1</p>
     </section>
   </main>
@@ -62,10 +62,10 @@
     <details open>
       <summary>怎样核对下载的 DMG？</summary>
       <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和对应机型的校验值。</p>
-      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint"><code>8b502a011d634280d1ef15cc7499da869fc205082e3f9d44303c681694bbf131</code></p>
-      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint intel"><code>f8550be490f424f40990c4d40eba92978f5ca1ed420641870de495f512561b49</code></p>
+      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>e3294cec373fdc2f071d3d117ed4ba2f7109c1b4b3cd0c832efc2eb9cd21e38f</code></p>
+      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint intel"><code>30af27129010486b155c9be503e599c981064d8a21025436e91970716501863b</code></p>
     </details>
     <details open id="clipboard">
       <summary>怎样在本机和远程 Mac 之间复制粘贴？</summary>
@@ -84,11 +84,15 @@
     <details open id="migration">
       <summary>升级后还需要授权访问「SilkDesk LAN」吗？</summary>
       <p>如果已在 1.3.0 完成迁移，后续升级会复用本地密钥，无需再次授权。更新后请用原地址连接，核对根证书指纹，完全退出再打开 SilkDesk，确认没有新的钥匙串提示。</p>
-      <p>首次从旧版迁移时，macOS 可能要求允许读取一次原钥匙串项目。若 HTTPS 未就绪，请在被控 Mac 的「网络与安全 → 证书管理」点「修复 HTTPS」。请勿更换根证书或删除原钥匙串项目。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示">核对迁移结果 ↗</a></p>
+      <p>首次从旧版迁移时，macOS 可能要求允许读取一次原钥匙串项目。若 HTTPS 未就绪，请在被控 Mac 的「设置 → 证书 → 证书管理」点「修复 HTTPS」。请勿更换根证书或删除原钥匙串项目。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示">核对迁移结果 ↗</a></p>
     </details>
     <details>
       <summary>如何选择 Apple 芯片版和 Intel 版？</summary>
       <p>在被控 Mac 上打开苹果菜单，选择「关于本机」。芯片名称是 Apple M 系列时下载 Apple 芯片版（arm64），处理器为 Intel 时下载 Intel 版（x86_64）。用 Windows 浏览器控制 Mac 时也按被控 Mac 的型号选择。已安装 SilkDesk 的用户可以直接使用应用内更新。</p>
+    </details>
+    <details>
+      <summary>怎样移动工具栏或切换深浅色？</summary>
+      <p>在浏览器里单击短横线展开或收起工具栏，按住它拖到任意边缘。悬停查看图标说明。打开「更多」可恢复顶部居中、固定工具栏或更改外观。在被控 Mac 上点齿轮，进入「通用」单独选择外观。</p>
     </details>
     <details>
       <summary>切换显示器时为什么要等画面出现？</summary>
@@ -100,7 +104,7 @@
     </details>
     <details>
       <summary>已经安装 SilkDesk，怎样在线升级？</summary>
-      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.8.0 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入。刷新浏览器后试用双屏快速切换。VPN 自检不再要求隧道地址能连接自己。若此前显示 tls-check，请保留当前根证书，并用另一台组网设备验证连接。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
+      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.9.0 后选择「立即更新」。重启后在「设置 → 系统权限」核对录屏和辅助功能，在「通用」核对开机自启和锁屏输入。刷新浏览器后拖动短横线，在显示器菜单切屏。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
     </details>
     <details>
       <summary>原来的 TailRemote 可以直接升级吗？</summary>
@@ -115,11 +119,13 @@
 </div>
 <script>
  const monitors = document.querySelectorAll('.monitor');
- const buttons = document.querySelectorAll('.taps button');
- buttons.forEach((button,i)=>button.addEventListener('click',()=>{
-   buttons.forEach((b,k)=>{ b.setAttribute('aria-pressed',String(i===k));monitors[k].classList.toggle('on',i===k) });
-   const n=i+1;
-   document.querySelector('.caption').textContent='切到屏幕 '+n+'　·　Mac ⌃ ⌥ '+n+' / Windows Ctrl + Alt + '+n;
- }));
+ const display = document.getElementById('demoDisplay');
+ function showDisplay() {
+   const n = display.selectedIndex + 1;
+   monitors.forEach((item,i) => item.classList.toggle('on',i === n-1));
+   document.querySelector('.caption').textContent = '切到屏幕 '+n+'　·　Mac ⌃ ⌥ '+n+' / Windows Ctrl + Alt + '+n;
+ }
+ display.addEventListener('change', showDisplay);
+ showDisplay();
 </script>
 </body></html>

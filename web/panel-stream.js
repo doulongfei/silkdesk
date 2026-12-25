@@ -197,11 +197,6 @@ export function renderStreamPanel({
   readings.append(relayFixRow);
   details.append(readings);
   content.append(details);
-  const source = el('a', 'SilkDesk · Source', 'sourceLink');
-  source.href = 'https://github.com/doulongfei/silkdesk/tree/v1.9.0';
-  source.target = '_blank';
-  source.rel = 'noopener noreferrer';
-  content.append(source);
 
   const wakeablePeers = getHost()?.wakeablePeers;
   if (Array.isArray(wakeablePeers) && wakeablePeers.length > 0) {

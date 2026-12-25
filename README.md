@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,15 +13,21 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.8.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.8.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.9.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
+## v1.9.0 的操作入口
+
+- **控制端**　单击短横线打开图标工具栏，拖动短横线可停靠四边。悬停查看按钮含义，点「显示器」选择目标屏幕。点「更多」可固定工具栏、恢复顶部居中、切换外观或锁定直连会话。
+- **被控 Mac**　在「LAN / VPN」找到要使用的地址。每行可复制固定网址、展开二维码或复制邀请链接。通过齿轮进入「设置 → 通用」，核对开机自启和锁屏输入。升级后请刷新浏览器。
+- **隐私屏**　「连接时自动开启隐私屏」控制自动遮挡策略。远程操作前仍需确认遮挡状态和显示器数量。关闭自动开启开关会保留当前遮挡。
+
 ## 用一块屏幕操作两块桌面
 
-**v1.8.0**　点击屏幕或使用快捷键时，兼容的实体屏幕可沿用当前连接。切换期间保留上一幅画面，确认目标屏画面后恢复键鼠。如果从 v1.7.1 升级，请刷新浏览器。VPN 自检已改为在本机验证对应的 HTTPS 入口。若此前显示 tls-check，请保留现有根证书，升级后从另一台组网设备验证访问。
+在显示器菜单选择屏幕或使用快捷键时，兼容的实体屏幕可沿用当前连接。切换期间保留上一幅画面，确认目标屏画面后恢复键鼠。升级后请刷新浏览器。VPN 自检已改为在本机验证对应的 HTTPS 入口。若此前显示 tls-check，请保留现有根证书，升级后从另一台组网设备验证访问。
 
 工作室的 Mac 上，一块屏幕放编辑器，另一块放预览。外出时，你只带了一台笔记本。打开 SilkDesk，按快捷键选中要看的那块屏幕，再进入全屏。两边的窗口可以留在原位，切屏时无需重新连接。
 
@@ -47,7 +53,7 @@
 
 ### 自己用固定码，访客用一次性邀请
 
-**局域网和 VPN 可以同时开启 HTTPS。** 在「LAN / VPN → 管理网络」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。新隧道默认关闭。勾选后可沿用 NetBird 等组网工具的访问策略，无需重复填写 IP。升级后若旧条目离线，请核对当前隧道，取消旧条目并重新选择在线地址。使用 IP 白名单时请确认限制已配置。请核对控制端组可访问被控端 TCP 7445 和 UDP 45000–45100（默认值），再从下拉菜单选择就绪的 VPN 地址并登录。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
+**局域网和 VPN 可以同时开启 HTTPS。** 在「LAN / VPN → 管理网络」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。新隧道默认关闭。勾选后可沿用 NetBird 等组网工具的访问策略，无需重复填写 IP。升级后若旧条目离线，请核对当前隧道，取消旧条目并重新选择在线地址。使用 IP 白名单时请确认限制已配置。请核对控制端组可访问被控端 TCP 7445 和 UDP 45000–45100（默认值），再从已就绪的 VPN 行复制网址，在控制端打开并登录。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
 
 在直连模式下，可以收藏固定地址，自己用固定码登录。临时协作时可以单独生成临时码，或发送 **120 秒内有效、只能兑换一次** 的 HTTPS 邀请链接或二维码。主机端可以单独锁定或结束某次登录。[查看访问方式和空闲锁定规则](docs/LAN-Gateway.zh-CN.md)
 

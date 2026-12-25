@@ -685,29 +685,46 @@ extension HubViewController {
         preferencesWindow?.close()
     }
 
+    private enum PreferencesLayout {
+        static let size = NSSize(width: 600, height: 390)
+        static let sidebar: CGFloat = 150
+        static let gap: CGFloat = 16
+        static let inset: CGFloat = 18
+        static let textWidth = size.width - sidebar - 3 * gap - 2 * inset
+    }
+
     func showPreferences() {
         if preferencesWindow == nil {
-            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 584, height: 390),
+            let size = PreferencesLayout.size
+            let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
-            let root = ThemedView(frame: panel.contentLayoutRect, translatesMask: true, style: .windowBackground)
+            let root = ThemedView(frame: NSRect(origin: .zero, size: size), translatesMask: true, style: .windowBackground)
             panel.contentView = root
+            // Keep AppKit from fitting the panel to the active category's intrinsic width.
+            panel.contentMinSize = size
+            panel.contentMaxSize = size
+            panel.setContentSize(size)
+            let gap = PreferencesLayout.gap
+            let inset = PreferencesLayout.inset
             let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: false)
             root.addSubview(sections)
             root.addSubview(card)
             card.addSubview(options)
             NSLayoutConstraint.activate([
-                sections.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                root.widthAnchor.constraint(equalToConstant: size.width),
+                root.heightAnchor.constraint(equalToConstant: size.height),
+                sections.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: gap),
                 sections.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-                sections.widthAnchor.constraint(equalToConstant: 150),
-                card.leadingAnchor.constraint(equalTo: sections.trailingAnchor, constant: 16),
-                card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+                sections.widthAnchor.constraint(equalToConstant: PreferencesLayout.sidebar),
+                card.leadingAnchor.constraint(equalTo: sections.trailingAnchor, constant: gap),
+                card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -gap),
                 card.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
                 card.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
                 options.topAnchor.constraint(equalTo: card.topAnchor, constant: 18),
-                options.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
-                options.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18)
+                options.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: inset),
+                options.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -inset)
             ])
             preferencesWindow = panel
             panel.center()
@@ -733,6 +750,7 @@ extension HubViewController {
         for i in names.indices {
             let choice = ModernButton(variant: i == selectedSettings ? .primary : .secondary, compact: true,
                                       title: names[i], leadingSymbol: icons[i])
+            choice.identifier = NSUserInterfaceItemIdentifier("settings.section.\(i)")
             choice.onClick = { [weak self] in
                 self?.selectedSettings = i
                 self?.refreshPreferences()
@@ -743,7 +761,13 @@ extension HubViewController {
         options.addArrangedSubview(HubTheme.makeLabel(names[selectedSettings], size: 17, weight: .semibold))
         func note(_ title: String) {
             let label = HubTheme.makeLabel(title, size: 13, color: .secondaryLabelColor, singleLine: false)
-            label.preferredMaxLayoutWidth = 350
+            label.cell?.usesSingleLineMode = false
+            label.cell?.wraps = true
+            label.lineBreakMode = .byCharWrapping
+            label.preferredMaxLayoutWidth = PreferencesLayout.textWidth
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .vertical)
+            label.toolTip = title
             options.addArrangedSubview(label)
         }
         func action(_ title: String, _ icon: String, enabled: Bool = true, _ block: @escaping (HubViewController) -> Void) {

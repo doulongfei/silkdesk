@@ -64,7 +64,8 @@ func (c config) prepare() (ingress, []byte, error) {
 			"pki": object{"certificate_authorities": object{"local": object{"install_trust": false, "name": "SilkDesk LAN", "root_common_name": "SilkDesk LAN Root CA", "intermediate_common_name": "SilkDesk LAN Intermediate CA"}}},
 			"tls": object{"certificates": object{"automate": names}, "automation": object{"policies": []object{{"issuers": []object{{"module": "internal", "ca": "local"}}}}}},
 			"http": object{"grace_period": "30s", "servers": object{"lan": object{
-				"listen": listen, "protocols": []string{"h1", "h2"}, "read_header_timeout": "10s", "idle_timeout": "60s", "max_header_bytes": 65536,
+				"listener_wrappers": []object{{"wrapper": "silkdesk_path"}, {"wrapper": "tls"}},
+				"listen":            listen, "protocols": []string{"h1", "h2"}, "read_header_timeout": "10s", "idle_timeout": "60s", "max_header_bytes": 65536,
 				"automatic_https": object{"disable": true}, "tls_connection_policies": []object{{}},
 				"routes": []object{{"handle": []object{{"handler": "tailremote"}}}},
 			}}},

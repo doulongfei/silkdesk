@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,7 +21,7 @@ func vpnFixture() config {
 		CIDRs: []string{"192.168.1.9/24", "100.85.1.9/32"}, Hostname: "mini.local",
 		Port: 7445, Backend: 31008, Secret: strings.Repeat("c", 64),
 		Tunnels: map[string]control.Tunnel{
-			"100.85.1.9": {Name: "utun100", Index: 18, Sources: []string{"100.85.2.7/32", "10.1.2.0/24"}},
+			"100.85.1.9": {Name: "utun100", Index: 18, Binding: strings.Repeat("a", 64), Sources: []string{"100.85.2.7/32", "10.1.2.0/24"}},
 		},
 	}
 }
@@ -74,12 +76,12 @@ func TestVPNConfigFailClosed(t *testing.T) {
 	local := netip.MustParsePrefix("100.85.1.9/32")
 	for _, raw := range []string{"100.64.0.0/10", "100.85.0.0/15", "100.85.2.7/24", "10.0.0.0/8",
 		"0.0.0.0/0", "::1/128", "127.0.0.1/32", "169.254.1.1/32", "8.8.8.8/32", "100.85.1.9/32", "100.128.0.0/16"} {
-		if _, ok := validateTunnel(local, control.Tunnel{Name: "utun100", Index: 18, Sources: []string{raw}}); ok {
+		if _, ok := validateTunnel(local, control.Tunnel{Name: "utun100", Index: 18, Binding: strings.Repeat("a", 64), Sources: []string{raw}}); ok {
 			t.Errorf("accepted %s", raw)
 		}
 	}
 	for _, name := range []string{"en0", "lo0", "utun", "utun5x", "bridge100", ""} {
-		if _, ok := validateTunnel(local, control.Tunnel{Name: name, Index: 18, Sources: []string{"100.85.2.7/32"}}); ok {
+		if _, ok := validateTunnel(local, control.Tunnel{Name: name, Index: 18, Binding: strings.Repeat("a", 64), Sources: []string{"100.85.2.7/32"}}); ok {
 			t.Errorf("accepted %s", name)
 		}
 	}
@@ -123,7 +125,133 @@ func TestTunnelLiveInterfaceCheck(t *testing.T) {
 	rule.index = 0
 	g.tunnels[netip.MustParseAddr("100.85.1.9")] = rule
 	w := httptest.NewRecorder()
-	if err := g.ServeHTTP(w, r, nil); err != nil || w.Code != http.StatusMisdirectedRequest {
+	if err := g.ServeHTTP(w, r, nil); err != nil || w.Code != http.StatusForbidden {
 		t.Fatalf("stale route: %d, %v", w.Code, err)
+	}
+}
+
+func TestDelegationRequiresExplicitPolicyAndPath(t *testing.T) {
+	c := vpnFixture()
+	key := "100.85.1.9"
+	spec := c.Tunnels[key]
+	spec.Delegated = true
+	c.Tunnels[key] = spec
+	if _, _, err := c.prepare(); err == nil {
+		t.Fatal("conflicting policies")
+	}
+	spec.Sources = nil
+	spec.Delegated = false
+	c.Tunnels[key] = spec
+	if _, _, err := c.prepare(); err == nil {
+		t.Fatal("empty list widened to VPN")
+	}
+	spec.Delegated = true
+	c.Tunnels[key] = spec
+	g, raw, err := c.prepare()
+	if err != nil || !strings.Contains(string(raw), "[{\"wrapper\":\"silkdesk_path\"},{\"wrapper\":\"tls\"}]") {
+		t.Fatalf("pre-TLS wrapper: %v", err)
+	}
+	local := netip.MustParseAddr(key)
+	r := httptest.NewRequest("GET", "https://"+key+":7445/", nil)
+	r.RemoteAddr = "100.90.5.8:43333"
+	active := func(tunnelRule, netip.Addr) bool { return true }
+	for _, ip := range []string{"100.90.5.8", "10.2.4.8", "192.168.22.1"} {
+		if !g.permits(local, netip.MustParseAddr(ip), key, r, active) {
+			t.Fatalf("valid peer %s", ip)
+		}
+	}
+	for _, ip := range []string{key, "127.0.0.1", "8.8.8.8", "::1", "169.254.1.1"} {
+		if g.permits(local, netip.MustParseAddr(ip), key, r, active) {
+			t.Fatalf("invalid peer %s", ip)
+		}
+	}
+	// Neither a matching source IP nor a spoofed header is a path proof.
+	a := &net.TCPAddr{IP: net.ParseIP(key), Port: 7445}
+	r.Header.Set("X-TailRemote-Binding", spec.Binding)
+	for _, endpoint := range []net.Addr{a, &pathAddress{a, spec.Binding, func() bool { return false }}, &pathAddress{a, "stale", func() bool { return true }}} {
+		w := httptest.NewRecorder()
+		req := r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, endpoint))
+		if err := g.ServeHTTP(w, req, nil); err != nil || w.Code != http.StatusForbidden {
+			t.Fatalf("unverified path %d", w.Code)
+		}
+	}
+	if peerRoute(local, local) || peerRoute(local, netip.MustParseAddr("127.0.0.1")) {
+		t.Fatal("invalid return route")
+	}
+}
+
+func TestFullTunnelFrame(t *testing.T) {
+	c := vpnFixture()
+	c.CIDRs = nil
+	c.Hostname = ""
+	c.Tunnels = make(map[string]control.Tunnel)
+	for i := 100; i < 228; i++ {
+		ip := fmt.Sprintf("100.120.150.%d", i)
+		c.CIDRs = append(c.CIDRs, ip+"/32")
+		spec := control.Tunnel{Name: fmt.Sprintf("utun%d", i), Index: uint32(i), Binding: strings.Repeat("b", 64)}
+		for j := 100; j < 116; j++ {
+			spec.Sources = append(spec.Sources, fmt.Sprintf("192.168.195.%d/32", j))
+		}
+		c.Tunnels[ip] = spec
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.ReplaceAll(string(b), "/", `\/`) + "\n"
+	var cfg config
+	if len(line) <= 65536 || control.Read(control.NewReader(strings.NewReader(line)), &cfg) != nil || len(cfg.Tunnels) != 128 {
+		t.Fatal("lost maximum tunnel frame")
+	}
+	if _, _, err := cfg.prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if control.Read(control.NewReader(strings.NewReader(strings.Repeat(" ", 128<<10)+line)), &cfg) == nil {
+		t.Fatal("accepted oversized control message")
+	}
+}
+
+// Stand in for the OS scope check, using a real socket below TLS. The HTTP
+// server must retain the verified local endpoint across an HTTP/2 connection.
+type scopedTestListener struct{ net.Listener }
+
+func (l scopedTestListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return pathConn{c, &pathAddress{c.LocalAddr().(*net.TCPAddr), strings.Repeat("c", 64), func() bool { return true }}}, nil
+}
+
+func TestVerifiedProxyBinding(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Values("X-TailRemote-Binding")) != 1 || r.Header.Get("X-TailRemote-Binding") != strings.Repeat("c", 64) {
+			w.WriteHeader(403)
+			return
+		}
+		w.WriteHeader(204)
+	}))
+	defer backend.Close()
+	proxy := makeProxy(uint16(backend.Listener.Addr().(*net.TCPAddr).Port), strings.Repeat("d", 64))
+	defer proxy.Transport.(*http.Transport).CloseIdleConnections()
+	server := httptest.NewUnstartedServer(proxy)
+	server.Listener = scopedTestListener{server.Listener}
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	for i := 0; i < 2; i++ {
+		req, err := http.NewRequest("GET", server.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Add("X-TailRemote-Binding", "forged")
+		res, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.ProtoMajor != 2 || res.StatusCode != 204 {
+			t.Fatalf("lost socket proof over %s: %d", res.Proto, res.StatusCode)
+		}
 	}
 }

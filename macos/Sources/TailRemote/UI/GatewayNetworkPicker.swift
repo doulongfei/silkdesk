@@ -11,7 +11,17 @@ final class GatewayNetworkPicker {
     private let port = NSTextField()
     private let exclusive = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var lan = [(String, NSButton)]()
-    private var vpn = [(String, NSButton, NSTextField)]()
+    private struct Choice {
+        let key: String
+        let enabled: NSButton
+        let mode: NSPopUpButton
+        let sources: NSTextField
+        let online: Bool
+    }
+    private var vpn = [Choice]()
+    private let media = NSTextField()
+    private let document = Document()
+    private let scroll = NSScrollView()
     private let previous: GatewayOptions?
     private let width: CGFloat = 448
 
@@ -46,23 +56,41 @@ final class GatewayNetworkPicker {
         }
 
         let saved = previous?.vpn ?? [:]
-        let tunnels = Set(current.filter(\.isVPN).map(\.network) + saved.keys)
+        let approved = previous?.tunnelKeys ?? []
+        let tunnels = Set(current.filter(\.isVPN).map(\.network)).union(approved)
+        media.stringValue = (previous?.mediaPorts ?? .standard).text
         heading(lanText("VPN 组网 · 仅 HTTPS", "VPN tunnels · HTTPS only"))
         if tunnels.isEmpty {
             note(lanText("未发现 VPN IPv4。请先连接 NetBird 等组网客户端，再重新打开此面板。",
                          "Connect a VPN such as NetBird, then reopen this panel to see its IPv4 address."))
         } else {
-            note(lanText("按被控 Mac 的组网 IP 选择隧道。在下方填写允许访问的控制端 VPN IPv4，多个地址用逗号分隔。也可填写 /16 至 /32 的私有或共享网段。",
-                         "Select the Mac’s VPN IP. Enter the controllers’ VPN IPv4 addresses below, separated by commas. Private or shared network prefixes /16 to /32 are also accepted."))
+            note(lanText("勾选被控 Mac 的 VPN 地址。使用 VPN 策略时，组网允许访问的设备均可打开登录页，控制仍需授权。请先核对组网权限。",
+                         "Select this Mac’s VPN IP. With VPN policy, any peer allowed by the VPN can reach the login page. Check your VPN permissions. Control still requires authentication."))
+            let title = lanText("VPN 媒体 UDP 端口", "VPN media UDP ports")
+            media.setAccessibilityLabel(title)
+            media.widthAnchor.constraint(equalToConstant: 136).isActive = true
+            let portRow = NSStackView(views: [NSTextField(labelWithString: title), media])
+            portRow.orientation = .horizontal
+            stack.addArrangedSubview(portRow)
         }
         for key in tunnels.sorted() {
             let parts = key.split(separator: " ")
             guard parts.count == 4 else { continue }
             let label = "\(parts[1])  ·  \(parts[2])"
             let online = current.contains { $0.network == key }
-            let changed = online && saved[key] == nil && saved.keys.contains { $0.hasPrefix("vpn " + String(parts[1]) + " ") }
+            let changed = online && !approved.contains(key) && approved.contains { $0.hasPrefix("vpn " + String(parts[1]) + " ") }
             let suffix = changed ? lanText(" · 请重新核对", " · Review identity") : ""
-            let button = toggle(label + suffix, enabled: saved[key] != nil, online: online)
+            let button = toggle(label + suffix, enabled: approved.contains(key), online: online)
+            let mode = NSPopUpButton(frame: .zero, pullsDown: false)
+            mode.addItems(withTitles: [lanText("使用 VPN 自身的访问策略", "Use VPN access policy"),
+                                        lanText("仅允许指定控制端 IP 或网段", "Restrict to controller IPs or subnets")])
+            mode.setAccessibilityLabel(lanText("访问控制", "Access control") + " · " + label)
+            mode.selectItem(at: saved[key] == nil ? 0 : 1)
+            mode.target = self
+            mode.action = #selector(updateChoices)
+            button.target = self
+            button.action = #selector(updateChoices)
+            stack.addArrangedSubview(mode)
             let field = NSTextField(string: (saved[key] ?? []).map {
                 $0.hasSuffix("/32") ? String($0.dropLast(3)) : $0
             }.joined(separator: ", "))
@@ -72,8 +100,20 @@ final class GatewayNetworkPicker {
             field.isEnabled = online
             field.widthAnchor.constraint(equalToConstant: width - 10).isActive = true
             stack.addArrangedSubview(field)
-            vpn.append((key, button, field))
+            vpn.append(Choice(key: key, enabled: button, mode: mode, sources: field, online: online))
         }
+    }
+
+    @objc private func updateChoices() {
+        for row in vpn {
+            let enabled = row.enabled.state == .on
+            row.mode.isEnabled = enabled && row.online
+            row.sources.isEnabled = enabled && row.online
+            row.sources.isHidden = row.mode.indexOfSelectedItem != 1
+        }
+        stack.layoutSubtreeIfNeeded()
+        let height = ceil(stack.fittingSize.height) + 14
+        document.setFrameSize(NSSize(width: width + 4, height: height))
     }
 
     private func heading(_ text: String) {
@@ -107,11 +147,10 @@ final class GatewayNetworkPicker {
     }
 
     func view() -> NSScrollView {
-        let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
-        let doc = Document()
+        let doc = document
         stack.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -119,9 +158,8 @@ final class GatewayNetworkPicker {
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 2),
             stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 6)
         ])
-        let height = ceil(stack.fittingSize.height) + 14
-        doc.frame = NSRect(x: 0, y: 0, width: width + 4, height: height)
-        scroll.frame = NSRect(x: 0, y: 0, width: width + 24, height: min(height, 344))
+        updateChoices()
+        scroll.frame = NSRect(x: 0, y: 0, width: width + 24, height: vpn.isEmpty ? min(doc.frame.height, 344) : 344)
         scroll.documentView = doc
         return scroll
     }
@@ -132,7 +170,17 @@ final class GatewayNetworkPicker {
         }
         let selected = lan.compactMap { $0.1.state == .on ? $0.0 : nil }
         var rules = [String: [String]]()
-        for (key, button, field) in vpn where button.state == .on {
+        var delegated = [String]()
+        guard let ports = VPNMediaPorts.parse(media.stringValue) else {
+            throw LANHTTPS.Failure(lanText("UDP 范围示例 45000-45100。端口须在 1024 至 65535 之间，最多 1024 个。",
+                                          "Enter a UDP range such as 45000-45100. Use up to 1024 ports within 1024–65535."))
+        }
+        for choice in vpn where choice.enabled.state == .on {
+            let (key, button, field) = (choice.key, choice.enabled, choice.sources)
+            if choice.mode.indexOfSelectedItem == 0 {
+                delegated.append(key)
+                continue
+            }
             let ip = String(key.split(separator: " ")[2].prefix { $0 != "/" })
             guard let sources = VPNPolicy.sources(field.stringValue, local: ip) else {
                 throw LANHTTPS.Failure(button.title + "\n" + lanText(
@@ -143,9 +191,12 @@ final class GatewayNetworkPicker {
         }
         let settings = GatewayOptions(port: number, only: exclusive.state == .on, networks: selected,
                                       identity: previous?.identity ?? GatewayOptions.currentIdentity,
-                                      vpn: rules.isEmpty ? nil : rules)
+                                      vpn: rules.isEmpty ? nil : rules,
+                                      delegatedVPN: delegated.isEmpty ? nil : delegated,
+                                      vpnMedia: ports == .standard ? nil : ports)
         let rows = GatewayAddress.discover().compactMap { $0.approved(by: settings) }
-        for (key, sources) in rules where previous?.vpn?[key] != sources && !rows.contains(where: { $0.network == key }) {
+        for key in settings.tunnelKeys where !rows.contains(where: { $0.network == key }) {
+            if previous?.tunnelKeys.contains(key) == true && previous?.vpn?[key] == rules[key] { continue }
             throw LANHTTPS.Failure(lanText("VPN 已变化，请重新打开管理网络并核对地址。",
                                          "VPN changed. Reopen Networks and verify the address."))
         }

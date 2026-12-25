@@ -9,9 +9,11 @@ import (
 )
 
 type Tunnel struct {
-	Name    string
-	Index   uint32
-	Sources []string
+	Name      string
+	Index     uint32
+	Sources   []string
+	Delegated bool
+	Binding   string
 }
 
 type Listeners struct {
@@ -28,6 +30,12 @@ type Status struct {
 	Ready   []string          `json:"ready,omitempty"`
 	Issues  map[string]string `json:"issues,omitempty"`
 	Error   string            `json:"error,omitempty"`
+}
+
+// A full 128-tunnel update with 16 sources per tunnel and escaped CIDR
+// slashes exceeds 64 KiB. Keep a hard cap on the private control pipe.
+func NewReader(in io.Reader) *bufio.Reader {
+	return bufio.NewReaderSize(in, 128<<10)
 }
 
 func Read(r *bufio.Reader, v any) error {

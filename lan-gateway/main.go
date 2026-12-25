@@ -2,10 +2,7 @@
 package main
 
 import (
-	"bufio"
-
 	"context"
-
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -43,7 +40,7 @@ func verifyStore(pin []byte) string {
 }
 
 func serve(in io.Reader, out io.Writer) string {
-	r := bufio.NewReaderSize(in, 65536)
+	r := control.NewReader(in)
 	var c config
 	if control.Read(r, &c) != nil {
 		return "configuration"

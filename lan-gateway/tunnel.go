@@ -11,12 +11,15 @@ import (
 )
 
 var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
+var bindingID = regexp.MustCompile("^[a-f0-9]{64}$")
 var tunnelName = regexp.MustCompile("^(utun|tun|tap|wg|zt)[0-9]+$")
 
 type tunnelRule struct {
-	name    string
-	index   uint32
-	sources []netip.Prefix
+	name      string
+	index     uint32
+	sources   []netip.Prefix
+	delegated bool
+	binding   string
 }
 
 func acceptableTunnelIP(ip netip.Addr) bool {
@@ -24,10 +27,10 @@ func acceptableTunnelIP(ip netip.Addr) bool {
 }
 
 func validateTunnel(local netip.Prefix, spec control.Tunnel) (tunnelRule, bool) {
-	rule := tunnelRule{name: spec.Name, index: spec.Index}
+	rule := tunnelRule{name: spec.Name, index: spec.Index, delegated: spec.Delegated, binding: spec.Binding}
 	if !acceptableTunnelIP(local.Addr()) || local.Bits() != 32 ||
 		!tunnelName.MatchString(spec.Name) || len(spec.Name) > 15 || spec.Index == 0 ||
-		len(spec.Sources) == 0 || len(spec.Sources) > 16 {
+		!bindingID.MatchString(spec.Binding) || spec.Delegated != (len(spec.Sources) == 0) || len(spec.Sources) > 16 {
 		return rule, false
 	}
 	for _, raw := range spec.Sources {
@@ -92,6 +95,9 @@ func (g ingress) permits(local, peer netip.Addr, host string, r *http.Request, a
 	}
 	if local == peer {
 		return r.Method == http.MethodGet && r.URL.Path == health.Path && r.URL.RawQuery == ""
+	}
+	if rule.delegated {
+		return acceptableTunnelIP(peer)
 	}
 	for _, p := range rule.sources {
 		if p.Contains(peer) {

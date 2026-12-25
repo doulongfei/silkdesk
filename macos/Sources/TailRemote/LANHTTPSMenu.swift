@@ -128,8 +128,8 @@ final class LANHTTPSMenu: NSObject {
         let alert = NSAlert()
         alert.messageText = tr("LAN / VPN · Automatic HTTPS", "LAN / VPN · 自动 HTTPS")
         alert.informativeText = tr(
-            "Only select trusted networks. LAN matches the interface, subnet and router. VPN access requires a controller address. Keep your existing root certificate.",
-            "仅勾选可信网络。局域网按网卡、子网和网关匹配。VPN 需指定允许访问的控制端。新增地址沿用原根证书。")
+            "Only select trusted networks. LAN matches the interface, subnet and router. VPN access follows your VPN policy or an additional IP list. Keep your existing root certificate.",
+            "仅勾选可信网络。局域网按网卡、子网和网关匹配。VPN 可沿用组网策略，也可额外限制控制端 IP。新增地址沿用原根证书。")
         let picker = GatewayNetworkPicker(previous: previous, current: GatewayAddress.discover())
         alert.accessoryView = picker.view()
         alert.addButton(withTitle: tr("Apply", "应用"))
@@ -137,6 +137,15 @@ final class LANHTTPSMenu: NSObject {
         while alert.runModal() == .alertFirstButtonReturn {
             do {
                 let options = try picker.selection()
+                if options.delegatedVPN?.contains(where: { previous?.vpn?[$0] != nil }) == true {
+                    let confirm = NSAlert()
+                    confirm.messageText = tr("Remove the additional IP restriction?", "移除额外的 IP 限制？")
+                    confirm.informativeText = tr("All peers allowed by the VPN can reach the login page. Review the VPN rules first.",
+                                                 "组网策略允许的所有设备都能访问登录页，请先核对 VPN 访问规则。")
+                    confirm.addButton(withTitle: tr("Go back", "返回"))
+                    confirm.addButton(withTitle: tr("Use VPN policy", "使用 VPN 策略"))
+                    guard confirm.runModal() == .alertSecondButtonReturn else { continue }
+                }
                 if GatewayPlan.current(options).addresses.isEmpty {
                     let warning = NSAlert()
                     warning.messageText = tr("No selected network is online", "没有已选网络在线")

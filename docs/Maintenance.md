@@ -2,7 +2,7 @@
 
 ## 仓库与提交
 
-v1.6.0 的开发起点是 [v1.5.0](https://github.com/doulongfei/silkdesk/commit/7ecd01370ffd2b5559eb1d2311fce157cf506a51)。发布前保留 v1.5.0 的批准记录和更新清单，用于两种架构的签名对照。发布后用公开包检查在线升级。已授权 Mac 的权限继承与 [NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)单独记录。自动化通过不更新实机基线。
+v1.7.0 的开发起点是 [v1.6.0](https://github.com/doulongfei/silkdesk/commit/8c6383cae60397e76044549748d40c5fbfafcafd)。发布前保留 v1.6.0 的批准记录和更新清单，用于两种架构的签名对照。发布后用公开包检查在线升级。已授权 Mac 的权限继承与 [NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)单独记录。自动化通过不更新实机基线。
 
 目前实机回归以 [SilkDesk v1.4.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.0) 为稳定基线，对应源码提交 [3351daf](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 

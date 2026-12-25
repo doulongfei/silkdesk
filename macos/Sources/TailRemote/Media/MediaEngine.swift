@@ -295,7 +295,8 @@ final class MediaEngine {
                 preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false, requirePrivacy: Bool = false) async throws -> (sessionID: String, sdp: String) {
         guard privacy.mayConnect else { throw MediaError("Mac privacy protection is ending. Reconnect later.") }
         let id = UUID().uuidString
-        let transport = try backend.makeSession()
+        let route = try VPNMediaRoute.resolve(directAccess, peer: ownerClientIP, hosts: hostIPs)
+        let transport = try backend.makeSession(route: route)
         let capture = MediaCapture(transport: transport)
         capture.privacy = privacy
         capture.setPrivacyPaused(true)

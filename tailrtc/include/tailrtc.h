@@ -27,6 +27,10 @@ typedef struct tailrtc_config_s {
     uint32_t min_bitrate_bps;
     uint16_t mtu;
     int tailscale_only; /* 0 = allow any peer (direct/loopback), 1 = Tailscale CGNAT/ULA only */
+    /* Optional scoped IPv4 transport, all fields in host byte order.
+       Leave all zero to preserve the normal dual-stack transport. */
+    uint32_t bind_ipv4, peer_ipv4, interface_index;
+    uint16_t port_first, port_last;
 } tailrtc_config_t;
 
 typedef struct tailrtc_video_frame_s {
@@ -80,7 +84,7 @@ typedef struct tailrtc_stats_s {
 } tailrtc_stats_t;
 
 /*
- * Creates a TailRTC session: binds a non-blocking ephemeral UDP socket,
+ * Creates a TailRTC session: binds a non-blocking ephemeral or scoped UDP socket,
  * generates an ephemeral self-signed ECDSA P-256 DTLS certificate + SHA-256
  * fingerprint, and initializes pre-allocated 1500-byte packet slabs.
  */

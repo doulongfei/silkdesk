@@ -34,7 +34,7 @@ func TestGateway(t *testing.T) {
 			w.WriteHeader(200)
 			return
 		}
-		if r.Header.Get("X-Tailremote-Gateway") != secret || r.Header.Get("X-Tailremote-Peer") != "127.0.0.1" || r.Header.Get("X-Tailremote-Address") != "127.0.0.1" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Tailremote-Local") != "" || r.Header.Get("Forwarded") != "" || r.URL.RequestURI() != "/api/upload?x=1" {
+		if r.Header.Get("X-Tailremote-Gateway") != secret || r.Header.Get("X-Tailremote-Peer") != "127.0.0.1" || r.Header.Get("X-Tailremote-Address") != "127.0.0.1" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Tailremote-Local") != "" || r.Header.Get("X-Tailremote-Binding") != "" || r.Header.Get("Forwarded") != "" || r.URL.RequestURI() != "/api/upload?x=1" {
 			w.WriteHeader(403)
 			return
 		}
@@ -99,7 +99,7 @@ func TestGateway(t *testing.T) {
 			if tc.origin != "" {
 				req.Header.Set("Origin", tc.origin)
 			}
-			for _, k := range []string{"Forwarded", "X-Forwarded-For", "X-Tailremote-Local", "X-Tailremote-Address", "X-Tailremote-Peer", "X-Tailremote-Gateway"} {
+			for _, k := range []string{"Forwarded", "X-Forwarded-For", "X-Tailremote-Local", "X-Tailremote-Address", "X-Tailremote-Peer", "X-Tailremote-Gateway", "X-Tailremote-Binding"} {
 				req.Header.Set(k, "forged")
 			}
 			res, err := client.Do(req)

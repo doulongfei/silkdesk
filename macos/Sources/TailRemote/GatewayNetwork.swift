@@ -10,6 +10,15 @@ struct GatewayOptions: Codable, Equatable, Sendable {
     var identity: UUID
     // Missing on v1.5.0. Old LAN selections never authorize tunnels.
     var vpn: [String: [String]]? = nil
+    // Explicit opt-in. Missing, empty or invalid old lists never delegate.
+    var delegatedVPN: [String]? = nil
+    var vpnMedia: VPNMediaPorts? = nil
+
+    var tunnelKeys: Set<String> {
+        Set((vpn ?? [:]).keys).union(delegatedVPN ?? [])
+    }
+
+    var mediaPorts: VPNMediaPorts { vpnMedia ?? .standard }
 
     static var saved: Self? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
@@ -43,6 +52,7 @@ struct GatewayAddress: Equatable, Sendable {
     let network: String
     var interfaceIndex: UInt32 = 0
     var sources: [String] = []
+    var delegated = false
     var cidr: String { "\(ip)/\(isVPN ? 32 : prefix)" }
     var linkLocal: Bool { ip.hasPrefix("169.254.") }
 
@@ -72,7 +82,13 @@ struct GatewayAddress: Equatable, Sendable {
     }
 
     func contains(_ peer: String) -> Bool {
-        if isVPN { return VPNPolicy.permits(peer, local: ip, sources: sources) }
+        if isVPN {
+            if delegated {
+                guard sources.isEmpty, peer != ip, let value = Self.parse(peer), Self.dotted(value) == peer else { return false }
+                return VPNPolicy.privateOrShared(value)
+            }
+            return VPNPolicy.permits(peer, local: ip, sources: sources)
+        }
         guard let a = Self.parse(ip), let b = Self.parse(peer), (1...32).contains(prefix) else { return false }
         return (a ^ b) >> (32 - prefix) == 0
     }
@@ -225,7 +241,13 @@ enum GatewayNetworkPolicy {
         previous.only = previous.only || target.only
         previous.networks = previous.networks.filter { target.networks.contains($0) }
         // A failed change to an allowlist must never restore broader access.
-        previous.vpn = previous.vpn?.filter { target.vpn?[$0.key] == $0.value }
+        previous.vpn = previous.vpn?.filter {
+            target.vpn?[$0.key] == $0.value && target.delegatedVPN?.contains($0.key) != true
+        }
+        previous.delegatedVPN = previous.delegatedVPN?.filter {
+            target.delegatedVPN?.contains($0) == true && target.vpn?[$0] == nil && old?.vpn?[$0] == nil
+        }
+        if previous.delegatedVPN?.isEmpty == true { previous.delegatedVPN = nil }
         if previous.vpn?.isEmpty == true { previous.vpn = nil }
         // New CA identities are committed only after a successful TLS probe.
         return previous

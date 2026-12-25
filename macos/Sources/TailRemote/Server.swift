@@ -507,7 +507,9 @@ actor HostHTTPServer {
         if request.path == "/.well-known/tailremote/ready", request.method == "GET", peer == address {
             return HostResponse(status: 200, headers: ["x-tailremote-ready": "1", "cache-control": "no-store"])
         }
-        guard gatewayIdentity != stagedIdentity, let plan = gatewayPlan, plan.accepts(host: host, address: address, peer: peer) else {
+        guard gatewayIdentity != stagedIdentity, let plan = gatewayPlan,
+              plan.matchesBinding(address: address, binding: h["x-tailremote-binding"]),
+              plan.accepts(host: host, address: address, peer: peer) else {
             return .error("Gateway address unavailable.", status: 403)
         }
         return await httpResponseDirect(to: request, tlsAuthority: host, gateway: (peer, address))

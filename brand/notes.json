@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "自动 HTTPS 可同时使用局域网和 NetBird 等 VPN 的 IPv4 地址。VPN 默认关闭。在「管理网络」里勾选被控 Mac 的隧道，填写控制端的组网 IPv4 后应用。仅在校验通过的入口生成邀请，VPN 断开时保留其他已授权网络。隧道身份变化后需重新核对。沿用根证书、签名与后台服务。升级前请完成文件传输，保留本地操作手段。",
-  "en": "Use automatic HTTPS on LAN and VPN IPv4 addresses together. VPN access is off by default. In Networks, select the Mac’s tunnel and enter the controller’s VPN IPv4 address. Only verified endpoints offer invites. Other approved networks stay available when a tunnel disconnects. Review a changed tunnel before enabling it again. Existing root, signing and background services are retained. Finish file transfers and keep local access before updating."
+  "zh-Hans": "新勾选的 VPN 可沿用 NetBird 等组网工具的访问策略，无需逐台填写控制端 IP。已有 IP 限制继续生效。请核对组网权限，远程控制仍需授权。VPN 媒体默认使用 UDP 45000–45100，可在「管理网络」修改。保留局域网、Tailscale、证书与文件续传。请在被控 Mac 旁结束传输后更新。",
+  "en": "New VPN selections can use your VPN’s own policy without listing controller IPs. Existing IP restrictions stay in place. Check VPN permissions before enabling access. Control still requires authentication. VPN media uses UDP 45000–45100 by default, configurable in Networks. Finish transfers before updating at the host."
 }

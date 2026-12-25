@@ -42,7 +42,7 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 - SilkDesk macOS 在 GitHub 托管的 macOS 运行器构建。main 专用环境 silkdesk-signing 保存 PREVIEW_P12、PREVIEW_P12_PASSWORD 及 SILKDESK_UPDATE_KEY。前两项用于验证了证书指纹的临时钥匙串。最后一项仅用于签署更新元数据。源码库只保存证书摘要和公钥。
 - macOS 签名使用固定自签名证书。构建、签名、DMG 挂载、升级包解压与验证分步进行。签名材料缺失或证书指纹不一致必须失败。未经 Apple 公证，不应将此包描述为 Developer ID 正式发行版。
-- 只发布已验证的提交。先创建 GitHub Release，校验远端 DMG、ZIP 和签名清单，再发布 Pages。不要复用标签或覆盖已公开的二进制文件。README、应用内源码链接及发布标签需对应同一版源代码。
+- 只发布已验证的提交。先创建 GitHub Release，校验远端 DMG、ZIP 和签名清单，再发布 Pages。不要复用标签或覆盖已公开的二进制文件。README、官网版本说明及发布标签需对应同一版源代码。发布前检查远程用户能否找到并免费下载所用版本的对应源码。
 - 更新清单包含原始 JSON 的 Base64 字节与 Ed25519 签名。客户端使用 CryptoKit 验证签名、产品、渠道、版本与下载来源，再核对安装包摘要和代码签名。仅提供比本机版本新的候选包。正式版只接受正式通道及正式版本号。
 - 按版本回退时先停止有问题的更新发布，保留已签名的旧包。手工在本机退出应用并重新安装经过验证的旧包，必要时重新授权。不得削弱签名校验或允许任意降级。
 

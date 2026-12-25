@@ -42,12 +42,6 @@ def replace_fields(xml,fields):
 write(plist,replace_fields(plist.read_text(),dict(CFBundleName=name,CFBundleIdentifier=bundle,
       CFBundleExecutable=name,CFBundleDisplayName=name,CFBundleShortVersionString=core,
       SilkDeskVersion=version, CFBundleIconFile=name+'.icns')))
-for rel in ['web/index.html','web/panel-stream.js']:
-    p=root/rel
-    text=re.sub(r'https://github.com/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/tree/v[\dA-Za-z.-]+',
-                'https://github.com/'+repo+'/tree/v'+version,p.read_text())
-    if 'https://github.com/'+repo+'/tree/v'+version not in text: sys.exit('Missing source offer in '+rel)
-    write(p,text)
 for rel in ['windows/host/updater/Updater.h','linux/src/host/tr_update.h']:
     p=root/rel
     text,n=re.subn('https://[^"\\s]+/updates/stable.json',site+'/updates/stable.json',p.read_text())

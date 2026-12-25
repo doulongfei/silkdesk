@@ -1970,7 +1970,6 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
   #toolbar #privacyButton span { display: none; }
 }
 
-.sourceLink{font:500 12px/1.4 system-ui;color:#95dfef;text-decoration:underline;text-underline-offset:3px;pointer-events:auto}
 
 #viewNotice:not([hidden]) {
   position: fixed;
@@ -2110,7 +2109,7 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #viewer[data-theme=light] #panel [data-state=protected] { color: #057153; }
 #viewer[data-theme=light] :is(.connectionBrand,#connectionTitle,.rowTitle,.field > span,.readings dt) { color: #152039; }
 #viewer[data-theme=light] :is(.connectionSub,.readings dd,.updateNotes) { color: #475469; }
-#viewer[data-theme=light] :is(#panel,.connectionCard) :is(.sourceLink,a) { color: #075db5; }
+#viewer[data-theme=light] :is(#panel,.connectionCard) a { color: #075db5; }
 #viewer[data-theme=light] :is(.authError,.displayError,.updateError,.connectionBadge .alertIcon) { color: #b41f32; }
 #viewer[data-theme=light] #panel .displayRow.active { background: #dcecff; }
 #viewer[data-theme=light] #panel .addVirtualRow:hover { color: #075db5 !important; border-color: #075db5 !important; }

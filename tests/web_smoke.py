@@ -126,6 +126,11 @@ def main() -> int:
                   const more = document.getElementById('moreTools');
                   const menu = document.getElementById('toolMenu');
                   const theme = document.getElementById('toolbarTheme');
+                  const brand = document.querySelector('.connectionBrand');
+                  if (brand.textContent.trim() !== 'SilkDesk' || brand.querySelector('a'))
+                    throw Error('Unexpected connection branding');
+                  if (document.querySelector('.sourceLink, a[href*="/tree/v"]'))
+                    throw Error('Unexpected source link in viewer');
                   if (document.getElementById('displaySwitcher') ||
                       getComputedStyle(tools.querySelector('#displayButton .btnLabel')).display !== 'none')
                     throw Error('Expected a single icon for display selection');
@@ -140,7 +145,7 @@ def main() -> int:
                     theme.dispatchEvent(new Event('change'));
                     if (mode !== 'system' && viewer.dataset.theme !== mode) throw Error('Theme did not change');
                     if (mode === 'light') {
-                      for (const target of ['#connectionTitle', '.connectionBrand', '.connectionSub', '.authError', '.sourceLink']) {
+                      for (const target of ['#connectionTitle', '.connectionBrand', '.connectionSub', '.authError']) {
                         const color = getComputedStyle(document.querySelector(target)).color;
                         if (Number(color.match(/[0-9]+/g)[1]) > 155) throw Error('Low contrast: ' + target);
                       }
@@ -277,6 +282,8 @@ def main() -> int:
                   const panel = document.getElementById('panel');
                   document.getElementById('qualityButton').click();
                   const qualOpen = panel.open;
+                  if (panel.querySelector('.sourceLink, a[href*="/tree/v"]') || panel.textContent.includes('SilkDesk · Source'))
+                    throw Error('Unexpected source link in diagnostics');
                   document.getElementById('updateButton').click();
                   const updOpen = panel.open;
                   // Leave Display panel open before display removal to verify reconnect closes it

@@ -48,10 +48,11 @@ final class StatusBadgeAppearanceTests: XCTestCase {
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 
-    private func makeReadyState(connections: Int, interfaces: [DirectNetworkInterface] = []) -> HubState {
+    private func makeReadyState(connections: Int, interfaces: [DirectNetworkInterface] = [],
+                                deviceName: String = "Test Mac") -> HubState {
         HubState(
             languageCode: "en",
-            deviceName: "Test Mac",
+            deviceName: deviceName,
             remoteURL: nil,
             networkError: nil,
             displayError: nil,
@@ -81,6 +82,56 @@ final class StatusBadgeAppearanceTests: XCTestCase {
             updaterState: .idle,
             appVersion: "2.2.0"
         )
+    }
+
+    @MainActor
+    func testPreferencesKeepFixedGeometryAcrossAllSections() throws {
+        _ = NSApplication.shared
+        let model = HubViewModel(host: HostController(), onSyncTailnet: { $0() },
+                                 onOpenPeer: { _ in }, onPeersUpdated: { _ in }, readRecent: { [:] })
+        let vc = HubViewController(model: model)
+        _ = vc.view
+        defer { vc.closeDetails() }
+        let vpn = DirectNetworkInterface(name: "utun100", address: "100.90.118.57", label: "VPN", httpsPort: 7445)
+        let name = String(repeating: "StudioMac", count: 7)
+        vc.render(makeReadyState(connections: 1, interfaces: [vpn], deviceName: name))
+        vc.showPreferences()
+        let panel = try XCTUnwrap(vc.launchAtLoginCheckbox.window)
+        let root = try XCTUnwrap(panel.contentView)
+        panel.layoutIfNeeded()
+        let initial = panel.frame
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap { descendants($0) }
+        }
+        for i in [1, 2, 3, 4, 5, 6, 0, 1] {
+            let section = try XCTUnwrap(descendants(root).first {
+                $0.identifier?.rawValue == "settings.section.\(i)"
+            } as? ModernButton)
+            XCTAssertEqual(section.bounds.width, 150, accuracy: 1)
+            XCTAssertTrue(section.accessibilityPerformPress())
+            panel.layoutIfNeeded()
+            XCTAssertEqual(panel.frame, initial)
+            XCTAssertEqual(root.bounds.size, NSSize(width: 600, height: 390))
+            if i == 1 {
+                let address = try XCTUnwrap(descendants(root).compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue.contains(vpn.base(port: 7444))
+                })
+                // AppKit text fields extend beyond their Auto Layout alignment rect.
+                XCTAssertEqual(address.alignmentRect(forFrame: address.frame).width, 366, accuracy: 1)
+                let device = try XCTUnwrap(descendants(root).compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue.contains(name)
+                })
+                XCTAssertGreaterThan(device.bounds.height, address.bounds.height)
+                XCTAssertTrue(root.bounds.contains(device.convert(device.bounds, to: root)))
+                XCTAssertGreaterThanOrEqual(address.bounds.height + 1, address.fittingSize.height)
+                XCTAssertTrue(root.bounds.contains(address.convert(address.bounds, to: root)))
+            }
+            if i == 6 {
+                let labels = descendants(root).compactMap { ($0 as? ModernButton)?.accessibilityLabel() }
+                XCTAssertTrue(labels.contains(lanText("项目官网", "Website")))
+                XCTAssertFalse(labels.contains(lanText("源代码", "Source code")))
+            }
+        }
     }
 
     @MainActor

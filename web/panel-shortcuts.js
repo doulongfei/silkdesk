@@ -1,4 +1,4 @@
-import { el } from './panel-stream.js';
+import { el } from './panel-fields.js';
 import { bindingRisk, actions, availableAction, systemActions, binding, chord, composing, defaultBinding, label, protectedAlt, validBinding } from './keyboard-shortcuts.js';
 import { mappedKey } from './keyboard-mapping.js';
 import { editBinding } from './keyboard-settings.js';

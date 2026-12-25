@@ -65,14 +65,18 @@ final class LANHTTPSMenu: NSObject {
         }
     }
 
+    static func fingerprint(_ options: GatewayOptions) -> String {
+        let pin = UserDefaults.standard.data(forKey: GatewayVault.pinKey(options.identity))
+        guard let pin, pin.count == 32 else { return "—" }
+        return pin.map { String(format: "%02X", $0) }.joined(separator: " ")
+    }
+
     private func showHealth(_ options: GatewayOptions, report: VaultReport) {
         let alert = NSAlert()
         alert.messageText = tr("LAN certificates", "局域网证书管理")
         let current = coordinator.status
         let pin = UserDefaults.standard.data(forKey: GatewayVault.pinKey(options.identity))
-        let fingerprint = pin.flatMap { bytes in
-            bytes.count == 32 ? bytes.map { String(format: "%02X", $0) }.joined(separator: " ") : nil
-        } ?? "—"
+        let fingerprint = Self.fingerprint(options)
         var lines = [tr("Stored SHA-256", "已记录的 SHA-256") + "\n" + fingerprint,
                      tr("Expires (UTC)  ", "到期时间（UTC）  ") + (current?.expires ?? "—"),
                      tr("Encrypted backup  ", "加密备份  ") + report.backup]
@@ -176,8 +180,25 @@ final class LANHTTPSMenu: NSObject {
         apply(options)
     }
 
-    @objc private func resumeLegacy() { apply(nil) }
-    @objc private func retry() { coordinator.restart() }
+    private func confirmHTTP() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = tr("Restore legacy HTTP access?", "恢复兼容 HTTP 访问？")
+        alert.informativeText = tr("HTTP traffic is unencrypted. Automatic HTTPS and VPN access will be unavailable. Use only on a trusted LAN.",
+            "HTTP 明文传输。自动 HTTPS 和 VPN 访问将不可用。仅限可信局域网。")
+        alert.addButton(withTitle: tr("Cancel", "取消"))
+        alert.addButton(withTitle: tr("Continue", "继续"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    func resumeLegacy() {
+        guard !busy, server != nil, GatewayViewModel.usingGateway, confirmHTTP() else { return }
+        apply(nil)
+    }
+
+    func restartGateway() {
+        guard !busy, server != nil, GatewayViewModel.usingGateway else { return }
+        coordinator.restart()
+    }
 
     private func apply(_ options: GatewayOptions?) {
         guard !busy else { return }
@@ -211,43 +232,14 @@ final class LANHTTPSMenu: NSObject {
     }
 
     func append(to menu: NSMenu) {
-        let title = tr("LAN / VPN HTTPS", "LAN / VPN HTTPS")
-        let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-        let sub = NSMenu(title: title)
-        item.submenu = sub
-        func entry(_ label: String, _ action: Selector? = nil) {
-            sub.addItem(withTitle: label, action: action, keyEquivalent: "").target = self
-        }
-        if busy { entry(tr("Configuring…", "正在配置…")); return }
-        guard server != nil else { entry(tr("Enable Direct Network first", "请先开启直连网络")); return }
-        if let lastError { entry(lastError) }
-        entry(tr("Automatic HTTPS · Caddy…", "自动 HTTPS · Caddy…"), #selector(configureGateway))
+        guard server != nil, !busy else { return }
         if GatewayViewModel.usingGateway {
-            entry(GatewayOptions.httpEnabled ? "HTTPS + HTTP" : tr("HTTPS only", "仅 HTTPS"))
-            for url in GatewayViewModel.ready?.urls ?? [] { entry(url, #selector(copyGateway(_:))) }
-            for (ip, code) in (coordinator.status?.issues ?? [:]).sorted(by: { $0.key < $1.key }) {
-                let reason = code == "bind" ? tr("Port busy or unavailable", "端口占用或不可用") : code
-                entry("⚠ \(ip) · \(reason)")
+            for url in GatewayViewModel.ready?.urls ?? [] {
+                menu.addItem(withTitle: url, action: #selector(copyGateway(_:)), keyEquivalent: "").target = self
             }
-            if root != nil {
-                entry(tr("Single-use links · 2 min", "分享链接和二维码单次有效 · 2 分钟"))
-                entry(tr("Root certificate and SHA-256…", "导出根证书与查看 SHA-256…"), #selector(exportRoot))
-            }
-            entry(tr("Restart and verify", "重启并校验证书"), #selector(retry))
-            entry(tr("Replace root CA…", "更换根证书…"), #selector(rotateRoot))
-            sub.addItem(.separator())
-            entry(LANHTTPS.saved == nil ? tr("Return to HTTP", "恢复 HTTP") : tr("Restore manual HTTPS + HTTP", "恢复手动 HTTPS 和 HTTP"), #selector(resumeLegacy))
-            return
+        } else if let active {
+            menu.addItem(withTitle: active.url, action: #selector(copyURL), keyEquivalent: "").target = self
         }
-        sub.addItem(.separator())
-        if let active {
-            entry(active.url, #selector(copyURL))
-            entry(tr("Export public certificate…", "导出公有证书…"), #selector(exportCertificate))
-            sub.addItem(.separator())
-        }
-        entry(tr("Create LAN certificate…", "生成局域网证书…"), #selector(create))
-        entry(tr("Import PKCS#12…", "导入 PKCS#12 证书…"), #selector(importIdentity))
-        if LANHTTPS.saved != nil { entry(tr("Disable HTTPS", "关闭 HTTPS"), #selector(disable)) }
     }
 
     @objc private func copyURL() {
@@ -266,8 +258,8 @@ final class LANHTTPSMenu: NSObject {
         catch { NSAlert(error: error).runModal() }
     }
 
-    @objc private func disable() {
-        guard let server else { return }
+    func disable() {
+        guard let server, !busy, !GatewayViewModel.usingGateway, confirmHTTP() else { return }
         busy = true
         Task {
             defer { busy = false }
@@ -278,8 +270,8 @@ final class LANHTTPSMenu: NSObject {
         }
     }
 
-    @objc private func create() { setup(file: nil) }
-    @objc private func importIdentity() {
+    func create() { setup(file: nil) }
+    func importIdentity() {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = ["p12","pfx"].compactMap { UTType(filenameExtension: $0) }
@@ -288,7 +280,7 @@ final class LANHTTPSMenu: NSObject {
     }
 
     private func setup(file: URL?) {
-        guard let server, !busy else { return }
+        guard let server, !busy, !GatewayViewModel.usingGateway else { return }
         let alert = NSAlert()
         alert.messageText = tr("Enable LAN HTTPS", "启用局域网 HTTPS")
         let existing = LANHTTPS.saved

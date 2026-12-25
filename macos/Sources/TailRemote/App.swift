@@ -389,6 +389,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.open"), action: #selector(openMainWindow), keyEquivalent: ",").target = self
         lanHTTPS.append(to: menu)
+        if host.directConfig.enabled {
+            menu.addItem(withTitle: lanText("直连会话…", "Direct sessions…"), action: #selector(openSessions), keyEquivalent: "").target = self
+        }
+        menu.addItem(withTitle: lanText("隐私屏…", "Privacy screen…"), action: #selector(openPrivacy), keyEquivalent: "").target = self
+        menu.addItem(withTitle: lanText("网络设置…", "Network settings…"), action: #selector(openNetworks), keyEquivalent: "").target = self
         if host.networkError != nil {
             menu.addItem(withTitle: AppLanguage.t("menu.connectTailscale"), action: #selector(connectAgain), keyEquivalent: "").target = self
         }
@@ -411,6 +416,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: AppLanguage.t("menu.quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
+
+    private func showHub() -> HubViewController? {
+        showMainWindow(refreshPeers: false)
+        return mainWindow?.window?.contentViewController as? HubViewController
+    }
+
+    @objc private func openSessions() { showHub()?.showSessions() }
+    @objc private func openPrivacy() { showHub()?.showPreferences(section: 4) }
+    @objc private func openNetworks() { showHub()?.showPreferences(section: 1) }
 
     @objc private func checkForUpdates() {
         showMainWindow(refreshPeers: false)

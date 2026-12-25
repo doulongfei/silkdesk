@@ -439,7 +439,7 @@ final class DirectShareCard: NSObject {
     private let qrDetail = HubTheme.makeStack(orientation: .horizontal, alignment: .centerY, spacing: 14)
     private let qrAddress = HubTheme.makeLabel("", size: 12, weight: .medium, monospaced: true)
     private let qrHint = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor)
-    private let security = HubTheme.makeLabel("", size: 13, weight: .semibold)
+    let issues = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
     private let manage = ModernButton(variant: .secondary, compact: true)
     private(set) var expandedOrigin: String?
     private var lastState: HubState?
@@ -516,13 +516,13 @@ final class DirectShareCard: NSObject {
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
         expandedStack.addArrangedSubview(noInterfaceLabel)
         expandedStack.addArrangedSubview(networks)
+        expandedStack.addArrangedSubview(issues)
         expandedStack.addArrangedSubview(qrDetail)
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
-        expandedStack.addArrangedSubview(security)
-        expandedStack.addArrangedSubview(actions)
         expandedStack.addArrangedSubview(HubTheme.makeStack([temporaryButton, HubTheme.makeSpacer(), sessionsButton],
                                                            orientation: .horizontal, alignment: .centerY, spacing: 8))
 
+        expandedStack.addArrangedSubview(actions)
         aiRow.addArrangedSubview(aiCopyButton)
         aiRow.addArrangedSubview(HubTheme.makeSpacer(priority: .init(1)))
         aiRow.isHidden = true
@@ -538,7 +538,6 @@ final class DirectShareCard: NSObject {
         titleLabel.toolTip = state.deviceName
         manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
         manage.isEnabled = state.directEnabled
-        security.stringValue = lanText("访问与安全", "Access & security")
         currentPort = state.directPort
         let https = state.directInterfaces.first?.httpsPort
         portPill.isHidden = !GatewayOptions.httpEnabled
@@ -569,7 +568,7 @@ final class DirectShareCard: NSObject {
         updateRows(state)
         guard state.directEnabled else { return }
         temporaryButton.configure(title: lanText("临时授权码", "Temporary code"), leadingSymbol: "number", trailingSymbol: "chevron.right")
-        sessionsButton.configure(title: lanText("会话管理", "Sessions"), leadingSymbol: "desktopcomputer", trailingSymbol: "chevron.right")
+        sessionsButton.configure(title: lanText("会话管理", "Sessions") + " · " + String(state.loginCount), leadingSymbol: "desktopcomputer", trailingSymbol: "chevron.right")
         let method = state.directToken.hasPrefix(DirectNetworkConfig.disabledPrefix) ? lanText("停用", "Off") :
             state.directToken.hasPrefix("tr-argon2id-") ? lanText("已设置", "Set") : lanText("兼容码", "Legacy")
         codeButton.configure(title: lanText("固定码", "Fixed") + " · " + method, leadingSymbol: "key", trailingSymbol: "chevron.right")
@@ -640,7 +639,7 @@ final class DirectShareCard: NSObject {
     private func updateRows(_ state: HubState) {
         let items = state.directEnabled ? state.directInterfaces : []
         noInterfaceLabel.stringValue = AppLanguage.shared.t("direct.noInterface")
-        noInterfaceLabel.isHidden = !items.isEmpty
+        noInterfaceLabel.isHidden = !items.isEmpty || !issues.isHidden
         networks.isHidden = items.isEmpty
         let keys = items.map { item in
             [state.languageCode, item.name, item.base(port: state.directPort), String(item.invitation != nil),

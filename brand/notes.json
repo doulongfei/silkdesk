@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "控制端改用可沿四边拖动的图标工具栏，在显示器菜单切屏。Mac 可分别复制局域网和 VPN 地址、展开二维码或生成邀请。新增分类设置。请在 Mac 旁结束传输后更新，并刷新控制端网页。",
-  "en": "Dock the compact toolbar on any edge and switch displays from one menu. On the Mac, copy each LAN or VPN address, expand its QR code or create an invite. Settings are grouped by task. Finish transfers, update at the Mac and reload the viewer."
+  "zh-Hans": "控制端分开画质和网络诊断，键盘、剪贴板与文件按任务分组。Mac 统一展示地址状态，在会话列表中分别管理单个登录与全部登录。请先完成文件传输，升级后刷新浏览器。官网提供对应版本源码。",
+  "en": "The viewer separates quality from network diagnostics and groups keyboard, clipboard and file controls. The Mac shows address health together and separates individual and global session actions. Finish transfers before updating, then reload the viewer. Source is available on the website."
 }

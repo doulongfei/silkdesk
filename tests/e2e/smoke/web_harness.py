@@ -453,10 +453,11 @@ def run_swap_ctrl_cmd_check(
               };
               const findSwapButtons = () => {
                 document.getElementById('qualityButton').click();
-                const link = document.querySelector('[data-open-keyboard]');
-                if (link) {
-                  if (document.querySelector('#panel [data-physical-key]')) throw Error('Duplicate mapping editor');
-                  link.click();
+                if (document.querySelector('#panel [data-open-keyboard], #panel [data-physical-key], #panel .readings, #panel [data-hud]'))
+                  throw Error('Unexpected keyboard or telemetry in picture settings');
+                document.getElementById('keyboardButton').click();
+                if (document.querySelector('#panel [data-page=mapping]')) {
+                  document.querySelector('#panel [data-page=mapping]').click();
                   return {off: document.getElementById('nativeKeys'), on: document.getElementById('symmetricKeys')};
                 }
                 const details = document.querySelector('#panel details');
@@ -565,6 +566,7 @@ def run_swap_ctrl_cmd_check(
                   document.getElementById('keyboardButton').click();
                   document.getElementById('symmetricKeys').click();
                   const probe = document.getElementById('keyProbe');
+                  document.querySelector('#panel [data-page=diagnostics]').click();
                   probe.closest('details').open = true;
                   probe.click();
                   probe.dispatchEvent(new KeyboardEvent('keydown', {code:'MetaRight', bubbles:true}));
@@ -617,6 +619,7 @@ def run_swap_ctrl_cmd_check(
                   const panel = () => document.getElementById('keyboardButton').click();
                   const find = name => document.querySelector('[data-enable-action=' + name + ']');
                   panel();
+                  document.querySelector('#panel [data-page=shortcuts]').click();
                   find('previousApp').closest('details').open = true;
                   if (find('previousApp').checked || find('release').checked) throw Error('Nonminimal defaults');
                   find('previousApp').click();
@@ -787,6 +790,9 @@ def run_swap_ctrl_cmd_check(
               const cap = document.querySelector('[data-profile="lanCap"]');
               cap.value = '35';
               cap.dispatchEvent(new Event('change'));
+              document.getElementById('networkButton').click();
+              if (document.querySelector('#panel [data-mode],#panel select,#panel [data-open-keyboard]') ||
+                  document.querySelector('#panel details').open) throw Error('Network panel not isolated');
               document.querySelector('[data-hud] button:last-child').click();
               document.querySelector('#panel details').open = true;
             })()""", session_id)
@@ -1103,6 +1109,9 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const btn = document.getElementById('clipboardButton');
           if (btn.hidden) throw Error('No clipboard control');
           btn.click();
+          panelContent.querySelector('[data-page=files]').click();
+          if (!panelContent.querySelector('.clipActions button:enabled')) throw Error('No file actions');
+          panelContent.querySelector('[data-page=sync]').click();
           const dir = panelContent.querySelector('select');
           if (dir.value !== 'both' || panelContent.querySelectorAll('input:checked').length !== 4)
             throw Error('Unexpected clipboard defaults');
@@ -1227,6 +1236,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           byId('keyboardButton').click();
           const rows = Array.from(document.querySelectorAll('[data-record^=screen]'), b=>b.dataset.record);
           if (rows.join() !== 'screen1,screen2') throw Error('Display list: '+rows);
+          panelContent.querySelector('[data-page=shortcuts]').click();
           const desktop = document.querySelector('[data-record=desktopLeft]');
           const alternatives = desktop.closest('details');
           alternatives.open = true;
@@ -1287,6 +1297,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             if (byId('escapeMode').value !== value) throw Error('Escape policy');
           };
           for (const mode of ['auto','off','always']) select(mode);
+          panelContent.querySelector('[data-page=direct]').click();
           const field = byId('localIme');
           field.closest('details').open = true;
           field.dispatchEvent(new CompositionEvent('compositionstart'));

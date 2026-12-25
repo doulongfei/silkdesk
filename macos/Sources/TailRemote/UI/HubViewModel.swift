@@ -46,6 +46,13 @@ struct HubState: Equatable {
     var gatewayOptions: GatewayOptions? = nil
     var privacyTitle = ""
     var privacyPreferences = PrivacyPreferences()
+    var loginCount = 0
+    enum DirectAvailability { case disabled, unavailable, partial, ready }
+    var directAvailability: DirectAvailability {
+        guard directEnabled else { return .disabled }
+        guard !directInterfaces.isEmpty else { return .unavailable }
+        return directError == nil && gatewayIssues.isEmpty ? .ready : .partial
+    }
     var gatewayIssues: [String: String] = [:]
 
     static func activeDirectIP(
@@ -315,6 +322,7 @@ final class HubViewModel {
             gatewayOptions: GatewayOptions.saved,
             privacyTitle: privacyTitle,
             privacyPreferences: privacyPreferences,
+            loginCount: sessionCount,
             gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }
@@ -337,6 +345,8 @@ final class HubViewModel {
         }
     }
 
+    private var sessionCount = 0
+
     func refreshLocal() {
         performBatch {
             deviceName = Host.current().localizedName ?? "Mac"
@@ -352,6 +362,8 @@ final class HubViewModel {
             accessibility = perms.control
             loginState = perms.login
             daemonState = perms.daemon
+            let newCount = host.sessionManager?.summaries().count ?? 0
+            if sessionCount != newCount { sessionCount = newCount; notifyChange() }
             let prevConnections = connections
             connections = host.media.sessionCount
             privacyTitle = host.media.privacy.statusTitle

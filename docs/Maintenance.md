@@ -2,11 +2,13 @@
 
 ## 仓库与提交
 
+**当前实机回归基线为 [SilkDesk v1.9.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.1)。** 标签指向源码提交 [480da6d](https://github.com/doulongfei/silkdesk/commit/480da6d0ac8cf69008b325504f7859798d4a50ee)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ea39a0d3f8348d1392a603c0ebe4d3ced8a9cd38/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和两端界面](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+
+v1.9.1 基于 v1.9.0 发布后的 [bddb649](https://github.com/doulongfei/silkdesk/commit/bddb649cf1939eb7750699ec72dd03f6eb25d61f)。使用 `testPreferencesKeepFixedGeometryAcrossAllSections` 检查七个分类、地址宽度和设备名换行。发布后核对官网版本说明里的源码链接是否指向打包提交，并按[升级检查](Permissions-Upgrade.zh-CN.md#从-v190-升级后检查两端)单独记录已授权设备的结果。
+
 v1.9.0 以 v1.8.0 的发布后提交 [a047f8a](https://github.com/doulongfei/silkdesk/commit/a047f8a851626d39bd9713bdbb95e697936ed584) 为基线。签名构建期间保留已批准版本及更新清单。对照 `tests/toolbar.test.mjs`、`tests/web_smoke.py` 和 `StatusBadgeAppearanceTests` 复查四边停靠、显示器入口、登录页对比度和动态地址。使用 [v1.8.0 升级检查](Permissions-Upgrade.zh-CN.md#从-v180-升级后检查两端) 记录设备验收，自动化通过不更改实机基线。
 
 v1.8.0 的开发起点是 [v1.7.1](https://github.com/doulongfei/silkdesk/commit/69ee19dd6896d45744a69e4175c4d3ce0113774e)。发布前保留 v1.7.1 的批准记录和更新清单，用于两种架构的签名对照。发布后用公开包检查在线升级。已授权 Mac 的权限继承与 [NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)单独记录。自动化通过不更新实机基线。
-
-目前实机回归以 [SilkDesk v1.4.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.0) 为稳定基线，对应源码提交 [3351daf](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
@@ -80,7 +82,19 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
-**2026-12-24，v1.4.0 通过已授权 Mac 的实机验收。** Apple 芯片 Mac 从 v1.3.1 在线升级到 v1.4.0 后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，未再出现「SilkDesk LAN」钥匙串授权提示，远程复制粘贴正常。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
+**2026-12-25，v1.9.1 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入均保留，浏览器控制端与被控 Mac 界面均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
+
+| v1.9.1 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51799073667) | Apple 芯片版与 Intel 版均通过原生安装和签名检查。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51799073684/job/160137867757) | 300 项测试通过，包括切换七个设置分类时窗口尺寸和位置不变、长设备名换行及网络地址宽度检查。 |
+| [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51799073684/job/160137867889) | 204 项 JavaScript 测试和 Chromium 冒烟测试通过。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51799073709) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51800388821/job/160142292607) | Apple 芯片测试机从 v1.9.0 在线升级到 v1.9.1，重启后再次检查显示已是最新版本。 |
+
+### 历史回归记录
+
+**2026-12-24，[v1.4.0](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4) 通过已授权 Mac 的实机验收。** Apple 芯片 Mac 从 v1.3.1 在线升级到 v1.4.0 后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，未再出现「SilkDesk LAN」钥匙串授权提示，远程复制粘贴正常。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
 
 | v1.4.0 自动化记录 | 覆盖范围和结果 |
 | --- | --- |
@@ -89,8 +103,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51609222088/job/159517131926) | 163 项 JavaScript 测试通过。Chromium 在模拟主机上验证了同步开关、富文本过滤和写入确认后只发送一次粘贴键。 |
 | [服务状态与后台记录](https://github.com/doulongfei/silkdesk/actions/runs/51609222062) | macOS 15 和 26 上分别验证登录项已启用、后台服务待批准两种场景，四组均通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51611113172/job/159523916327) | Apple 芯片测试机从 v1.3.1 升至 v1.4.0，重新检查显示已是最新版本。临时账户未预先授予四项权限，权限继承和弹窗情况以实机记录为准。 |
-
-### 历史回归记录
 
 v1.3.1 已验证从 v1.3.0 在线升级后四项权限均保留，未再出现「SilkDesk LAN」钥匙串授权提示。
 

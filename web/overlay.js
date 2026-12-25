@@ -318,6 +318,11 @@ export function initOverlay({
 
   function setRevealNetState(state) {
     const bar = $('revealBar');
+    const signal = $('networkButton');
+    if (signal) {
+      signal.dataset.net = state;
+      signal.title = t('ui.network');
+    }
     if (!bar) return;
     if (!state || state === 'ok') delete bar.dataset.net;
     else bar.dataset.net = state;
@@ -373,6 +378,10 @@ export function initOverlay({
       if (curSession !== weakNetSession) {
         weakNet.reset();
         weakNetSession = curSession;
+        hudPath = '';
+        hudPathSession = null;
+        setRevealRelayState('');
+        setRevealNetState('ok');
       }
       if (curSession.pc.connectionState === 'disconnected' || curSession.pc.connectionState === 'failed') {
         latestStats = null;
@@ -457,7 +466,8 @@ export function initOverlay({
               : 'ok';
         setRevealNetState(barState);
         const signal = $('networkButton');
-        if (signal) signal.title = [getHost()?.name, formatNetworkPath(hudPath), rtt == null ? null : rtt + ' ms']
+        if (signal) signal.title = [t('ui.network'), formatNetworkPath(hudPath), rtt == null ? null : rtt + ' ms',
+          pktsDelta ? number(lossPct, 2) + '% ' + t('perf.loss') : null]
           .filter(Boolean).join(' · ') || t('perf.network');
         if (hasDelta && curSession.pc.connectionState === 'connected') {
           const prefs = getPrefs();

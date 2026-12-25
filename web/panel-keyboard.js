@@ -1,4 +1,4 @@
-import { el, segmentedField, selectField } from './panel-stream.js';
+import { el, pageGroup, segmentedField, selectField } from './panel-fields.js';
 import { mappedKey, sources } from './keyboard-mapping.js';
 import { composing, remoteCombos } from './keyboard-shortcuts.js';
 import { keyboardProbe } from './keyboard-router.js';
@@ -34,10 +34,16 @@ export function renderKeyboardPanel({
     closePanel();
     document.getElementById('stage').focus({preventScroll:true});
   };
-  const section = title => {
+  const pages = pageGroup(content, t('keys.title'), [
+    ['mapping', t('ui.mapping')], ['shortcuts', t('ui.shortcuts')],
+    ['direct', t('ui.direct')], ['diagnostics', t('ui.diag')],
+  ], 'silkdesk.keys.page');
+  content = pages.mapping;
+  const section = (parent, title, expanded = true) => {
     const group = el('details');
     group.append(el('summary', title));
-    content.append(group);
+    group.open = expanded;
+    parent.append(group);
     return group;
   };
   const secure = window.isSecureContext;
@@ -166,10 +172,10 @@ export function renderKeyboardPanel({
     }
   }
 
-  const shortcuts = section(t('keys.bindings'));
+  const shortcuts = section(pages.shortcuts, t('keys.bindings'));
   shortcuts.id = 'viewerBindings';
   refreshBindings = renderBindings({ group:shortcuts, keys, save, button, getSwap, getHost, mac, enableCycle });
-  const direct = section(t('keys.remote'));
+  const direct = section(pages.direct, t('keys.remote'));
   const remote = el('div', null, 'remoteShortcuts');
   const once = button(t('keys.once'), () => {
     focus();
@@ -207,7 +213,7 @@ export function renderKeyboardPanel({
   direct.append(remote);
   // Local IME composition stays in this field. Only an explicit click
   // transmits the committed line. The remote Mac handles ordinary typing.
-  const composer = section(t('keys.localIme'));
+  const composer = section(pages.direct, t('keys.localIme'), false);
   const line = el('input');
   line.id = 'localIme';
   line.type = 'text';
@@ -239,7 +245,7 @@ export function renderKeyboardPanel({
   updateText();
   composer.append(el('p', t('keys.localImeHint'), 'sub'), line, submit);
 
-  const diag = section(t('keys.diagnostics'));
+  const diag = section(pages.diagnostics, t('keys.diagnostics'));
   const report = el('p', t('keys.localOnly'), 'sub');
   report.setAttribute('role', 'status');
   const probe = button(t('keys.probe'), () => probe.focus());

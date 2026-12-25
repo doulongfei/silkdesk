@@ -456,55 +456,55 @@ body.view-mode {
   display: block;
 }
 #toolbar #pinBarButton,
-#toolbar #updateButton {
+#toolMenu #updateButton {
   width: 30px;
   padding: 0;
   justify-content: center;
   position: relative;
 }
-#toolbar #updateButton {
+#toolMenu #updateButton {
   color: #86efac;
   background: rgba(34, 197, 94, 0.2);
   border: 1px solid rgba(74, 222, 128, 0.5);
   box-shadow: 0 0 10px rgba(34, 197, 94, 0.22);
 }
-#toolbar #updateButton:hover {
+#toolMenu #updateButton:hover {
   color: #dcfce7;
   background: rgba(34, 197, 94, 0.32);
   border-color: rgba(134, 239, 172, 0.72);
 }
-#toolbar #updateButton[data-state='downloading'],
-#toolbar #updateButton[data-state='verifying'],
-#toolbar #updateButton[data-state='installing'] {
+#toolMenu #updateButton[data-state='downloading'],
+#toolMenu #updateButton[data-state='verifying'],
+#toolMenu #updateButton[data-state='installing'] {
   color: #93c5fd;
   background: rgba(59, 130, 246, 0.22);
   border-color: rgba(96, 165, 250, 0.5);
   box-shadow: 0 0 10px rgba(59, 130, 246, 0.22);
 }
-#toolbar #updateButton .update-progress {
+#toolMenu #updateButton .update-progress {
   display: none;
   transform: rotate(-90deg);
 }
-#toolbar #updateButton .ring-fill {
+#toolMenu #updateButton .ring-fill {
   stroke-dasharray: 100;
   stroke-dashoffset: calc(100 - var(--update-progress, 0));
   transition: stroke-dashoffset 0.22s ease;
 }
-#toolbar #updateButton[data-state='downloading'] .update-idle,
-#toolbar #updateButton[data-state='verifying'] .update-idle,
-#toolbar #updateButton[data-state='installing'] .update-idle {
+#toolMenu #updateButton[data-state='downloading'] .update-idle,
+#toolMenu #updateButton[data-state='verifying'] .update-idle,
+#toolMenu #updateButton[data-state='installing'] .update-idle {
   display: none;
 }
-#toolbar #updateButton[data-state='downloading'] .update-progress,
-#toolbar #updateButton[data-state='verifying'] .update-progress,
-#toolbar #updateButton[data-state='installing'] .update-progress {
+#toolMenu #updateButton[data-state='downloading'] .update-progress,
+#toolMenu #updateButton[data-state='verifying'] .update-progress,
+#toolMenu #updateButton[data-state='installing'] .update-progress {
   display: block;
 }
-#toolbar #updateButton[data-state='verifying'] .update-progress,
-#toolbar #updateButton[data-state='installing'] .update-progress {
+#toolMenu #updateButton[data-state='verifying'] .update-progress,
+#toolMenu #updateButton[data-state='installing'] .update-progress {
   animation: spin 1s linear infinite;
 }
-#toolbar #updateButton[data-state='error'] {
+#toolMenu #updateButton[data-state='error'] {
   color: #fca5a5;
   background: rgba(239, 68, 68, 0.22);
   border-color: rgba(248, 113, 113, 0.5);
@@ -1965,7 +1965,7 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #panel[data-kind="privacy"] button:enabled:hover { background: rgba(255,255,255,.15); }
 #panel[data-kind="privacy"] button:disabled { opacity: .48; }
 #panel[data-kind="privacy"] small { line-height: 1.55; color: #bebec7; }
-#panel[data-kind="privacy"] button:last-child { color: #fda4af; }
+#panel[data-kind="privacy"] .macLock { color: #fda4af; }
 @media(max-width: 720px) {
   #toolbar #privacyButton span { display: none; }
 }
@@ -2053,7 +2053,7 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #viewer:has(#revealBar[data-net=err]) #toolbar #networkButton, #toolMenu #logoutDirect { color: var(--tools-red); }
 #viewer #toolbar #privacyButton:is([data-state=covering],[data-state=unknown],[data-state=partial]),
 #viewer:has(#revealBar[data-net=warn]) #toolbar #networkButton { color: #e69727; }
-#viewer #toolbar #updateButton { color: #30ad72; }
+
 #viewer #panel { transform: none; animation: fadeIn .15s; overscroll-behavior: contain; }
 #toolMenu,#toolTip {
   position: absolute; z-index: 4; border-radius: 16px; padding: 8px; font-size: 13px;
@@ -2113,7 +2113,7 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #viewer[data-theme=light] :is(.authError,.displayError,.updateError,.connectionBadge .alertIcon) { color: #b41f32; }
 #viewer[data-theme=light] #panel .displayRow.active { background: #dcecff; }
 #viewer[data-theme=light] #panel .addVirtualRow:hover { color: #075db5 !important; border-color: #075db5 !important; }
-#viewer[data-theme=light] #panel[data-kind=privacy] button:last-child { color: #b41f32; }
+#viewer[data-theme=light] #panel[data-kind=privacy] .macLock { color: #b41f32; }
 #viewer[data-theme=light] #panel select option { background: white; color: #152039; }
 #viewer #toolbar { z-index: 13; }
 #viewer #revealBar, #viewer #dockPreview { z-index: 14; }
@@ -2133,3 +2133,39 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 }
 #viewer #toolbar.tight { gap: 0; border-radius: 19px; }
 #viewer #toolbar.tight .divider { display: none; }
+
+/* Tool sections and independent panel pages */
+#toolMenu .toolGroup:not(:has(button:not([hidden]))) { display:none }
+#toolMenu .toolGroup + .toolGroup { border-top:1px solid var(--tools-line); margin-top:5px; padding-top:5px }
+#toolMenu .toolGroup:first-child:not(:has(button:not([hidden]))) + .toolGroup { border:none; margin:0; padding:0 }
+.toolLabel { font-size:11px; font-weight:600; color:var(--faint); padding:5px 9px }
+#viewer #toolMenu #updateButton:not([hidden]) { width:100%; justify-content:flex-start; padding:9px; height:auto; color:var(--tools-blue) }
+#moreTools,#clipboardButton { position:relative }
+#moreTools.hasUpdate::after,#clipboardButton[data-tasks]::after {
+  position:absolute; top:2px; right:2px; background:#1764d1; color:white; border-radius:10px;
+  min-width:14px; line-height:14px; font-size:10px; font-weight:650; content:attr(data-tasks)
+}
+#moreTools.hasUpdate::after { content:''; min-width:7px; height:7px; background:#439dff; top:5px; right:5px }
+#viewer #toolbar #privacyButton[data-state=protected] span:not(:empty) {
+  display:block; font-size:10px; letter-spacing:-.2px; line-height:11px; font-weight:650
+}
+#viewer #toolbar #privacyButton[data-state=protected] { flex-direction:column; gap:1px; padding:0 }
+#viewer #toolbar #privacyButton[data-state=protected] svg { height:15px }
+#viewer #toolbar.tight #privacyButton[data-state=protected] svg { height:12px }
+#panel .pageGroup { display:flex; gap:2px; padding:3px; background:var(--tools-hover); border-radius:11px; margin-bottom:14px }
+#panel .pageGroup button { flex:1; min-width:0; font-size:12px; line-height:1.25; padding:8px 1px; white-space:normal; overflow-wrap:anywhere;
+  background:none; border:0; border-radius:8px; color:inherit; height:auto }
+#panel .pageGroup button[aria-pressed=true] { background:var(--accent-soft); color:var(--tools-blue); font-weight:650 }
+#panel .panelPage:not([hidden]) { display:grid; gap:9px }
+#panel .panelPage > details:first-child { margin-top:0; border:0; padding-top:0 }
+#panel .primaryScreen { color:var(--tools-blue); font-size:11px; padding-inline-start:6px }
+#panel .displayRowMain kbd { font:500 11px system-ui; color:var(--faint); margin-inline-start:auto; white-space:normal }
+#panel .netOverview { padding:12px; background:var(--tools-hover); border-radius:12px; line-height:1.65; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; margin-bottom:10px }
+#panel .netOverview div { font-size:13px }
+#panel .macLock { border-top:1px solid var(--tools-line); margin-top:8px }
+#panel :focus-visible { outline:2px solid var(--tools-blue); outline-offset:-2px }
+body.touch-mode #panel :is(button,select),body.touch-mode #toolMenu button { min-height:40px }
+
+#networkButton[data-net=warn] { color: #e99422 }
+#networkButton[data-net=err] { color: #f46565 }
+#toolMenu #quickKeys { width: 16px; height: 16px; accent-color: var(--tools-blue) }

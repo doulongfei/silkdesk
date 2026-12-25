@@ -16,6 +16,7 @@ import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
 import { installTransfer } from './transfer.js';
 import { installMobileUI } from './mobile-ui.js';
+import { canSwapCtrlCmd } from './input.js';
 import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
 import { codecName, initSession } from './session.js';
@@ -140,9 +141,10 @@ function startViewer() {
     const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.lan ? t('panel.lan') : prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
-    $('qualityButton').title = t('toolbar.streamTitle');
+    $('qualityButton').title = t('ui.quality');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
-    $('keyboardButton').hidden = $('remoteEsc').hidden;
+    $('keyboardButton').hidden = $('remoteEsc').hidden && host?.platform !== 'windows' && !canSwapCtrlCmd(host?.platform, touchViewer);
+    $('wakeTools').hidden = !host?.wakeablePeers?.some(peer => peer?.mac);
     $('clipboardButton').hidden = $('remoteEsc').hidden;
     $('remoteApp').hidden = $('remoteEsc').hidden;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
@@ -729,7 +731,7 @@ function startViewer() {
       else if (toggle) {
         if (isOsFullscreen()) transfer.showToast(t(client.nativeMessage), 4000);
         else void capture.toggle();
-      } else if (keyboardPanel) $('keyboardButton').click();
+      } else if (keyboardPanel) panels.openKeyboardPanel();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
     switchingView: () => viewGate.pending && !!getCurrent()?.fast && !directLock.shielded && !capture.inGap() && !getCurrent()?.waitingForScreen,

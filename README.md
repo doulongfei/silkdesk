@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.1/SilkDesk-1.9.1-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.9.1/SilkDesk-1.9.1-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,13 +13,17 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.9.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.9.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.1)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.9.0/SilkDesk-1.9.0-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.9.1/SilkDesk-1.9.1-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.9.1/SilkDesk-1.9.1-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
-## v1.9.0 的操作入口
+## v1.9.1 界面调整
+
+Mac 设置窗口在七个分类间切换时保持大小和位置不变。长设备名与网络地址可换行。控制端连接窗口只显示图标和 SilkDesk 名称，诊断面板保留性能和网络数据。升级后请刷新原浏览器页面。
+
+## 常用操作
 
 - **控制端**　单击短横线打开图标工具栏，拖动短横线可停靠四边。悬停查看按钮含义，点「显示器」选择目标屏幕。点「更多」可固定工具栏、恢复顶部居中、切换外观或锁定直连会话。
 - **被控 Mac**　在「LAN / VPN」找到要使用的地址。每行可复制固定网址、展开二维码或复制邀请链接。通过齿轮进入「设置 → 通用」，核对开机自启和锁屏输入。升级后请刷新浏览器。
@@ -89,7 +93,7 @@
 
 **自动 HTTPS 从 v1.3.0 起使用本地密钥文件。** 已完成迁移的 Mac 会直接复用本地密钥。首次从钥匙串迁移时，macOS 可能要求允许读取一次「SilkDesk LAN」钥匙串项目。迁移沿用原根证书和指纹。请在被控 Mac 旁完成更新，网关未就绪时点「证书管理 → 修复 HTTPS」。[核对密钥迁移](docs/Permissions-Upgrade.zh-CN.md#升级后的钥匙串提示) · [本地密钥与备份](docs/LAN-Gateway.zh-CN.md#本地密钥文件)
 
-**当前实机验证的稳定基线为 v1.4.0。** 已授权的 Apple 芯片 Mac 从 v1.3.1 在线升级后，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。macOS 未再弹出「SilkDesk LAN」钥匙串授权提示，远程复制粘贴正常。[实机验证记录](docs/Permissions-Upgrade.zh-CN.md#实机验证) · [权限继承方案](docs/Maintenance.md#权限继承的稳定基线)
+**当前实机稳定基线为 v1.9.1。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。浏览器控制端和被控 Mac 的界面均正常。[实机验证记录](docs/Permissions-Upgrade.zh-CN.md#实机验证) · [权限继承方案](docs/Maintenance.md#权限继承的稳定基线)
 
 - **从 TailRemote 切换**　先关闭旧应用的登录启动和远程解锁，再退出它。SilkDesk 使用独立身份，需重新授权、设置访问码和核对局域网证书。
 - **已安装 SilkDesk**　先结束远程会话，点击窗口左下角的版本号或向上箭头，确认版本后选择「立即更新」。重启后请核对「开机自启」和「允许在 Mac 锁屏时输入」的状态。若两项同时待批准，请先检查系统设置中的后台活动。[权限与升级说明](docs/Permissions-Upgrade.zh-CN.md)

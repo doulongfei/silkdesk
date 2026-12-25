@@ -84,7 +84,7 @@ typedef struct tailrtc_stats_s {
 } tailrtc_stats_t;
 
 /*
- * Creates a TailRTC session: binds a non-blocking ephemeral UDP socket,
+ * Creates a TailRTC session: binds a non-blocking ephemeral or scoped UDP socket,
  * generates an ephemeral self-signed ECDSA P-256 DTLS certificate + SHA-256
  * fingerprint, and initializes pre-allocated 1500-byte packet slabs.
  */

@@ -32,6 +32,12 @@ type Status struct {
 	Error   string            `json:"error,omitempty"`
 }
 
+// A full 128-tunnel update with 16 sources per tunnel and escaped CIDR
+// slashes exceeds 64 KiB. Keep a hard cap on the private control pipe.
+func NewReader(in io.Reader) *bufio.Reader {
+	return bufio.NewReaderSize(in, 128<<10)
+}
+
 func Read(r *bufio.Reader, v any) error {
 	line, err := r.ReadSlice('\n')
 	if err != nil {

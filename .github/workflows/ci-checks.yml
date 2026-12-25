@@ -325,6 +325,10 @@ jobs:
             fi
           done
           exit 1
+      - name: Verify VPN media ingress with real macOS UDP packets
+        run: |
+          clang -Wall -Wextra -Werror tailrtc/tests/test_recv_darwin.c -o "$RUNNER_TEMP/test_recv_darwin"
+          "$RUNNER_TEMP/test_recv_darwin"
       - name: Compile macOS app and test targets
         env:
           TAILREMOTE_SKIP_WEBRTC: '1'

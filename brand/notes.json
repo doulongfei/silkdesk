@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "新勾选的 VPN 可沿用 NetBird 等组网工具的访问策略，无需逐台填写控制端 IP。已有 IP 限制继续生效。请核对组网权限，远程控制仍需授权。VPN 媒体默认使用 UDP 45000–45100，可在「管理网络」修改。保留局域网、Tailscale、证书与文件续传。请在被控 Mac 旁结束传输后更新。",
-  "en": "New VPN selections can use your VPN’s own policy without listing controller IPs. Existing IP restrictions stay in place. Check VPN permissions before enabling access. Control still requires authentication. VPN media uses UDP 45000–45100 by default, configurable in Networks. Finish transfers before updating at the host."
+  "zh-Hans": "修复 NetBird 等 VPN 正常收发数据时，管理网络误报「VPN 已变化」的问题。升级后若原隧道显示离线，请核对当前 VPN 地址，取消旧条目并重新勾选在线条目。原来指定过控制端 IP 的用户请核对限制。沿用原根证书。请在被控 Mac 旁结束传输后更新。",
+  "en": "Fixes false VPN change alerts during normal tunnel traffic. If a tunnel appears offline after updating, verify its address, deselect the old entry and select the current one. Review any controller IP restrictions. Keep your existing root certificate. Finish transfers before updating at the host."
 }

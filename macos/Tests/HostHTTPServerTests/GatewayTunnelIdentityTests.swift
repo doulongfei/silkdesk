@@ -46,6 +46,12 @@ final class GatewayTunnelIdentityTests: XCTestCase {
         XCTAssertEqual(live.approved(by: saved)?.cidr, ip + "/32")
         XCTAssertEqual(lan.approved(by: saved), lan)
         XCTAssertNil(changed.approved(by: saved))
+        var restricted = options
+        restricted.vpn = [changed.network: ["100.85.2.7/32"]]
+        XCTAssertNil(live.approved(by: restricted))
+        XCTAssertTrue(saved.needsDelegationConfirmation(previous: restricted))
+        XCTAssertFalse(saved.needsDelegationConfirmation(previous: options))
+        XCTAssertFalse(saved.needsDelegationConfirmation(previous: saved))
         for other in [try observe(boot: "boot-B"), try observe(generation: 25)] {
             XCTAssertNil(other.approved(by: saved))
             XCTAssertThrowsError(try panel.selection { [lan, other] })

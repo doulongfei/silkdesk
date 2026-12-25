@@ -53,6 +53,9 @@ func listenerSubset(next control.Listeners) control.Listeners {
 		}
 	}
 	next.Tunnels = keep
+	if len(keep) == len(next.CIDRs) {
+		next.Hostname = ""
+	}
 	return next
 }
 

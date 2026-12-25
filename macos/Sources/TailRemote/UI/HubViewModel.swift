@@ -548,9 +548,9 @@ final class HubViewModel {
     func copyDirectURL() {
         let link: String
         if GatewayViewModel.usingGateway {
-            refreshLocal()
             let address = selectedDirectAddress
-            guard directEnabled, !address.isEmpty,
+            refreshLocal()
+            guard directEnabled, !address.isEmpty, address == selectedDirectAddress,
                   let row = GatewayViewModel.interfaces(copyAddress: address).first(where: { $0.address == address }),
                   row.invitation != nil else { return }
             link = row.share(port: directPort, token: directToken)

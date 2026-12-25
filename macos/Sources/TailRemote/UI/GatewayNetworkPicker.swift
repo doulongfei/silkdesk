@@ -60,7 +60,9 @@ final class GatewayNetworkPicker {
             guard parts.count == 4 else { continue }
             let label = "\(parts[1])  ·  \(parts[2])"
             let online = current.contains { $0.network == key }
-            let button = toggle(label, enabled: saved[key] != nil, online: online)
+            let changed = online && saved[key] == nil && saved.keys.contains { $0.hasPrefix("vpn " + String(parts[1]) + " ") }
+            let suffix = changed ? lanText(" · 请重新核对", " · Review identity") : ""
+            let button = toggle(label + suffix, enabled: saved[key] != nil, online: online)
             let field = NSTextField(string: (saved[key] ?? []).map {
                 $0.hasSuffix("/32") ? String($0.dropLast(3)) : $0
             }.joined(separator: ", "))
@@ -143,6 +145,10 @@ final class GatewayNetworkPicker {
                                       identity: previous?.identity ?? GatewayOptions.currentIdentity,
                                       vpn: rules.isEmpty ? nil : rules)
         let rows = GatewayAddress.discover().compactMap { $0.approved(by: settings) }
+        for (key, sources) in rules where previous?.vpn?[key] != sources && !rows.contains(where: { $0.network == key }) {
+            throw LANHTTPS.Failure(lanText("VPN 已变化，请重新打开管理网络并核对地址。",
+                                         "VPN changed. Reopen Networks and verify the address."))
+        }
         guard !rows.isEmpty || previous != nil else {
             throw LANHTTPS.Failure(lanText("请先选择一个在线网络。", "Select at least one online network."))
         }

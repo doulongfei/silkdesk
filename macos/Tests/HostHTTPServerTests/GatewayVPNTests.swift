@@ -8,7 +8,7 @@ final class GatewayVPNTests: XCTestCase {
     private let lan = GatewayAddress(name: "en0", ip: "192.168.1.9", prefix: 24, network: "en0 192.168.1.0/24 192.168.1.1")
     private func tunnel(_ name: String = "utun100", _ index: UInt32 = 18,
                         _ services: [String] = []) throws -> GatewayAddress {
-        try XCTUnwrap(VPNPolicy.candidate(name: name, index: index, ip: local, mask: .max, services: services))
+        try XCTUnwrap(VPNPolicy.candidate(name: name, index: index, ip: local, mask: .max, services: services, link: "link-A"))
     }
     private func settings(_ row: GatewayAddress) -> GatewayOptions {
         GatewayOptions(port: 7445, only: true, networks: [lan.network], identity: UUID(),
@@ -31,11 +31,11 @@ final class GatewayVPNTests: XCTestCase {
         XCTAssertEqual(GatewayAddress.unambiguous([vpn, lan]), [lan, vpn])
         XCTAssertEqual(GatewayAddress.unambiguous([vpn, lan, try tunnel("utun4")]), [lan])
         XCTAssertNil(GatewayAddress.candidate(name: "en0", ip: local, mask: 0xffff0000, router: "-"))
-        XCTAssertNil(VPNPolicy.candidate(name: "en0", index: 2, ip: local, mask: .max, services: []))
+        XCTAssertNil(VPNPolicy.candidate(name: "en0", index: 2, ip: local, mask: .max, services: [], link: "A"))
         for name in ["utun", "utun1x", "lo0", "bridge100", "awdl0"] { XCTAssertFalse(VPNPolicy.tunnelName(name)) }
         for name in ["utun0", "utun100", "wg1", "zt0", "tap0", "tun1"] { XCTAssertTrue(VPNPolicy.tunnelName(name)) }
         for ip in ["100.63.255.255", "100.128.0.0", "169.254.1.2", "198.18.0.1", "8.8.8.8", "127.0.0.1", "::1"] {
-            XCTAssertNil(VPNPolicy.candidate(name: "utun1", index: 4, ip: ip, mask: .max, services: []))
+            XCTAssertNil(VPNPolicy.candidate(name: "utun1", index: 4, ip: ip, mask: .max, services: [], link: "A"))
         }
     }
 
@@ -56,7 +56,7 @@ final class GatewayVPNTests: XCTestCase {
         XCTAssertFalse(row.contains(local))
         XCTAssertFalse(row.contains("100.86.2.7"))
         XCTAssertEqual(try JSONDecoder().decode(GatewayOptions.self, from: JSONEncoder().encode(options)), options)
-        let privateRow = try XCTUnwrap(VPNPolicy.candidate(name: "utun2", index: 21, ip: "10.1.2.3", mask: 0xffffff00, services: []))
+        let privateRow = try XCTUnwrap(VPNPolicy.candidate(name: "utun2", index: 21, ip: "10.1.2.3", mask: 0xffffff00, services: [], link: "A"))
         XCTAssertEqual(privateRow.cidr, "10.1.2.3/32")
         XCTAssertFalse(privateRow.contains("10.1.2.4"))
     }
@@ -104,9 +104,63 @@ final class GatewayVPNTests: XCTestCase {
         XCTAssertFalse(manager.redeem(invite, origin: origin, access: remote))
         XCTAssertFalse(auth.canContinue(plan: lanOnly, validIDs: manager.validIDs()))
         XCTAssertNotNil(manager.authenticated(cookie, access: wired, peer: "192.168.1.55"))
-        let recreated = try XCTUnwrap(tunnel("utun100", 38).approved(by: options))
-        XCTAssertNotEqual(row.scope, recreated.scope)
-        XCTAssertFalse(auth.allowed(by: GatewayPlan(options: options, addresses: [recreated], hostname: "")))
+        XCTAssertNil(try tunnel("utun100", 38).approved(by: options))
+        manager.reconcile(GatewayPlan(options: options, addresses: [lan, row], hostname: "mini.local"))
+        XCTAssertNil(manager.authenticated(key, access: remote, peer: peer))
+        XCTAssertNotNil(manager.authenticated(cookie, access: wired, peer: "192.168.1.55"))
+    }
+
+    func testLinkReuseAndVerifiedSubset() throws {
+        func anonymous(_ stamp: String) throws -> GatewayAddress {
+            try XCTUnwrap(VPNPolicy.candidate(name: "utun5", index: 12, ip: local, mask: .max,
+                                               services: [], link: stamp))
+        }
+        let opts = settings(try anonymous("1.9"))
+        XCTAssertNil(try anonymous("2.5").approved(by: opts))
+        let stable = try tunnel("utun5", 12, ["svc-A"])
+        let saved = settings(stable)
+        let old = try XCTUnwrap(stable.approved(by: saved))
+        let restored = try XCTUnwrap(tunnel("utun5", 21, ["svc-A"]).approved(by: saved))
+        let plan = GatewayPlan(options: saved, addresses: [lan, restored], hostname: "mini.local")
+        XCTAssertFalse(access(old, saved).allowed(by: plan))
+        XCTAssertEqual(plan.retaining([restored]).urls, ["https://" + local + ":7445"])
+        XCTAssertEqual(plan.retaining([lan]).hostname, "mini.local")
+        XCTAssertEqual(plan.retaining([restored]).tunnels.count, 1)
+        XCTAssertTrue(plan.retaining([lan]).tunnels.isEmpty)
+        let before = GatewayPlan(options: saved, addresses: [lan, old], hostname: "mini.local")
+        XCTAssertEqual(before.stillReady(for: plan)?.addresses, [lan])
+        XCTAssertNil(before.stillReady(for: plan.retaining([restored])))
+        var moved = saved
+        moved.port += 1
+        XCTAssertNil(before.stillReady(for: GatewayPlan(options: moved, addresses: [lan, old], hostname: "")))
+        XCTAssertNil(VPNPolicy.candidate(name: "utun5", index: 12, ip: local, mask: .max, services: []))
+        let id = UUID().uuidString
+        XCTAssertEqual(VPNPolicy.serviceID("State:/Network/Service/\(id)/IPv4"), id)
+        XCTAssertNil(VPNPolicy.serviceID("State:/Network/Service/utun5/IPv4"))
+    }
+
+    func testSourceEditIsolatedAcrossTwoTunnelsAndLAN() throws {
+        let first = try tunnel()
+        let second = try XCTUnwrap(VPNPolicy.candidate(name: "utun8", index: 36, ip: "10.8.0.2",
+                                                       mask: .max, services: ["svc-B"]))
+        var opts = settings(first)
+        opts.vpn?[second.network] = ["10.8.0.4/32"]
+        let manager = DirectSessionManager()
+        let entries = [(first, peer), (second, "10.8.0.4"), (lan, "192.168.1.5")]
+        var ids = [UUID]()
+        for (row, client) in entries {
+            let route = access(try XCTUnwrap(row.approved(by: opts)), opts)
+            let cookie = try XCTUnwrap(manager.create(access: route, peer: client))
+            ids.append(try XCTUnwrap(manager.authenticated(cookie, access: route, peer: client)?.authID))
+        }
+        opts.vpn?[first.network] = ["100.85.2.8/32"]
+        let rows = entries.compactMap { $0.0.approved(by: opts) }
+        XCTAssertEqual(rows.count, 3)
+        manager.reconcile(GatewayPlan(options: opts, addresses: rows, hostname: "mini.local"))
+        XCTAssertNil(manager.transferAccess(auth: ids[0]))
+        XCTAssertNotNil(manager.transferAccess(auth: ids[1]))
+        XCTAssertNotNil(manager.transferAccess(auth: ids[2]))
+        XCTAssertEqual(manager.validIDs(), Set(ids.dropFirst()))
     }
 
     func testPolicyChangesCannotRollBackToWiderPermissions() throws {

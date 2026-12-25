@@ -39,7 +39,7 @@ enum GatewayHealthMonitor {
         }
         let active = plan.addresses.filter { list.contains($0.ip) }
         guard active.count == list.count else { throw LANHTTPS.Failure("Gateway address mismatch") }
-        return GatewayStatus(plan: GatewayPlan(options: plan.options, addresses: active, hostname: plan.hostname),
+        return GatewayStatus(plan: plan.retaining(active),
                              root: root, issues: reply.issues ?? [:], backup: reply.backup, expires: reply.expires)
     }
 }

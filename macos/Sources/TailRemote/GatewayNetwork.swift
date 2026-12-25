@@ -77,7 +77,21 @@ struct GatewayAddress: Equatable, Sendable {
         return (a ^ b) >> (32 - prefix) == 0
     }
 
+    // When neither a service nor a kernel timestamp exists, keep a random
+    // identity only while the same address remains continuously visible.
+    private final class Discovery: @unchecked Sendable {
+        let lock = NSLock()
+        var tokens = [String: String]()
+    }
+    private static let discovery = Discovery()
+
     static func discover() -> [Self] {
+        discovery.lock.lock()
+        var tokens = [String: String]()
+        defer {
+            discovery.tokens = tokens
+            discovery.lock.unlock()
+        }
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let start = head else { return [] }
         defer { freeifaddrs(start) }
@@ -88,8 +102,20 @@ struct GatewayAddress: Equatable, Sendable {
             for key in keys.sorted() {
                 guard let values = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
                       let iface = values["InterfaceName"] as? String else { continue }
-                services[iface, default: []].append(key)
+                if let id = VPNPolicy.serviceID(key) { services[iface, default: []].append(id) }
                 if let router = values["Router"] as? String { routers[iface] = router }
+            }
+        }
+        // AF_LINK carries a kernel link timestamp even for many CLI tunnels
+        // which publish no persistent SystemConfiguration service.
+        var links = [String: String]()
+        var link: UnsafeMutablePointer<ifaddrs>? = start
+        while let row = link?.pointee {
+            link = row.ifa_next
+            guard row.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = row.ifa_data else { continue }
+            let changed = data.assumingMemoryBound(to: if_data.self).pointee.ifi_lastchange
+            if changed.tv_sec > 0 {
+                links[String(cString: row.ifa_name)] = "\(changed.tv_sec).\(changed.tv_usec)"
             }
         }
         var addresses = [Self]()
@@ -109,8 +135,12 @@ struct GatewayAddress: Equatable, Sendable {
             let ip = dotted(value(raw))
             owners[ip, default: []].insert(name)
             if VPNPolicy.tunnelName(name) {
-                if let row = VPNPolicy.candidate(name: name, index: if_nametoindex(row.ifa_name), ip: ip,
-                                                 mask: value(mask), services: services[name] ?? []) {
+                let index = if_nametoindex(row.ifa_name)
+                let tokenKey = "\(name) \(index) \(ip) \(value(mask))"
+                let token = links[name] ?? discovery.tokens[tokenKey] ?? UUID().uuidString
+                if let row = VPNPolicy.candidate(name: name, index: index, ip: ip, mask: value(mask),
+                                                 services: services[name] ?? [], link: token) {
+                    if services[name] == nil && links[name] == nil { tokens[tokenKey] = token }
                     addresses.append(row)
                 }
             } else if flags & IFF_POINTOPOINT == 0,
@@ -156,6 +186,19 @@ struct GatewayPlan: Equatable, Sendable {
         let name = label + ".local"
         return Self(options: options, addresses: rows, hostname: rows.contains(where: { !$0.isVPN }) &&
                     !label.contains(".") && LANHTTPS.validHost(name) ? name : "")
+    }
+
+    func retaining(_ active: [GatewayAddress]) -> Self {
+        Self(options: options, addresses: active, hostname: active.contains(where: { !$0.isVPN }) ? hostname : "")
+    }
+
+    // Never share a newly added route until its own TLS probe succeeds.
+    func stillReady(for next: Self) -> Self? {
+        guard options.identity == next.options.identity, options.port == next.options.port else { return nil }
+        let shared = addresses.filter { next.addresses.contains($0) }
+        guard !shared.isEmpty else { return nil }
+        return Self(options: next.options, addresses: shared,
+                    hostname: hostname == next.hostname && shared.contains(where: { !$0.isVPN }) ? hostname : "")
     }
 
     var advertisedURL: String? {

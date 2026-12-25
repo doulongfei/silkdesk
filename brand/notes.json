@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "自动 HTTPS 可同时使用局域网和 NetBird 等 VPN 的 IPv4 地址。VPN 默认关闭。在「管理网络」里勾选被控 Mac 的隧道，填写控制端的组网 IPv4 后应用。仅在校验通过的入口生成邀请，VPN 断开时保留其他已授权网络。沿用根证书、签名与后台服务。升级前请完成文件传输，保留本地操作手段。",
-  "en": "Use automatic HTTPS on LAN and VPN IPv4 addresses together. VPN access is off by default. In Networks, select the Mac’s tunnel and enter the controller’s VPN IPv4 address. Only verified endpoints offer invites. Other approved networks stay available when a tunnel disconnects. Existing root, signing and background services are retained. Finish file transfers and keep local access before updating."
+  "zh-Hans": "自动 HTTPS 可同时使用局域网和 NetBird 等 VPN 的 IPv4 地址。VPN 默认关闭。在「管理网络」里勾选被控 Mac 的隧道，填写控制端的组网 IPv4 后应用。仅在校验通过的入口生成邀请，VPN 断开时保留其他已授权网络。隧道身份变化后需重新核对。沿用根证书、签名与后台服务。升级前请完成文件传输，保留本地操作手段。",
+  "en": "Use automatic HTTPS on LAN and VPN IPv4 addresses together. VPN access is off by default. In Networks, select the Mac’s tunnel and enter the controller’s VPN IPv4 address. Only verified endpoints offer invites. Other approved networks stay available when a tunnel disconnects. Review a changed tunnel before enabling it again. Existing root, signing and background services are retained. Finish file transfers and keep local access before updating."
 }

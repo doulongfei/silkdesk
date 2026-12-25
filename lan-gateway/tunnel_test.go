@@ -93,6 +93,10 @@ func TestVPNConfigFailClosed(t *testing.T) {
 	if len(listenerSubset(onlyLAN).Tunnels) != 0 || len(c.Tunnels) != 1 {
 		t.Fatal("partial reload mutated the submitted policy")
 	}
+	onlyVPN := control.Listeners{CIDRs: c.CIDRs[1:], Hostname: c.Hostname, Port: c.Port, Tunnels: c.Tunnels}
+	if subset := listenerSubset(onlyVPN); subset.Hostname != "" || len(subset.Tunnels) != 1 {
+		t.Fatal("VPN-only reload advertised the LAN hostname or lost its source policy")
+	}
 	c.Tunnels = nil
 	if _, _, err := c.prepare(); err == nil {
 		t.Fatal("unmarked CGNAT address accepted")

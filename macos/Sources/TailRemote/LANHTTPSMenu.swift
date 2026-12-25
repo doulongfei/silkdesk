@@ -36,7 +36,7 @@ final class LANHTTPSMenu: NSObject {
         case "restore-keychain":
             message = lanText("请先恢复原钥匙串记录。备份需要原密钥。", "Restore the original keychain entry to use the backup.")
         case "review-networks":
-            message = lanText("请在管理网络中检查已授权的局域网。", "Review trusted interfaces in Networks.")
+            message = lanText("请在管理网络中核对局域网、VPN 地址和允许的控制端。", "Review LAN, VPN and allowed controllers in Networks.")
         case "check-port":
             message = lanText("请检查 HTTPS 端口是否被占用。", "Check for an HTTPS port conflict.")
         case "check-clock-expiry":
@@ -196,6 +196,7 @@ final class LANHTTPSMenu: NSObject {
     }
 
     @objc private func copyGateway(_ sender: NSMenuItem) {
+        guard GatewayViewModel.ready?.urls.contains(sender.title) == true else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(sender.title, forType: .string)
     }

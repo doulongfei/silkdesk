@@ -58,14 +58,29 @@ enum VPNPolicy {
         }
     }
 
-    static func candidate(name: String, index: UInt32, ip: String, mask: UInt32, services: [String]) -> GatewayAddress? {
+    static func serviceID(_ key: String) -> String? {
+        let parts = key.split(separator: "/")
+        guard parts.count == 5, parts[0] == "State:", parts[1] == "Network",
+              parts[2] == "Service", parts[4] == "IPv4" else { return nil }
+        return UUID(uuidString: String(parts[3]))?.uuidString
+    }
+
+    static func candidate(name: String, index: UInt32, ip: String, mask: UInt32, services: [String],
+                          link: String? = nil) -> GatewayAddress? {
         guard tunnelName(name), index > 0, let value = GatewayAddress.parse(ip),
               privateOrShared(value), GatewayAddress.dotted(value) == ip,
               mask != 0, (~mask & (~mask &+ 1)) == 0 else { return nil }
         let bits = mask.nonzeroBitCount
         // Pin the configured service when macOS publishes one. CLI-created
         // utuns often have no SC service. Never infer a vendor from utunN.
-        let signature = services.isEmpty ? "-" : SHA256.hash(data: Data(services.sorted().joined(separator: "\n").utf8))
+        let anchor: String
+        if services.isEmpty {
+            guard let link, !link.isEmpty else { return nil }
+            anchor = "link:\(index):\(link)"
+        } else {
+            anchor = "service:" + services.sorted().joined(separator: "\n")
+        }
+        let signature = SHA256.hash(data: Data(anchor.utf8))
             .prefix(16).map { String(format: "%02x", $0) }.joined()
         return GatewayAddress(name: name, ip: ip, prefix: bits,
                               network: "vpn \(name) \(ip)/\(bits) \(signature)", interfaceIndex: index)

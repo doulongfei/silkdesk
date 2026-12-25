@@ -4,6 +4,8 @@
 
 **当前实机回归基线为 [SilkDesk v1.9.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.1)。** 标签指向源码提交 [480da6d](https://github.com/doulongfei/silkdesk/commit/480da6d0ac8cf69008b325504f7859798d4a50ee)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ea39a0d3f8348d1392a603c0ebe4d3ced8a9cd38/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和两端界面](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+v1.10.0 基于 [6d67173](https://github.com/doulongfei/silkdesk/commit/6d671735f1f6814751eaca1f51c39273abf12cee)。验证分支只用于 CI，主分支按相同文件树独立提交。控制端复用现有采样、快捷键路由、切屏和传输队列。新增面板应在关闭时释放订阅，并忽略已关闭面板的异步结果。回归时检查画质与网络职责、键盘四页、工具栏和隐私屏。Mac 测试覆盖七页固定窗口、无地址与部分可用、Tailscale 故障时直连可用、撤销重登访客和对锁定会话暂停传输。实机验收前保留 v1.9.1 基线。
+
 v1.9.1 基于 v1.9.0 发布后的 [bddb649](https://github.com/doulongfei/silkdesk/commit/bddb649cf1939eb7750699ec72dd03f6eb25d61f)。使用 `testPreferencesKeepFixedGeometryAcrossAllSections` 检查七个分类、地址宽度和设备名换行。发布后核对官网版本说明里的源码链接是否指向打包提交，并按[升级检查](Permissions-Upgrade.zh-CN.md#从-v190-升级后检查两端)单独记录已授权设备的结果。
 
 v1.9.0 以 v1.8.0 的发布后提交 [a047f8a](https://github.com/doulongfei/silkdesk/commit/a047f8a851626d39bd9713bdbb95e697936ed584) 为基线。签名构建期间保留已批准版本及更新清单。对照 `tests/toolbar.test.mjs`、`tests/web_smoke.py` 和 `StatusBadgeAppearanceTests` 复查四边停靠、显示器入口、登录页对比度和动态地址。使用 [v1.8.0 升级检查](Permissions-Upgrade.zh-CN.md#从-v180-升级后检查两端) 记录设备验收，自动化通过不更改实机基线。

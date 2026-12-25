@@ -4,10 +4,10 @@ import { beginFastDisplay, compatible, displayed } from '../web/fast-display.js'
 import { createViewGate } from '../web/view-lifecycle.js';
 import { inputSender } from '../web/input-sender.js';
 
-function run(vpn = false) {
+function run(vpn = false, onProof) {
   const timers = new Map(), log = [];
   const controller = beginFastDisplay({
-    sequence: 3, vpn,
+    sequence: 3, vpn, onProof,
     schedule(msTask, ms) { timers.set(ms, msTask); return ms; },
     clear(ms) { timers.delete(ms); },
     send(msg) { log.push(msg); return true; },
@@ -38,11 +38,15 @@ test('same-sized display, late receipt, reordered HTTP, wrapped RTP and host con
 });
 
 test('a static frame may precede the proof and POST completion', () => {
-  const x = run();
+  let confirmed = 0;
+  const x = run(false, () => confirmed++);
   x.frame(47);
   x.message('view-frame:3:47');
   assert.deepEqual(x.log, []);
+  assert.equal(confirmed, 0);
   x.commit();
+  x.frame(48);
+  assert.equal(confirmed, 1);
   assert.deepEqual(x.log, ['view-ready:3:47']);
   x.cancel();
   x.message('view-open:3');
@@ -82,7 +86,10 @@ test('incompatible offers and missing compositor metadata require full negotiati
   const active = { hasFrameStamp:true, id:'abc', viewReady:true, pc:{connectionState:'connected'},
     audio:true, offerView:{codec:'auto',hdr:false,lan:false} };
   const host = {platform:'macos',fastDisplay:1}, prefs = {codec:'auto',audio:true};
-  assert.ok(compatible(active,host,{},prefs));
+  active.offerView.fps = 60;
+  assert.ok(!compatible(active,host,{},{...prefs,fps:120}));
+  assert.ok(compatible(active,host,{},{...prefs,fps:60}));
+  assert.ok(compatible(active,host,{},{...prefs,fps:30}));
   for (const change of [{codec:'H264'}, {lan:true}, {hdr:true}, {audio:false}])
     assert.ok(!compatible(active,host,{hdr:true},{...prefs,...change}));
   assert.ok(!compatible(active,host,{},prefs,{maxWidth:2000,maxHeight:1000}));

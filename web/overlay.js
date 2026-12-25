@@ -1,6 +1,6 @@
 import { optionalStorage } from './view-lifecycle.js';
 const sessionStorage = optionalStorage('sessionStorage');
-import { createPerformanceWindow, flow, number } from './performance-stats.js';
+import { createPerformanceWindow, flow, number, selectedVideoPair } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, localizeError, t } from './i18n.js';
@@ -401,7 +401,10 @@ export function initOverlay({
         }
         return;
       }
-      if (busy || curSession.switching) return;
+      if (busy || curSession.fast) return;
+      const view = curSession.viewSequence;
+      const currentView = () => generation === hudGeneration && curSession === getCurrent()
+        && !curSession.fast && view === curSession.viewSequence;
       busy = true;
       // One bounded sender request shared by HUD and diagnostics, plus the regular RTC sample.
       const abort = new AbortController();
@@ -415,7 +418,7 @@ export function initOverlay({
           sampleHost ? api('/api/sessions/' + encodeURIComponent(curSession.id) + '/stats',
             'GET', undefined, { signal: abort.signal }).catch(() => null) : null,
         ]);
-        if (generation !== hudGeneration || curSession !== getCurrent() || curSession.switching) return;
+        if (!currentView()) return;
         if (sender) {
           hudPathSession = curSession;
           hudPathFetchedAt = nowMs;
@@ -426,26 +429,25 @@ export function initOverlay({
         let videoIn, codec, pair;
         for (const s of report.values()) {
           if (s.type === 'inbound-rtp' && s.kind === 'video') videoIn = s;
-          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s;
         }
         if (videoIn?.codecId) codec = report.get(videoIn.codecId);
         if (!videoIn) {
           notifyStats(curSession, report, null);
           return;
         }
-        pair = report.get(report.get(videoIn.transportId)?.selectedCandidatePairId) || pair;
+        pair = selectedVideoPair(report, videoIn);
         const stats = windowStats(curSession, videoIn, sender, curSession.presentationCount?.());
+        if (curSession.pc.connectionState === 'connected') curSession.jitter?.sample(pair, stats);
         const sample = { stats, sender, videoIn, pair };
         latestStats = { session: curSession, report, at: performance.now() };
         notifyStats(curSession, report, null, sample);
-        if (codec?.mimeType) curSession.videoCodec = codec.mimeType.split('/').pop().replaceAll('.', '').toUpperCase();
         const now = videoIn.timestamp;
         const bytes = videoIn.bytesReceived ?? 0;
         const recv = videoIn.packetsReceived ?? 0;
         const lost = videoIn.packetsLost ?? 0;
         const dropped = videoIn.framesDropped ?? 0;
         let mbps = null, lossPct = 0, pktsDelta = 0, framesDroppedDelta = 0, hasDelta = false;
-        if (hudPrev && hudPrev.session === curSession && now > hudPrev.now) {
+        if (hudPrev && hudPrev.session === curSession && hudPrev.view === view && now > hudPrev.now) {
           hasDelta = true;
           const dt = (now - hudPrev.now) / 1000;
           mbps = ((bytes - hudPrev.bytes) * 8) / (dt * 1e6);
@@ -455,7 +457,7 @@ export function initOverlay({
           lossPct = pktsDelta > 0 ? (dLost * 100) / pktsDelta : 0;
           framesDroppedDelta = Math.max(0, dropped - hudPrev.dropped);
         }
-        hudPrev = { session: curSession, now, bytes, recv, lost, dropped };
+        hudPrev = { session: curSession, view, now, bytes, recv, lost, dropped };
         const fps = stats.decode ?? videoIn.framesPerSecond;
         const rtt = Number.isFinite(pair?.currentRoundTripTime) ? Math.round(pair.currentRoundTripTime * 1000) : null;
         const barState =
@@ -522,7 +524,7 @@ export function initOverlay({
               : 'ok';
         $('statsHudDot').className = 'hudDot ' + state;
       } catch (err) {
-        if (generation === hudGeneration && curSession === getCurrent()) notifyStats(curSession, null, err);
+        if (currentView()) notifyStats(curSession, null, err);
       } finally {
         busy = false;
         clearTimeout(timeout);

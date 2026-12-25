@@ -81,7 +81,13 @@ typedef struct tailrtc_stats_s {
     char negotiated_profile_level_id[16];
     char negotiated_fmtp[128];
     int negotiated_h265_profile_id;
+    uint64_t frames_transmitted;  /* Complete video frames handed to UDP, excluding RTX. */
+    uint64_t frames_discarded;    /* Distinct video timestamps discarded during drain. */
+    uint64_t total_send_delay_ms; /* Enqueue to successful marker packet, cumulative. */
 } tailrtc_stats_t;
+
+/* Age of the blocked head packet, zero if the sender is not backpressured. */
+uint64_t tailrtc_video_queue_ms(tailrtc_t *rtc);
 
 /*
  * Creates a TailRTC session: binds a non-blocking ephemeral or scoped UDP socket,

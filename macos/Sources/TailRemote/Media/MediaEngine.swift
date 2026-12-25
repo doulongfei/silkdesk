@@ -373,7 +373,7 @@ final class MediaEngine {
                 hostIPs: hostIPs,
                 direct: direct,
                 fixedBenchmarkBitrateBps: fixedRateBps,
-                lanPerformance: lanPerformance && direct
+                lanPerformance: lanPerformance
             )
             let result = try await transport.negotiateOffer(options) { limits in
                 session.startPreparing(displayID: displayID, fps: fps, limits: limits, maxSize: maxCaptureSize, showCursor: showCursor)
@@ -493,6 +493,9 @@ final class MediaEngine {
         let capture = session.capture.captureCounters()
         result["framesCaptured"] = capture.frames
         result["idleSamples"] = capture.idle
+        result["timedCaptures"] = capture.timed
+        result["captureWaitMs"] = capture.waitMs
+        result["coalescedFrames"] = capture.skipped
         result["sampleTimeMs"] = Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000.0
         if !session.direct, let viewerID = session.viewer?.ID,
            let path = TSAccess.connectionPath(for: viewerID, fallback: session.viewer?.networkPath) {

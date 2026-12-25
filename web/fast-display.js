@@ -11,12 +11,12 @@ export function compatible(active, host, display, prefs, size) {
   return !!initial && host?.fastDisplay === 1 && host.platform === 'macos' &&
     active.hasFrameStamp && active.viewReady && active.id && !active.waitingForScreen &&
     active.pc.connectionState === 'connected' && !display.isVirtual && !initial.virtual &&
-    initial.codec === prefs.codec && initial.hdr === !!(prefs.hdr && display.hdr) &&
+    !(prefs.fps > initial.fps) && initial.codec === prefs.codec && initial.hdr === !!(prefs.hdr && display.hdr) &&
     !active.changingAudio && active.audio === prefs.audio && initial.lan === !!prefs.lan &&
     active.offerMaxSize?.maxWidth === size?.maxWidth && active.offerMaxSize?.maxHeight === size?.maxHeight;
 }
 
-export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallback,
+export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallback, onProof,
                                    schedule = setTimeout, clear = clearTimeout }) {
   let committed = false, stopped = false, proof, last, awaitingOpen = false;
   const timers = [];
@@ -39,6 +39,7 @@ export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallba
   function check() {
     if (stopped || awaitingOpen || !committed || !displayed(last, proof)) return;
     awaitingOpen = true;
+    onProof?.();
     transmit('view-ready:' + sequence + ':' + proof);
   }
   after(vpn ? 500 : 300, () => notice('switching'));

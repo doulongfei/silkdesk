@@ -171,8 +171,8 @@ export function inputSender(channel, mouseChannel) {
   let settleSchedule = null;
   const MOVE_BASE_INTERVAL_MS = 1.95;
   const MOVE_MAX_INTERVAL_MS = 8.0;
-  const DRAG_STORM_INTERVAL_MS = 14.0;
-  const DRAG_MAX_INTERVAL_MS = 32.0;
+  const DRAG_STORM_INTERVAL_MS = 10.0;
+  const DRAG_MAX_INTERVAL_MS = 24.0;
   const JUMP_BYPASS_U16 = 1000;
   const SETTLE_JUMP_IDLE_MS = 35;
   const WHEEL_MIN_INTERVAL_MS = 8;
@@ -370,7 +370,8 @@ export function inputSender(channel, mouseChannel) {
   }
   function moveIntervalMs(isReliable) {
     if (isReliable) {
-      const drain = Math.max(drainEmaMs, relDrainEmaMs);
+      // Hover traffic uses a separate, lossy channel. It must not slow reliable drags.
+      const drain = relDrainEmaMs;
       const bp = drain <= 0.6 ? MOVE_BASE_INTERVAL_MS : Math.min(DRAG_MAX_INTERVAL_MS, Math.max(MOVE_BASE_INTERVAL_MS, drain * 5.0));
       if (dragArrivalEmaMs >= 5.5) return bp;
       const stormT = Math.min(1, (5.5 - dragArrivalEmaMs) / 1.5);
@@ -559,6 +560,8 @@ export function inputSender(channel, mouseChannel) {
     } else if (event.type === 'pointer' && (event.action === 'down' || event.action === 'up')) {
       flushOrClearMove();
       if (event.action === 'down') {
+        // A new drag starts fresh after an idle or backpressured gesture.
+        if (performance.now() - lastDragMoveTime > 500) relDrainEmaMs = 0;
         lastDragMoveTime = -Infinity;
         lastDragArrivalTime = -Infinity;
         dragArrivalEmaMs = 12.0;

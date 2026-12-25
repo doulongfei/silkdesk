@@ -1,0 +1,65 @@
+import XCTest
+import VideoToolbox
+@testable import TailRemote
+
+final class VideoPressureTests: XCTestCase {
+    @MainActor
+    func testAsyncEncoderFailureRequestsRefreshEvenOnAStillDesktop() throws {
+        let session = try TailRTCSession(useSystemAudioCapture: false)
+        defer { session.close() }
+        let box = TailRTCCallbackBox(session: session)
+        var retries = 0
+        session.stateLock.withLock { $0.onFrameDropped = { retries += 1 } }
+        withExtendedLifetime(box) {
+            let ref = Unmanaged.passUnretained(box).toOpaque()
+            for status: OSStatus in [-1, 0] {
+                session.stateLock.withLock { $0.pendingKeyFrame = false }
+                tailrtcVTOutputCallback(outputCallbackRefCon: ref, sourceFrameRefCon: nil,
+                                        status: status, infoFlags: [], sampleBuffer: nil)
+                XCTAssertTrue(session.stateLock.withLock { $0.pendingKeyFrame })
+            }
+        }
+        XCTAssertEqual(retries, 2)
+        XCTAssertEqual(session.statsLock.withLock { $0.encoderDrops }, 2)
+    }
+
+    func testEvenPixelFitAvoidsOverShrinkingOddAspectRatios() throws {
+        let limits = try XCTUnwrap(CaptureLimits.hevcLevels[153])
+        for (width, height) in [(3024, 1964), (1964, 3024), (3840, 2160)] {
+            let portrait = height > width
+            let bounds = portrait ? (1080, 1920) : (1920, 1080)
+            let (w, h) = MediaCapture.fittedPixelSize(width: width, height: height, fps: 60,
+                                                       limits: limits, maxSize: bounds)
+            XCTAssertEqual(w % 2 + h % 2, 0)
+            XCTAssertLessThanOrEqual(w, bounds.0)
+            XCTAssertLessThanOrEqual(h, bounds.1)
+            XCTAssertGreaterThanOrEqual(min(w, h), 1078)
+            XCTAssertLessThan(abs(Double(w) / Double(h) - Double(width) / Double(height)), 0.003)
+        }
+    }
+
+    func testQueuePressureNeedsSustainedRecovery() {
+        var load = VideoPressure()
+        load.update(ageMs: 34, now: 0)
+        XCTAssertFalse(load.active)
+        load.update(ageMs: 35, now: 1)
+        XCTAssertTrue(load.active)
+        load.update(ageMs: 0, now: 100_000_001)
+        XCTAssertTrue(load.active)
+        load.update(ageMs: 70, now: 300_000_001)
+        load.update(ageMs: 12, now: 900_000_001)
+        XCTAssertTrue(load.active)
+        load.update(ageMs: 11, now: 900_000_002)
+        XCTAssertFalse(load.active)
+    }
+
+    func testSpeedFallbackIgnoresSpikesAndDoesNotOscillate() {
+        var speed = SpeedFallback()
+        for i in 1...5 { XCTAssertFalse(speed.needsSpeed(frame: i, durationNs: 20_000_000, fps: 60)) }
+        XCTAssertFalse(speed.needsSpeed(frame: 5, durationNs: 20_000_000, fps: 60))
+        XCTAssertFalse(speed.needsSpeed(frame: 6, durationNs: 20_000_000, fps: 30))
+        for i in 7...11 { XCTAssertFalse(speed.needsSpeed(frame: i, durationNs: 20_000_000, fps: 60)) }
+        XCTAssertTrue(speed.needsSpeed(frame: 12, durationNs: 20_000_000, fps: 60))
+        XCTAssertFalse(speed.needsSpeed(frame: 13, durationNs: 20_000_000, fps: 60))
+    }
+}

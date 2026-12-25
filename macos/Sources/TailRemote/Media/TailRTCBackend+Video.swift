@@ -4,7 +4,7 @@ import CTailRTC
 import Foundation
 import VideoToolbox
 
-private func tailrtcVTOutputCallback(
+func tailrtcVTOutputCallback(
     outputCallbackRefCon: UnsafeMutableRawPointer?,
     sourceFrameRefCon: UnsafeMutableRawPointer?,
     status: OSStatus,
@@ -22,11 +22,12 @@ private func tailrtcVTOutputCallback(
         if wasForcedKeyFrame {
             session.armKeyFrameAfterDrop()
         }
-        session.notifyFrameDropped()
+        session.recordEncoderDrop()
         return
     }
     guard status == noErr, let sampleBuffer else {
         session.armKeyFrame()
+        session.recordEncoderDrop()
         return
     }
     let nowUs = (DispatchTime.now().uptimeNanoseconds / 1_000) & 0x7FFF_FFFF
@@ -35,7 +36,59 @@ private func tailrtcVTOutputCallback(
     session.handleEncodedSample(sampleBuffer, rtpTs90k: rtpTs90k, encodeDurationNs: encodeDurationNs)
 }
 
+// Sample only the consumer's published blocked head, never its mutable RTP slots.
+struct VideoPressure {
+    private(set) var active = false
+    private var lastBusy: UInt64 = 0
+
+    mutating func update(ageMs: UInt64, now: UInt64) {
+        if ageMs >= 35 {
+            active = true
+            lastBusy = now
+        } else if ageMs < 12 && now &- lastBusy >= 500_000_000 {
+            active = false
+        }
+    }
+}
+
+struct SpeedFallback {
+    private var slow = 0
+    private var switched = false
+    private var lastFrame = 0
+    mutating func needsSpeed(frame: Int, durationNs: UInt64, fps: Int) -> Bool {
+        guard !switched, frame > lastFrame else { return false }
+        lastFrame = frame
+        slow = durationNs > 1_000_000_000 / UInt64(max(fps, 1)) ? slow + 1 : 0
+        switched = slow >= 6
+        return switched
+    }
+}
+
 extension TailRTCSession {
+    fileprivate func recordEncoderDrop() {
+        statsLock.withLock { $0.encoderDrops += 1 }
+        notifyFrameDropped()
+    }
+
+    // Drop only raw intermediate motion. A pending refresh, the first frame
+    // and the retained final image always bypass coalescing.
+    func coalesceVideoFrame(eligible: Bool) -> Bool {
+        // Do not wait behind a large keyframe just to sample the queue.
+        guard packetizeLock.try() else { return false }
+        let age = tailrtc_video_queue_ms(packetizeRTC)
+        packetizeLock.unlock()
+        let now = DispatchTime.now().uptimeNanoseconds
+        let skip = stateLock.withLock { state -> Bool in
+            guard state.fixedBenchmarkBitrateBps == nil else { return false }
+            let wasBusy = state.pressure.active
+            state.pressure.update(ageMs: age, now: now)
+            if wasBusy != state.pressure.active { state.pendingBitrateBps = state.targetBitrateBps }
+            return eligible && age >= 35 && !state.pendingKeyFrame
+        }
+        if age >= 35 { HTTPTransferPacer.shared.noteCongestion() }
+        return skip
+    }
+
     static func resolveHEVCLimits(fmtp: String, verifiedClientLevel: Int? = nil) -> CaptureLimits {
         var levelId: Int?
         var maxRecvLevelId: Int?
@@ -112,8 +165,13 @@ extension TailRTCSession {
         lowLatency: Bool
     ) {
         let effectiveBps: Int
-        if isFixed {
+        let (busy, quality, fixed) = stateLock.withLock {
+            ($0.pressure.active, $0.highQuality, $0.fixedBenchmarkBitrateBps != nil)
+        }
+        if isFixed || fixed {
             effectiveBps = bps
+        } else if busy {
+            effectiveBps = Int(Double(bps) * 0.65)
         } else if isSettle && !isKeyFrame {
             let floorBps: Int
             if pixels > 2560 * 1440 {
@@ -128,7 +186,7 @@ extension TailRTCSession {
         } else if isSettle {
             effectiveBps = bps
         } else {
-            effectiveBps = Int(Double(bps) * 0.80)
+            effectiveBps = Int(Double(bps) * (quality ? 0.90 : 0.80))
         }
         let clamped = max(300_000, effectiveBps)
         _ = VTSessionSetProperty(
@@ -277,9 +335,11 @@ extension TailRTCSession {
         applyBitrateProperties(created, bps: initBps, isFixed: initFixed, lowLatency: lowLatencyRateControl)
 
         let maxDelayCount = (isHEVC && is4K) ? 1 : 0
+        let highQuality = stateLock.withLock { $0.highQuality }
+        speedFallback = SpeedFallback()
         var optionalProps: [(CFString, CFTypeRef)] = [
             (kVTCompressionPropertyKey_MaxFrameDelayCount, NSNumber(value: maxDelayCount)),
-            (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue)
+            (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, NSNumber(value: !highQuality))
         ]
         if #available(macOS 12.0, *) {
             optionalProps.append((kVTCompressionPropertyKey_MaxAllowedFrameQP, NSNumber(value: 51)))
@@ -304,6 +364,7 @@ extension TailRTCSession {
         appliedExpectedFps = initExpectedFps
         appliedSettleActive = false
         statsLock.withLock { stats in
+            stats.lastEncodeNs = 0
             stats.width = Int(width)
             stats.height = Int(height)
         }
@@ -358,6 +419,13 @@ extension TailRTCSession {
             }
             guard enc != nil else { return (nil, old, false, kf, 0, 0, nil, false) }
 
+            if let enc, stateLock.withLock({ $0.highQuality }) {
+                let (frames, duration) = statsLock.withLock { ($0.framesEncoded, $0.lastEncodeNs) }
+                if speedFallback.needsSpeed(frame: frames, durationNs: duration, fps: targetFps) {
+                    _ = VTSessionSetProperty(enc, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
+                                             value: kCFBooleanTrue)
+                }
+            }
             let settleMode = isPostStopSettle && !kf
             let encFps = max(1, targetFps)
             let minDeltaNs = Int64(1_000_000_000 / encFps)
@@ -472,8 +540,9 @@ extension TailRTCSession {
             sourceFrameRefcon: sourceRefcon,
             infoFlagsOut: nil
         )
-        if encStatus != noErr && shouldForceKF {
-            armKeyFrame()
+        if encStatus != noErr {
+            if shouldForceKF { armKeyFrame() }
+            recordEncoderDrop()
         }
     }
 
@@ -562,6 +631,14 @@ extension TailRTCSession {
         }
 
         let nowNs = DispatchTime.now().uptimeNanoseconds
+        // Encode completion is independent of admission to the RTP queue.
+        statsLock.withLock { stats in
+            if stats.firstFrameUptimeNs == 0 { stats.firstFrameUptimeNs = nowNs }
+            stats.lastFrameUptimeNs = nowNs
+            stats.lastEncodeNs = encodeDurationNs
+            stats.totalEncodeNs &+= encodeDurationNs
+            stats.framesEncoded += 1
+        }
         let sentOK: Bool = packetizeLock.withLock {
             guard let activeRTC = self.packetizeRTC else { return false }
             var frame = tailrtc_video_frame_t()
@@ -619,14 +696,8 @@ extension TailRTCSession {
                 }
                 clearKeyFrameDropCount()
             }
-            statsLock.withLock { stats in
-                if stats.firstFrameUptimeNs == 0 {
-                    stats.firstFrameUptimeNs = nowNs
-                }
-                stats.lastFrameUptimeNs = nowNs
-                stats.totalEncodeNs &+= encodeDurationNs
-                stats.framesEncoded += 1
-            }
+        } else {
+            statsLock.withLock { $0.failedSubmissions += 1 }
         }
     }
 }

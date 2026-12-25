@@ -2,7 +2,7 @@ import { resolveOfferMaxSize } from './display-mode.js';
 
 export const rates = [30, 60, 90, 120];
 export const sizes = ['auto', '1080', '1440', '2160', 'native'];
-export const caps = [0, 10, 15, 20, 25, 30, 35, 40, 45, 50];
+export const caps = [0, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65];
 
 export function restoreProfile(saved, enabled) {
   const legacySaver = saved.dataSaver === undefined
@@ -33,23 +33,21 @@ export function fitGeometry(d, size) {
   return { pixelWidth: even(w), pixelHeight: even(h) };
 }
 
-export function videoCap(p, geometry, codec) {
+export function videoCap(p, geometry, mac = false) {
   if (p.dataSaver) return 3;
-  if (!p.lan) return null;
-  if (p.lanCap) return p.lanCap;
+  if (!p.lan && !mac) return null;
+  if (p.lan && p.lanCap) return p.lanCap;
   const pixels = geometry.pixelWidth * geometry.pixelHeight;
-  const hevc = codec === 'H265';
-  if (pixels > 2560 * 1440 || p.fps > 60) return hevc ? 45 : 50;
-  if (pixels > 1920 * 1080) return hevc ? 30 : 35;
-  return hevc ? 20 : 25;
+  const tier = pixels > 2560 * 1440 ? 2 : pixels > 1920 * 1080 ? 1 : 0;
+  return p.lan ? [35, 50, 65][Math.min(2, tier + (p.fps > 60 ? 1 : 0))] : [25, 35, 45][tier];
 }
 
-export function planStream(p, display, viewerHz, touch, codec) {
+export function planStream(p, display, viewerHz, touch, mac = false) {
   const rawHz = Number(display.refreshRate) || 60;
   const hostHz = rawHz >= 110 ? 120 : rawHz >= 82 ? 90 : 60;
   const cap = Math.min(hostHz, viewerHz || 60, p.lan && p.lanFps ? p.lanFps : 120);
   const fps = p.dataSaver ? 30 : rates.filter(x => x <= cap).pop() || 30;
   const size = streamSize(touch, display, p);
   const geometry = fitGeometry(display, size);
-  return { fps, size, geometry, maxBitrateMbps: videoCap({ ...p, fps }, geometry, codec || p.codec) };
+  return { fps, size, geometry, maxBitrateMbps: videoCap({ ...p, fps }, geometry, mac) };
 }

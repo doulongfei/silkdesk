@@ -48,10 +48,11 @@ final class StatusBadgeAppearanceTests: XCTestCase {
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 
-    private func makeReadyState(connections: Int, interfaces: [DirectNetworkInterface] = []) -> HubState {
+    private func makeReadyState(connections: Int, interfaces: [DirectNetworkInterface] = [],
+                                deviceName: String = "Test Mac") -> HubState {
         HubState(
             languageCode: "en",
-            deviceName: "Test Mac",
+            deviceName: deviceName,
             remoteURL: nil,
             networkError: nil,
             displayError: nil,
@@ -92,7 +93,8 @@ final class StatusBadgeAppearanceTests: XCTestCase {
         _ = vc.view
         defer { vc.closeDetails() }
         let vpn = DirectNetworkInterface(name: "utun100", address: "100.90.118.57", label: "VPN", httpsPort: 7445)
-        vc.render(makeReadyState(connections: 1, interfaces: [vpn]))
+        let name = String(repeating: "StudioMac", count: 7)
+        vc.render(makeReadyState(connections: 1, interfaces: [vpn], deviceName: name))
         vc.showPreferences()
         let panel = try XCTUnwrap(vc.launchAtLoginCheckbox.window)
         let root = try XCTUnwrap(panel.contentView)
@@ -114,7 +116,13 @@ final class StatusBadgeAppearanceTests: XCTestCase {
                 let address = try XCTUnwrap(descendants(root).compactMap { $0 as? NSTextField }.first {
                     $0.stringValue.contains(vpn.base(port: 7444))
                 })
-                XCTAssertEqual(address.bounds.width, 366, accuracy: 1)
+                // AppKit text fields extend beyond their Auto Layout alignment rect.
+                XCTAssertEqual(address.alignmentRect(forFrame: address.frame).width, 366, accuracy: 1)
+                let device = try XCTUnwrap(descendants(root).compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue.contains(name)
+                })
+                XCTAssertGreaterThan(device.bounds.height, address.bounds.height)
+                XCTAssertTrue(root.bounds.contains(device.convert(device.bounds, to: root)))
                 XCTAssertGreaterThanOrEqual(address.bounds.height + 1, address.fittingSize.height)
                 XCTAssertTrue(root.bounds.contains(address.convert(address.bounds, to: root)))
             }

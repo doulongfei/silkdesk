@@ -300,6 +300,7 @@ tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
     atomic_init(&rtc->disconnected_notified, 0);
     atomic_init(&rtc->start_bps, 0);
     atomic_init(&rtc->desired_min_bps, rtc->config.min_bitrate_bps);
+    atomic_init(&rtc->blocked_head_ms, 0);
     atomic_init(&rtc->desired_max_bps, rtc->config.max_bitrate_bps);
     atomic_init(&rtc->limits_dirty, 0);
 
@@ -788,6 +789,15 @@ int tailrtc_renegotiate_offer(tailrtc_t *rtc,
     return 0;
 }
 
+uint64_t tailrtc_video_queue_ms(tailrtc_t *rtc)
+{
+    if (!rtc) return 0;
+    uint64_t head = atomic_load_explicit(&rtc->blocked_head_ms, memory_order_relaxed);
+    if (!head) return 0;
+    uint64_t now = tailrtc_now_ms();
+    return now > head ? now - head : 0;
+}
+
 void tailrtc_get_stats(tailrtc_t *rtc, tailrtc_stats_t *out)
 {
     if (!out) {
@@ -811,6 +821,9 @@ void tailrtc_get_stats(tailrtc_t *rtc, tailrtc_stats_t *out)
     tailrtc_mutex_lock(&rtc->stats_lock);
     out->packets_sent = rtc->packets_sent;
     out->bytes_sent = rtc->bytes_sent;
+    out->frames_transmitted = rtc->frames_transmitted;
+    out->frames_discarded = rtc->frames_discarded;
+    out->total_send_delay_ms = rtc->total_send_delay_ms;
     out->frames_sent = rtc->frames_sent;
     out->keyframes_sent = rtc->keyframes_sent;
     out->pli_count = rtc->pli_count;

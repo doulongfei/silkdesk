@@ -184,6 +184,8 @@ static void run_session_scenario(int destroy_inside_callback)
         if (st.packets_sent >= 2) break;
         test_usleep(5000);
     } while (tailrtc_now_ms() < deadline);
+    CHECK(st.frames_transmitted == 1 && st.frames_discarded == 0);
+    CHECK(tailrtc_video_queue_ms(rtc) == 0);
     CHECK(st.packets_sent == 2 && st.bytes_sent > 0 && st.frames_sent == 1 && st.keyframes_sent == 1);
 
     /* Step 3b: Send RTCP Generic NACK for first_orig_seq -> verify RFC 4588 RTX retransmission */

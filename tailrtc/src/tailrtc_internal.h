@@ -605,6 +605,12 @@ struct tailrtc_s {
     tailrtc_mutex_t stats_lock;
     uint64_t packets_sent;
     uint64_t bytes_sent;
+    uint64_t frames_transmitted;  /* Complete video frames handed to UDP, excluding RTX. */
+    uint64_t frames_discarded;    /* Distinct video timestamps discarded during drain. */
+    uint64_t total_send_delay_ms; /* Enqueue to successful marker packet, cumulative. */
+    _Atomic uint64_t blocked_head_ms;
+    uint32_t discarded_ts; /* I/O thread only */
+    int has_discarded_ts;
     uint64_t frames_sent;
     uint64_t keyframes_sent;
     uint64_t pli_count;

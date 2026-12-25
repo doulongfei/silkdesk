@@ -478,6 +478,18 @@ static uint32_t rtp_header_ts(const uint8_t *hdr)
            (uint32_t)hdr[7];
 }
 
+/* The I/O consumer drains packets in frame order. Do not count the
+ * marker as a complete frame if an earlier fragment failed locally. */
+static uint64_t note_video_discard(tailrtc_t *rtc, const tailrtc_slab_slot_t *slot)
+{
+    if (slot->len < 12u) return 0;
+    uint32_t ts = rtp_header_ts(slot->data);
+    if (rtc->has_discarded_ts && rtc->discarded_ts == ts) return 0;
+    rtc->discarded_ts = ts;
+    rtc->has_discarded_ts = 1;
+    return 1;
+}
+
 /* Returns:
  *   0 if slab is drained (or not connected)
  *   1 if backpressured with EAGAIN/EWOULDBLOCK (caller should enable POLLOUT)
@@ -508,6 +520,8 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     rtc->pacer_next_wait_us = 0;
 
     if (!rtc->has_remote_addr || !atomic_load_explicit(&rtc->connected, memory_order_acquire)) {
+        atomic_store_explicit(&rtc->blocked_head_ms, 0, memory_order_relaxed);
+        rtc->has_discarded_ts = 0;
         while (tailrtc_slab_peek_slot(&rtc->tx_slab, &idx) != NULL) {
             tailrtc_slab_release_read(&rtc->tx_slab, idx);
         }
@@ -534,6 +548,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     }
     int clean_lan = is_clean_lan_path(rtc, now_us);
 
+    uint64_t completed = 0, discarded = 0, delay_ms = 0;
     int backpressure = 0;
     int request_keyframe = 0;
     uint64_t sent_pkts = 0;
@@ -551,6 +566,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                 if (now_ms > slot->enqueue_ms && (now_ms - slot->enqueue_ms) > stale_ms) {
                     uint64_t dropped = 0;
                     do {
+                        discarded += note_video_discard(rtc, slot);
                         tailrtc_slab_release_read(&rtc->tx_slab, idx);
                         rtc->has_protected_slot = 0;
                         dropped++;
@@ -589,6 +605,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
             if (raw_len < 12u || raw_len > TAILRTC_SLAB_SLOT_SIZE - 32u) {
                 rtc->tx_mid_frame = 0;
                 atomic_fetch_add_explicit(&rtc->tx_slab.drops, 1u, memory_order_relaxed);
+                discarded += note_video_discard(rtc, slot);
                 tailrtc_slab_release_read(&rtc->tx_slab, idx);
                 continue;
             }
@@ -618,6 +635,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
             if (prc != 0 || len_io <= 0 || len_io > (int)TAILRTC_SLAB_SLOT_SIZE) {
                 rtc->tx_mid_frame = 0;
                 atomic_fetch_add_explicit(&rtc->tx_slab.drops, 1u, memory_order_relaxed);
+                discarded += note_video_discard(rtc, slot);
                 tailrtc_slab_release_read(&rtc->tx_slab, idx);
                 continue;
             }
@@ -659,6 +677,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                 if (now_ms > rtc->socket_stall_since_ms && (now_ms - rtc->socket_stall_since_ms) > 150ULL) {
                     uint64_t dropped = 0;
                     do {
+                        discarded += note_video_discard(rtc, slot);
                         tailrtc_slab_release_read(&rtc->tx_slab, idx);
                         rtc->has_protected_slot = 0;
                         dropped++;
@@ -676,6 +695,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
             rtc->tx_mid_frame = 0;
             atomic_fetch_add_explicit(&rtc->tx_slab.drops, 1u, memory_order_relaxed);
             rtc->has_protected_slot = 0;
+            discarded += note_video_discard(rtc, slot);
             tailrtc_slab_release_read(&rtc->tx_slab, idx);
             continue;
         }
@@ -688,12 +708,19 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
                                        (uint16_t)sent,
                                        0);
         }
+        if (rtc->has_discarded_ts && rtc->discarded_ts != rtp_header_ts(slot->data))
+            rtc->has_discarded_ts = 0;
         /* RFC 3711 leaves the 12-byte RTP header unencrypted; M=1 marks frame end. */
         if ((slot->data[1] & 0x80u) == 0u) {
             rtc->tx_mid_frame = 1;
             rtc->tx_mid_frame_ts = rtp_header_ts(slot->data);
         } else {
             rtc->tx_mid_frame = 0;
+            if (!rtc->has_discarded_ts) {
+                uint64_t finish = tailrtc_now_ms();
+                completed++;
+                if (finish > slot->enqueue_ms) delay_ms += finish - slot->enqueue_ms;
+            }
         }
         rtc->pacer_tokens_bytes -= (double)sent;
         if (rtc->pacer_tokens_bytes < -max_burst_bytes) {
@@ -703,10 +730,16 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         sent_pkts++;
         sent_bytes += (uint64_t)sent;
         tailrtc_slab_release_read(&rtc->tx_slab, idx);
+        /* Long keyframe bursts must not starve newly arrived Opus packets. */
+        if ((sent_pkts & 31u) == 0u) tailrtc_drain_audio_ring(rtc);
     }
 
-    if (sent_pkts > 0) {
+    atomic_store_explicit(&rtc->blocked_head_ms, slot ? slot->enqueue_ms : 0, memory_order_relaxed);
+    if (sent_pkts > 0 || discarded) {
         tailrtc_mutex_lock(&rtc->stats_lock);
+        rtc->frames_transmitted += completed;
+        rtc->frames_discarded += discarded;
+        rtc->total_send_delay_ms += delay_ms;
         rtc->packets_sent += sent_pkts;
         rtc->bytes_sent += sent_bytes;
         tailrtc_mutex_unlock(&rtc->stats_lock);

@@ -185,8 +185,8 @@ extension HostController {
         }
         let maxBitrateMbps = try JSONObject.optInt(o, "maxBitrateMbps")
         let lan = try JSONObject.optBool(o, "lanPerformance") == true
-        if lan, let cap = maxBitrateMbps, !(10...50).contains(cap) {
-            throw PlatformError("LAN bitrate must be 10–50 Mbps.", status: 400)
+        if lan, let cap = maxBitrateMbps, !(10...65).contains(cap) {
+            throw PlatformError("LAN bitrate must be 10–65 Mbps.", status: 400)
         }
         let showCursor = try JSONObject.optBool(o, "showCursor") == true
         let codec = try JSONObject.optString(o, "codec")
@@ -313,7 +313,7 @@ extension HostController {
             }
             let maxBitrateMbps = try JSONObject.optInt(body, "maxBitrateMbps")
             let updateBitrate = try JSONObject.optBool(body, "updateBitrate") == true
-            if let cap = maxBitrateMbps, updateBitrate, !(1...50).contains(cap) {
+            if let cap = maxBitrateMbps, updateBitrate, !(1...65).contains(cap) {
                 throw PlatformError("Unsupported bitrate.", status: 400)
             }
             let fps = try JSONObject.optInt(body, "fps")

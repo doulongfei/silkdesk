@@ -94,6 +94,9 @@ final class TailRTCSession {
         var width: Int = 0
         var height: Int = 0
         var framesEncoded: Int = 0
+        var failedSubmissions = 0
+        var encoderDrops = 0
+        var lastEncodeNs: UInt64 = 0
         var totalEncodeNs: UInt64 = 0
         var firstFrameUptimeNs: UInt64 = 0
         var lastFrameUptimeNs: UInt64 = 0
@@ -113,6 +116,8 @@ final class TailRTCSession {
         var fixedBenchmarkBitrateBps: Int?
         var pendingBitrateBps: Int?
         var input = InputBacklog()
+        var highQuality = false
+        var pressure = VideoPressure()
         var pendingInboundDCBytes: Int = 0
         var pendingInboundDCItems: Int = 0
         var pacerActive = false
@@ -145,6 +150,7 @@ final class TailRTCSession {
     var lastVTPtsNs: Int64 = 0
     var appliedExpectedFps: Int = 30
     var appliedSettleActive: Bool = false
+    var speedFallback = SpeedFallback()
     var isPostStopSettle: Bool = false
     var isHEVC: Bool = false
     var profileLevel: CFString = kVTProfileLevel_H264_High_5_0
@@ -479,10 +485,10 @@ final class TailRTCSession {
             throw MediaError("No host IP available for TailRTC negotiation.")
         }
 
-        let capMbps = min(max(options.maxBitrateMbps ?? 25, 1), 50)
+        let capMbps = min(max(options.maxBitrateMbps ?? 25, 1), 65)
         let capBps = capMbps * 1_000_000
         let fixedBps = options.fixedBenchmarkBitrateBps
-        let initialBitrateBps = fixedBps ?? min(capBps, options.lanPerformance ? 8_000_000 : 4_000_000)
+        let initialBitrateBps = fixedBps ?? min(capBps, options.lanPerformance && options.direct ? 8_000_000 : 4_000_000)
         tailrtc_set_start_bitrate(rtc, UInt32(initialBitrateBps))
 
         let requestedRaw = (options.codec ?? "auto").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -540,6 +546,7 @@ final class TailRTCSession {
 
         stateLock.withLock { state in
             state.maxBitrateCapBps = capBps
+            state.highQuality = options.lanPerformance && fixedBps == nil
             state.fixedBenchmarkBitrateBps = fixedBps
             state.targetBitrateBps = initialBitrateBps
             state.pendingBitrateBps = nil
@@ -608,7 +615,7 @@ final class TailRTCSession {
         }
         let (shouldUpdateLimits, newCapBps): (Bool, Int) = stateLock.withLock { state in
             guard updateBitrate else { return (false, 0) }
-            let capMbps = min(max(maxBitrateMbps ?? 25, 1), 50)
+            let capMbps = min(max(maxBitrateMbps ?? 25, 1), 65)
             let capBps = capMbps * 1_000_000
             state.maxBitrateCapBps = capBps
             let currentEffectiveBps = state.pendingBitrateBps ?? state.targetBitrateBps
@@ -716,16 +723,21 @@ final class TailRTCSession {
             "avgEncodeMs": encSnap.avgEncodeMs,
             "bitrateCap": ceiling,
             "targetBitrate": min(ceiling, currentTargetBps),
-            "framesSent": Int(st.frames_sent),
+            "framesSent": Int(st.frames_transmitted),
+            "sendDelayMs": Int(st.total_send_delay_ms),
+            "nackCount": Int(st.nack_count),
+            "pliCount": Int(st.pli_count),
+            "retransmittedPacketsSent": Int(st.retransmitted_packets_sent),
             "requestedFps": encodeLock.withLock { targetFps }
         ]
+        statsLock.withLock { counters in
+            result["sendDrops"] = Int(st.frames_discarded) + counters.failedSubmissions
+            result["encoderDrops"] = counters.encoderDrops
+        }
         if includeExtended {
             result["keyFramesEncoded"] = Int(st.keyframes_sent)
             result["packetsSent"] = Int(st.packets_sent)
             result["bytesSent"] = Int(st.bytes_sent)
-            result["pliCount"] = Int(st.pli_count)
-            result["nackCount"] = Int(st.nack_count)
-            result["retransmittedPacketsSent"] = Int(st.retransmitted_packets_sent)
             result["retransmittedBytesSent"] = Int(st.retransmitted_bytes_sent)
             result["currentRoundTripTime"] = st.rtt_ms / 1000.0
             result["availableOutgoingBitrate"] = Double(st.available_outgoing_bitrate_bps)

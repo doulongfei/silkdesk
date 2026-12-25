@@ -153,7 +153,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     #if !TAILREMOTE_RELEASE_APP
     private static let frameDisplayTimeKey: CFString = SCStreamFrameInfo.displayTime.rawValue as CFString
     #endif
-    private static let settleIntervalsMs = [28, 35, 45, 55, 65, 80, 95, 110, 120]
+    private static let settleIntervalsMs = [30, 45, 70, 95, 115]
     private static let initialDropRetryDelayMs = 30
     private static let postStopDropRetryDelayMs = 4
     private static let maxDropRetries = 96
@@ -167,11 +167,14 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastFrameWasMotion = false
     private var queueFps: Int = 60
     private var contentFrames = 0
+    private var timedCaptures = 0
+    private var captureWaitMs = 0.0
+    private var coalescedFrames = 0
     private var idleSamples = 0
 
     // Count new content only. Settle frames, retries and keyframe refreshes are not new captures.
-    func captureCounters() -> (frames: Int, idle: Int) {
-        queue.sync { (contentFrames, idleSamples) }
+    func captureCounters() -> (frames: Int, idle: Int, timed: Int, waitMs: Double, skipped: Int) {
+        queue.sync { (contentFrames, idleSamples, timedCaptures, captureWaitMs, coalescedFrames) }
     }
 
     private var recentMotionIntervalMs: Int = 0
@@ -384,7 +387,8 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         config.colorSpaceName = wideGamut ? CGColorSpace.displayP3 : CGColorSpace.sRGB
         config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
         config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
-        config.queueDepth = 6
+        // Leave room for retained frames and the asynchronous hardware encoder.
+        config.queueDepth = 4
         config.showsCursor = showCursor
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         let streamID = ObjectIdentifier(stream)
@@ -681,13 +685,17 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         inPostStopPhase = false
         transport.setPostStopSettle(false)
         dropRetriesRemaining = Self.maxDropRetries
-        if isMotion {
-            settleFramesRemaining = Self.settleIntervalsMs.count
-            scheduleNextSettleLocked()
-        } else {
-            disarmSettleTimerLocked()
-        }
+        // Also refine isolated changes (e.g. a single keystroke). A newer
+        // capture replaces the retained image and reschedules this quiet period.
+        settleFramesRemaining = isMotion ? Self.settleIntervalsMs.count : 2
+        scheduleNextSettleLocked()
         let keyframe = forceKeyFrame || forceNextKeyframe
+        let elapsed = timestampNs - lastSubmissionNs
+        let recent = elapsed > 0 && elapsed < 1_800_000_000 / Int64(max(queueFps, 1))
+        if transport.coalesceVideoFrame(eligible: recent && isMotion && !keyframe && !awaitingFirstPicture) {
+            coalescedFrames += 1
+            return
+        }
         forceNextKeyframe = false
         pushFrameLocked(image, timestampNs: timestampNs, forceKeyFrame: keyframe)
     }
@@ -730,6 +738,11 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 return
             }
             contentFrames += 1
+            let hostNow = Self.monotonicHostNs()
+            if stamp.isNumeric, stamp.value > 0, stamp.value <= hostNow, hostNow - stamp.value < 2_000_000_000 {
+                captureWaitMs += Double(hostNow - stamp.value) / 1_000_000
+                timedCaptures += 1
+            }
             Self.tagColorSpace(image, wideGamut: queueWideGamut)
             if awaitingFirstPicture { firstPictureBuffer = image }
             if privacyPaused {

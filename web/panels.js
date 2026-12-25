@@ -566,8 +566,9 @@ export function installPanels({
     panel.scrollTop = 0;
   };
 
-  $('qualityButton').onclick = () => {
-    if (!openPanel(t('toolbar.stream'), $('qualityButton'))) return;
+  $('networkButton').onclick = $('qualityButton').onclick = ({ currentTarget }) => {
+    const network = currentTarget.id === 'networkButton';
+    if (!openPanel(t(network ? 'perf.network' : 'toolbar.stream'), currentTarget, 'stream')) return;
     const streamPanel = renderStreamPanel({
       panel,
       content,
@@ -592,6 +593,13 @@ export function installPanels({
     });
     syncDataSaverUi = streamPanel.syncDataSaverUi;
     disposeStream = streamPanel.dispose;
+    if (network) {
+      const readings = content.querySelector('.readings');
+      if (readings) {
+        readings.closest('details').open = true;
+        readings.scrollIntoView({block: 'nearest'});
+      }
+    }
   };
 
   return { closePanel, openDisplayPanel, refreshUpdate, setDataSaver };

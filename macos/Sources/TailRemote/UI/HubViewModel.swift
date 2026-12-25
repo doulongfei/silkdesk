@@ -44,6 +44,7 @@ struct HubState: Equatable {
     var idle = IdlePolicy.saved
     var manualPort: UInt16? = nil
     var gatewayOptions: GatewayOptions? = nil
+    var privacyTitle = ""
     var gatewayIssues: [String: String] = [:]
 
     static func activeDirectIP(
@@ -213,7 +214,6 @@ final class HubViewModel {
     private var directInFlight = false
     private var desiredDirectEnabled: Bool?
     private var copyResetWork: DispatchWorkItem?
-    private var directCopyResetWork: DispatchWorkItem?
     private var peerCopyResetWork: DispatchWorkItem?
     private var aiCopyResetWork: DispatchWorkItem?
 
@@ -258,7 +258,6 @@ final class HubViewModel {
 
     deinit {
         copyResetWork?.cancel()
-        directCopyResetWork?.cancel()
         peerCopyResetWork?.cancel()
         aiCopyResetWork?.cancel()
         for work in wakeFeedbackWork.values {
@@ -307,6 +306,7 @@ final class HubViewModel {
             idle: .saved,
             manualPort: host.lanMenu?.coordinator.manual?.port,
             gatewayOptions: GatewayOptions.saved,
+            privacyTitle: host.media.privacy.statusTitle,
             gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }
@@ -538,35 +538,35 @@ final class HubViewModel {
         }
     }
 
-    func refreshInvitation() {
-        guard let active = directInterfaces.first(where: { $0.address == selectedDirectAddress }),
-              active.httpsPort != nil else { return }
-        host.sessionManager?.renewQR(active.base(port: directPort))
+    func refreshInvitation(origin: String) {
+        guard directEnabled, directInterfaces.contains(where: {
+            $0.httpsPort != nil && $0.base(port: directPort) == origin
+        }) else { return }
+        host.sessionManager?.renewQR(origin)
         refreshLocal()
     }
 
-    func copyDirectURL() {
+    // A click belongs to one listener, even if its address disappears during refresh.
+    @discardableResult
+    func copyDirectURL(_ item: DirectNetworkInterface, port: UInt16) -> Bool {
+        refreshLocal()
+        guard directEnabled, !directToken.isEmpty,
+              let live = directInterfaces.first(where: {
+                  $0.name == item.name && $0.base(port: directPort) == item.base(port: port)
+              }) else { return false }
         let link: String
         if GatewayViewModel.usingGateway {
-            let address = selectedDirectAddress
-            refreshLocal()
-            guard directEnabled, !address.isEmpty, address == selectedDirectAddress,
-                  let row = GatewayViewModel.interfaces(copyAddress: address).first(where: { $0.address == address }),
-                  row.invitation != nil else { return }
+            guard live.httpsPort != nil,
+                  let row = GatewayViewModel.interfaces(copyAddress: live.address).first(where: {
+                      $0.name == live.name && $0.address == live.address && $0.httpsPort == live.httpsPort
+                  }), row.invitation != nil else { return false }
             link = row.share(port: directPort, token: directToken)
         } else {
-            guard let directShareURL else { return }
-            link = directShareURL
+            guard item.httpsPort == nil else { return false }
+            link = live.share(port: directPort, token: directToken)
         }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(link, forType: .string)
-        directCopied = true
-        directCopyResetWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.directCopied = false
-        }
-        directCopyResetWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+        return NSPasteboard.general.setString(link, forType: .string)
     }
 
     func copyPeerURL(_ peer: DesktopPeer) {

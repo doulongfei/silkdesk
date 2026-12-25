@@ -4,7 +4,7 @@
 
 ## 从旧版 SilkDesk 升级
 
-旧正式版和 Beta 版可直接更新到 1.7.1。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.7.1`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+旧正式版和 Beta 版可直接更新到 1.8.0。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.8.0`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
 
 **使用自动 HTTPS 时**，更新前在「LAN / VPN → 网络与安全 → 证书管理」记下原根证书的 SHA-256 指纹。
 
@@ -29,14 +29,18 @@
 
 ```sh
 # 只执行与下载文件对应的命令
-shasum -a 256 SilkDesk-1.7.1-arm64.dmg
-shasum -a 256 SilkDesk-1.7.1-x86_64.dmg
+shasum -a 256 SilkDesk-1.8.0-arm64.dmg
+shasum -a 256 SilkDesk-1.8.0-x86_64.dmg
 codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 ```
 
 签名所用叶证书的公开 SHA-256 指纹见 [PreviewSigning.sha256](../macos/Packaging/PreviewSigning.sha256)。应用签名和局域网 HTTPS 根证书用途不同。
 
 ## 连接方式
+
+升级到 v1.8.0 后刷新 Chrome 页面。点击另一块实体屏或使用快捷键，确认新画面后再操作。兼容时会保留当前连接。切换较慢时可以点「重新连接」或「切回原屏」。[切屏超时和实机检查](Chrome-LAN.zh-CN.md#键盘与切屏)
+
+如果 v1.7.1 只有 VPN 显示 tls-check，先保留当前根证书。检查升级后的 VPN 提示，再用另一台获准的组网设备打开该入口。若已换过根证书，请核对当前指纹。详见 [VPN 自检](LAN-Gateway.zh-CN.md#netbird-与其他-vpn)。
 
 - **Tailscale** 可用于异地访问。让控制端与被控 Mac 在获准互访的网络中，按应用提示开启 HTTPS，复制主机给出的地址。限制可访问这台电脑的网络成员。
 - **局域网** 在「LAN / VPN → 管理网络」中选择可信网卡和子网。首次启用自动 HTTPS 后，导出公开根证书，在控制端独立核对 SHA-256 指纹并确认来源后再信任。原有控制端已信任同一根证书时无需重复安装。

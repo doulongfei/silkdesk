@@ -169,6 +169,11 @@ enum UITestHarness {
         win.layoutIfNeeded()
         check(model.shareTab == .direct && !vc.directCard.view.isHidden, "smoke-tab-direct-state")
 
+        check(vc.directCard.visibleAddressCount == ifaces.count, "smoke-all-addresses")
+        model.directInterfaces = Array(ifaces.dropFirst())
+        check(vc.directCard.visibleAddressCount == ifaces.count - 1, "smoke-network-removed")
+        model.directInterfaces = ifaces
+        check(vc.directCard.visibleAddressCount == ifaces.count, "smoke-network-reconnected")
         check(vc.directCard.portPill.accessibilityPerformPress(), "smoke-popover-open")
         pump(0.02)
         if let cmdQ = NSEvent.keyEvent(

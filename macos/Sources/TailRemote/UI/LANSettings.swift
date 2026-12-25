@@ -23,8 +23,8 @@ enum LANNames {
 final class LANNetworkCard: NSObject {
     let view = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
     let rows = NSStackView()
-    let privacy = ModernButton(variant: .secondary, compact: true)
-    let retry = ModernButton(variant: .secondary, compact: true)
+    let privacy = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
+    let retry = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
     private weak var host: HostController?
 
     override init() {

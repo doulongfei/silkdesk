@@ -445,10 +445,10 @@ final class DirectShareCard: NSObject {
     private(set) var expandedOrigin: String?
     private var lastState: HubState?
     private var rowKeys: [String] = []
-    private let codeButton = ModernButton(variant: .secondary, compact: true)
-    private let temporaryButton = ModernButton(variant: .secondary, compact: true)
-    private let sessionsButton = ModernButton(variant: .secondary, compact: true)
-    private let idleButton = ModernButton(variant: .secondary, compact: true)
+    private let codeButton = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
+    private let temporaryButton = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
+    private let sessionsButton = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
+    private let idleButton = ModernButton(variant: .secondary, compact: true, fillsWidth: true)
     private let timerButton = ModernButton(variant: .secondary, compact: true)
     private var expiry: Date?
     private var countdown: Timer?

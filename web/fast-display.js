@@ -16,7 +16,7 @@ export function compatible(active, host, display, prefs, size) {
     active.offerMaxSize?.maxWidth === size?.maxWidth && active.offerMaxSize?.maxHeight === size?.maxHeight;
 }
 
-export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallback,
+export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallback, onProof,
                                    schedule = setTimeout, clear = clearTimeout }) {
   let committed = false, stopped = false, proof, last, awaitingOpen = false;
   const timers = [];
@@ -39,6 +39,7 @@ export function beginFastDisplay({ sequence, vpn, send, notice, complete, fallba
   function check() {
     if (stopped || awaitingOpen || !committed || !displayed(last, proof)) return;
     awaitingOpen = true;
+    onProof?.();
     transmit('view-ready:' + sequence + ':' + proof);
   }
   after(vpn ? 500 : 300, () => notice('switching'));

@@ -703,11 +703,11 @@ static void test_playout_delay_rtt_wire_extension(void)
     frame[4] = 0x41u;
     memset(frame + 5, 0x5Au, 31u);
 
-    const double rtts[3] = {1.5, 8.0, 45.0};
-    const unsigned exp_min[3] = {0u, 0u, 0u};
-    const unsigned exp_max[3] = {0u, 2u, 10u};
+    const double rtts[] = {1.5, 8.0, 45.0, 17.0};
+    const unsigned exp_min[] = {0u, 0u, 0u, 0u};
+    const unsigned exp_max[] = {0u, 2u, 10u, 2u};
 
-    for (int i = 0; i < 3; i++) {
+    for (size_t i = 0; i < sizeof(rtts) / sizeof(rtts[0]); i++) {
         tailrtc_rtp_sender_update_playout_delay(&sender, rtts[i]);
         cap->count = 0;
         int pkts = tailrtc_h264_packetize_frame(

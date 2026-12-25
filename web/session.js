@@ -4,7 +4,6 @@ import { requiresCover } from './privacy-screen.js';
 import { codecName, createHevcFallbackTracker, createJitterBufferController, hasMain10HEVC, isHevcDecodeFailure, setViewerOffer, sortVideoCodecs, supportsEfficientHEVC } from './codec.js';
 export { codecName, createHevcFallbackTracker, isHevcDecodeFailure };
 import { api, getClientId } from './api.js';
-import { videoCap } from './stream-policy.js';
 import { t } from './i18n.js';
 import { inputSender } from './input.js';
 import { decodeHostMessage } from './input-sender.js';
@@ -261,7 +260,7 @@ export function initSession({
     if (session.waitingForScreen && !shielded()) video.style.visibility = '';
     session.fast?.cancel();
     session.detachInputLoss?.();
-    session.stopJb?.();
+    session.jitter?.reset();
     session.stopPresentationWatchdog?.();
     clearFirstFrameWatchdog(session, false);
     session.sendInput?.cancelPending?.();
@@ -326,6 +325,8 @@ export function initSession({
     if (!active || active !== current || needsLease() || suppressAutoReconnect ||
         !active.canSend() || !compatible(active, host, display, prefs, plan.size)) return false;
     const sequence = ++active.viewSequence;
+    const started = performance.now();
+    active.switchMs = null;
     const live = () => current === active && active.viewSequence === sequence && valid();
     const controller = new AbortController();
     function fallback() {
@@ -335,6 +336,7 @@ export function initSession({
     }
     const fast = active.fast = beginFastDisplay({
       sequence, vpn: host.vpnPath === true, fallback,
+      onProof: () => { if (live()) active.switchMs = performance.now() - started; },
       send: message => live() && !needsLease() && active.sendRaw(message),
       notice: state => {
         if (!state) controller.abort();
@@ -357,7 +359,7 @@ export function initSession({
     });
     const body = { displayId: display.id, fps: prefs.fps, updateBitrate: true,
       showCursor: false, userInitiated: true, viewSequence: sequence };
-    const cap = videoCap(prefs, plan.geometry, active.videoCodec);
+    const cap = plan.maxBitrateMbps;
     if (cap !== null) body.maxBitrateMbps = cap;
     api('/api/sessions/' + encodeURIComponent(active.id) + '/display', 'POST', body,
         { signal: controller.signal, loginID: getLoginID() })
@@ -652,8 +654,7 @@ export function initSession({
           }
         });
       };
-      const jb = createJitterBufferController(pc, () => current === session);
-      session.stopJb = jb.stop;
+      const jb = session.jitter = createJitterBufferController();
       const presentationWatchdog = createPresentationWatchdog({
         video,
         isSessionActive: () => current === session && session.pc?.connectionState === 'connected',
@@ -703,12 +704,11 @@ export function initSession({
           ensureVideoPlaying();
           scheduleFirstFrameWatchdog();
           scheduleHide();
-          jb.start();
           presentationWatchdog.start();
         } else if (pc.connectionState === 'disconnected') {
           if (session.fast) { session.fast.retry(); return; }
           markGap();
-          jb.stop();
+          jb.reset();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
           if (ov()?.hostUpdating) return;
@@ -720,7 +720,7 @@ export function initSession({
         } else if (pc.connectionState === 'failed') {
           if (session.fast) { session.fast.retry(); return; }
           markGap();
-          jb.stop();
+          jb.reset();
           presentationWatchdog.stop();
           snapshotRtcStats(pc);
           if (ov()?.hostUpdating) return;
@@ -738,7 +738,8 @@ export function initSession({
       const localCodecs = RTCRtpReceiver.getCapabilities?.('video')?.codecs || [];
       const plan = streamMode(prefs);
       const maxSize = plan.size;
-      const streamGeometry = prefs.lan ? plan.geometry : {
+      prefs.fps = plan.fps;
+      const streamGeometry = host.platform === 'macos' ? plan.geometry : {
         pixelWidth: Math.max(2, Math.floor(Math.round(display.pixelWidth) / 2) * 2),
         pixelHeight: Math.max(2, Math.floor(Math.round(display.pixelHeight) / 2) * 2),
       };
@@ -773,7 +774,7 @@ export function initSession({
         request.requirePrivacy = true;
       }
       session.videoCodec = preferred;
-      const cap = videoCap(prefs, plan.geometry, preferred);
+      const cap = plan.maxBitrateMbps;
       if (cap !== null) request.maxBitrateMbps = cap;
       if (prefs.lan) request.lanPerformance = true;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;

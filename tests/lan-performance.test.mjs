@@ -5,7 +5,7 @@ import { createPerformanceWindow, measure, number } from '../web/performance-sta
 
 const desktop = { pixelWidth: 3840, pixelHeight: 2160, refreshRate: 120 };
 const lan = { ...restoreProfile({}, true), lan: true, lanSize: 'native' };
-const plan = (overrides, hz = 120, screen = desktop) => planStream({ ...lan, ...overrides }, screen, hz, false, 'H265');
+const plan = (overrides, hz = 120, screen = desktop) => planStream({ ...lan, ...overrides }, screen, hz, false, true);
 
 test('restore preserves old auto, saver, HUD and explicit false settings', () => {
   assert.ok(restoreProfile({ fps: 30 }, true).dataSaver);
@@ -14,7 +14,7 @@ test('restore preserves old auto, saver, HUD and explicit false settings', () =>
   assert.equal(restoreProfile({ hud: true }, true).hud, true);
   assert.equal(restoreProfile({ lan: true, dataSaver: true }, true).lan, false);
   assert.equal(restoreProfile({ lan: true }, false).lan, false);
-  assert.equal(plan({ lan: false }).maxBitrateMbps, null);
+  assert.equal(plan({ lan: false }).maxBitrateMbps, 45);
   assert.equal(plan({ lan: false, dataSaver: true }).maxBitrateMbps, 3);
 });
 test('invalid values cannot enable LAN or inject unbounded dimensions and bitrate', () => {
@@ -37,14 +37,16 @@ test('portrait cap, native size and aspect ratio do not alter the real screen', 
   assert.deepEqual(plan({ lanSize: '1080' }).geometry, { pixelWidth: 1920, pixelHeight: 1080 });
   assert.equal(desktop.pixelWidth, 3840);
 });
-test('per-codec bitrate ceilings follow stream pixels, refresh and explicit caps', () => {
-  for (const [size, h264, h265] of [['1080', 25, 20], ['1440', 35, 30], ['2160', 50, 45]]) {
+test('Mac quality ceilings exceed auto, retain explicit limits and leave other hosts alone', () => {
+  for (const [size, auto, high] of [['1080', 25, 35], ['1440', 35, 50], ['2160', 45, 65]]) {
     const g = plan({ lanSize: size }).geometry;
-    assert.equal(videoCap(lan, g, 'H264'), h264);
-    assert.equal(videoCap(lan, g, 'H265'), h265);
+    assert.equal(videoCap(lan, g, true), high);
+    assert.equal(videoCap({lan:false}, g, true), auto);
+    assert.equal(videoCap({lan:false}, g, false), null);
   }
-  assert.equal(plan({ lanFps: 120, lanSize: '1440' }).maxBitrateMbps, 45);
+  assert.equal(plan({ lanFps: 120, lanSize: '1440' }).maxBitrateMbps, 65);
   assert.equal(plan({ lanCap: 10 }).maxBitrateMbps, 10);
+  assert.equal(restoreProfile({lan:true, lanCap:65}, true).lanCap, 65);
 });
 
 function sample(t) {
@@ -87,4 +89,53 @@ test('10/60 second windows reset across sessions, tracks, suspension and counter
   assert.equal(update(71,2).decode,null);
   assert.equal(update(1,2).decode,null);
   assert.equal(tick(2,{ ...sample(2).video,id:'other' },null,null).decode,null);
+});
+
+import { bufferGoal, createJitterBufferController } from '../web/codec.js';
+import { selectedVideoPair } from '../web/performance-stats.js';
+
+test('jitter follows selected transport, rises promptly and recovers through 15–20 ms RTT', () => {
+  const a = {type:'candidate-pair', id:'a', nominated:true, state:'succeeded', currentRoundTripTime:0.1};
+  const b = {...a, id:'b', currentRoundTripTime:0.002};
+  const report = new Map([['a', a],['b', b],['t',{selectedCandidatePairId:'b'}]]);
+  assert.equal(selectedVideoPair(report,{transportId:'t'}),b);
+  const jb = createJitterBufferController(), rx = {jitterBufferTarget:null};
+  jb.setReceiver(rx);
+  const stable = {received:200, jitterMs:1, loss:0, dropped:0};
+  jb.sample(b,stable);
+  assert.equal(rx.jitterBufferTarget,0);
+  jb.sample(a,stable);
+  assert.equal(rx.jitterBufferTarget,15);
+  jb.sample(a,{...stable, loss:5});
+  assert.equal(rx.jitterBufferTarget,45);
+  a.currentRoundTripTime = 0.017;
+  for (let i=0;i<2;i++) jb.sample(a,stable);
+  assert.equal(rx.jitterBufferTarget,45);
+  jb.sample(a,stable);
+  assert.equal(rx.jitterBufferTarget,5);
+  jb.sample(a,{...stable,jitterMs:100});
+  assert.equal(rx.jitterBufferTarget,80);
+  jb.reset();
+  assert.equal(rx.jitterBufferTarget,null);
+  const hint = {playoutDelayHint:null};
+  jb.setReceiver(hint);
+  jb.sample(a,stable);
+  assert.equal(hint.playoutDelayHint,0.005);
+  jb.sample(b,stable);
+  assert.equal(hint.playoutDelayHint,0);
+  assert.equal(bufferGoal(null, 2, 0, 0),null);
+});
+
+test('capture, UDP completion, receiver buffer counters and view boundaries', () => {
+  const a=sample(0), b=sample(1);
+  for(const [i,s] of [a,b].entries()){
+    Object.assign(s.host,{timedCaptures:i*20,captureWaitMs:i*60,sendDelayMs:i*240,sendDrops:i,coalescedFrames:3*i});
+    Object.assign(s.video,{jitter:0.004,jitterBufferMinimumDelay:i*0.06,jitterBufferTargetDelay:i*0.18,nackCount:2*i});
+  }
+  const m = measure(b,a);
+  assert.deepEqual([m.waitMs,m.sendMs,m.sendDrops,m.coalesced,m.jitterMs,m.minBufferMs,m.targetBufferMs,m.nack],[3,4,1,3,4,1,3,2]);
+  const tick = createPerformanceWindow(), session = {viewSequence:1};
+  tick(session, a.video, a.host, 0);
+  session.viewSequence++;
+  assert.equal(tick(session,b.video,b.host,60).sendMs,null);
 });

@@ -54,8 +54,10 @@ struct VideoPressure {
 struct SpeedFallback {
     private var slow = 0
     private var switched = false
-    mutating func needsSpeed(durationNs: UInt64, fps: Int) -> Bool {
-        guard !switched else { return false }
+    private var lastFrame = 0
+    mutating func needsSpeed(frame: Int, durationNs: UInt64, fps: Int) -> Bool {
+        guard !switched, frame > lastFrame else { return false }
+        lastFrame = frame
         slow = durationNs > 1_000_000_000 / UInt64(max(fps, 1)) ? slow + 1 : 0
         switched = slow >= 6
         return switched
@@ -66,7 +68,10 @@ extension TailRTCSession {
     // Drop only raw intermediate motion. A pending refresh, the first frame
     // and the retained final image always bypass coalescing.
     func coalesceVideoFrame(eligible: Bool) -> Bool {
-        let age = packetizeLock.withLock { tailrtc_video_queue_ms(packetizeRTC) }
+        // Do not wait behind a large keyframe just to sample the queue.
+        guard packetizeLock.try() else { return false }
+        let age = tailrtc_video_queue_ms(packetizeRTC)
+        packetizeLock.unlock()
         let now = DispatchTime.now().uptimeNanoseconds
         let skip = stateLock.withLock { state -> Bool in
             guard state.fixedBenchmarkBitrateBps == nil else { return false }
@@ -354,6 +359,7 @@ extension TailRTCSession {
         appliedExpectedFps = initExpectedFps
         appliedSettleActive = false
         statsLock.withLock { stats in
+            stats.lastEncodeNs = 0
             stats.width = Int(width)
             stats.height = Int(height)
         }
@@ -408,10 +414,12 @@ extension TailRTCSession {
             }
             guard enc != nil else { return (nil, old, false, kf, 0, 0, nil, false) }
 
-            if let enc, stateLock.withLock({ $0.highQuality }),
-               speedFallback.needsSpeed(durationNs: statsLock.withLock({ $0.lastEncodeNs }), fps: targetFps) {
-                _ = VTSessionSetProperty(enc, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
-                                         value: kCFBooleanTrue)
+            if let enc, stateLock.withLock({ $0.highQuality }) {
+                let (frames, duration) = statsLock.withLock { ($0.framesEncoded, $0.lastEncodeNs) }
+                if speedFallback.needsSpeed(frame: frames, durationNs: duration, fps: targetFps) {
+                    _ = VTSessionSetProperty(enc, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
+                                             value: kCFBooleanTrue)
+                }
             }
             let settleMode = isPostStopSettle && !kf
             let encFps = max(1, targetFps)

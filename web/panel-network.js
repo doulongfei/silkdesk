@@ -5,6 +5,7 @@ import { t } from './i18n.js';
 
 export function formatNetworkPath(path) {
   if (!path) return '';
+  if (path === 'vpn') return 'VPN';
   if (path === 'direct') return 'Direct';
   if (path.startsWith('relay:')) {
     const region = path.slice(6).trim();
@@ -26,6 +27,11 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
   const sender = reading(t('perf.encoder'));
   const receiver = reading(t('perf.decoder'));
   const delay = reading(t('perf.delay'));
+  const hostDelay = reading(t('perf.hostDelay'));
+  const buffer = reading(t('perf.buffer'));
+  const discard = reading(t('perf.discard'));
+  const recovery = reading('NACK / RTX / PLI');
+  const switchTime = reading(t('perf.switch'));
   const bandwidth = reading(t('perf.rate'));
   const trends = reading(t('perf.history'));
   const overview = el('div', null, 'netOverview');
@@ -102,7 +108,7 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
     if (!isVisible(session)) return;
     copy.disabled = Boolean(error || !sample);
     if (copy.disabled) {
-      for (const node of [pipeline, sender, receiver, delay, bandwidth, trends, network, videoInfo]) node.textContent = '—';
+      for (const node of [...readings.querySelectorAll('dd'), network, videoInfo]) node.textContent = '—';
       relayFixRow.hidden = true;
       return;
     }
@@ -114,9 +120,14 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
     sender.textContent = join(host?.encoderImplementation, resolution(host), host?.powerEfficientEncoder && 'HW') || '—';
     receiver.textContent = join(codec, video.decoderImplementation, resolution(video), video.powerEfficientDecoder && 'HW') || '—';
     delay.textContent = [s.encMs, s.bufferMs, s.decMs].map(v => number(v, 1)).join(' / ') + ' ms';
+    hostDelay.textContent = [s.waitMs, s.sendMs].map(v => number(v, 1)).join(' / ') + ' ms';
+    buffer.textContent = [s.jitterMs, s.minBufferMs, s.targetBufferMs].map(v => number(v, 1)).join(' / ') + ' ms';
+    discard.textContent = [s.coalesced, s.encoderDrops, s.sendDrops].map(v => number(v)).join(' / ');
+    recovery.textContent = [s.nack, s.rtx, s.pli].map(v => number(v)).join(' / ');
+    switchTime.textContent = session.switchMs == null ? '—' : number(session.switchMs) + ' ms';
     bandwidth.textContent = [s.mbps, s.target, s.limit].map(v => number(v, 1)).join(' / ') + ' Mbps';
     trends.textContent = [s.ten, s.minute].map(v => number(v?.decode, 1) + ' fps · ' + number(v?.dropped) + ' ' + t('perf.drops')).join('   /   ');
-    lastNetworkPath = host?.networkPath || '';
+    lastNetworkPath = getHost()?.vpnPath ? 'vpn' : host?.networkPath || '';
     lastRttText = Number.isFinite(pair?.currentRoundTripTime)
       ? Math.round(pair.currentRoundTripTime * 1000) + ' ms RTT' : '';
     lastLossText = Number.isFinite(s.loss) ? number(s.loss, 2) + '% ' + t('perf.loss') : '';

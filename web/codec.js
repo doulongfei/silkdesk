@@ -372,56 +372,46 @@ export async function setViewerOffer(pc, display, fps, codec, preferHdr = false)
   return { hevcLevel: preferHdr ? (verifiedMain10Level ?? verifiedMainLevel) : verifiedMainLevel };
 }
 
-export function createJitterBufferController(pc, isActive) {
-  let videoReceiver = null;
-  let targetMs = null;
-  let timer = null;
-  const apply = (ms) => {
-    if (!videoReceiver || targetMs === ms) return;
-    targetMs = ms;
-    if ('playoutDelayHint' in videoReceiver) videoReceiver.playoutDelayHint = ms === null ? null : ms / 1000;
-    if ('jitterBufferTarget' in videoReceiver) videoReceiver.jitterBufferTarget = ms;
-  };
-  const stop = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-  const probe = async () => {
-    if (!isActive() || !videoReceiver || pc.connectionState !== 'connected') return;
+// Use the same selected transport and one-second deltas as the diagnostics.
+// RTT describes distance. Increase buffering for variation, not distance alone.
+export function bufferGoal(rtt, jitter, loss, dropped) {
+  if (![rtt, jitter].every(Number.isFinite)) return null;
+  const base = rtt < 3 ? 0 : rtt < 20 ? 5 : rtt < 80 ? 10 : 15;
+  const protection = loss >= 4 || dropped >= 5 ? 30 : loss >= 1 || dropped >= 2 ? 15 : 0;
+  const variation = jitter <= 2 ? 0 : 5 * Math.ceil((jitter - 2) * 2 / 5);
+  return Math.min(80, base + variation + protection);
+}
+
+export function createJitterBufferController() {
+  let receiver, target = null, route, calm = 0;
+  function apply(ms) {
+    if (!receiver || target === ms) return;
     try {
-      const report = await pc.getStats();
-      if (!isActive()) return;
-      let pair = null;
-      for (const r of report.values()) {
-        if (r.type === 'candidate-pair' && (r.selected || (r.nominated && r.state === 'succeeded'))) {
-          pair = r;
-          break;
-        }
-      }
-      const rttMs = Number.isFinite(pair?.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : null;
-      if (rttMs !== null) {
-        if (rttMs >= 80) apply(50);
-        else if (rttMs >= 20) apply(30);
-        else if (rttMs < 3) apply(0);
-        else if (rttMs < 15) apply(null);
-      }
-    } catch {}
-  };
-  const schedule = (delayMs, step = 0) => {
-    stop();
-    if (!isActive() || pc.connectionState !== 'connected') return;
-    timer = setTimeout(async () => {
-      timer = null;
-      await probe();
-      schedule(step === 0 ? 400 : (step === 1 ? 900 : 5000), step + 1);
-    }, delayMs);
-  };
+      if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = ms;
+      else if ('playoutDelayHint' in receiver) receiver.playoutDelayHint = ms === null ? null : ms / 1000;
+      else return;
+      target = ms;
+    } catch { /* Browser-managed buffering on unsupported tracks. */ }
+  }
+  function reset() {
+    apply(null);
+    route = null;
+    calm = 0;
+  }
   return {
-    setReceiver(receiver) { videoReceiver = receiver || null; },
-    start() { schedule(200, 0); },
-    stop,
+    setReceiver(next) { reset(); receiver = next; target = null; },
+    reset,
+    sample(pair, stats) {
+      if (route !== pair?.id) { reset(); route = pair?.id; }
+      if (!pair || !(stats.received > 0)) return;
+      const goal = bufferGoal(pair.currentRoundTripTime * 1000, stats.jitterMs,
+        stats.received >= 20 ? stats.loss : 0, stats.dropped);
+      if (goal == null) return reset();
+      // React immediately to trouble, but wait for three quieter intervals to shrink.
+      if (target !== null && goal < target && ++calm < 3) return;
+      calm = 0;
+      apply(goal);
+    },
   };
 }
 

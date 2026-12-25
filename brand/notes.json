@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "Mac 主窗口默认宽度调整为 560 pt，可拖动边缘调整并记住尺寸。长设备名可换行，更容易核对连接数、地址和端口。可在「设置 → 通用」恢复默认尺寸。请先完成文件传输再更新。官网提供对应版本源码。",
-  "en": "The Mac window now starts at 560 pt and remembers manual resizing. Long device names wrap, leaving room for connection counts, addresses and ports. Restore the default size in Settings → General. Finish file transfers before updating. Source is available on the website."
+  "zh-Hans": "根据网络抖动和丢包调整视频缓冲，优化拖动、静止文字补帧和高画质模式。视频排队时文件传输会主动减速。网络与性能面板新增采集等待、发送耗时及切屏首帧确认。请先完成文件传输再更新。官网提供对应版本源码。",
+  "en": "Adaptive video buffering, smoother drag pacing, and sharper still frames. High quality has higher bitrate limits. File transfers yield when video queues build up. Network diagnostics now show capture, send and display-switch timing. Finish transfers before updating. Source is available on the website."
 }

@@ -111,7 +111,7 @@ function startViewer() {
   const isSelectionCurrent = (generation) => generation === selectionGeneration;
 
   function streamMode(p = prefs) {
-    return planStream(p, display, viewerHz, touchViewer, getCurrent()?.videoCodec);
+    return planStream(p, display, viewerHz, touchViewer, host?.platform === 'macos');
   }
 
   // Selection always waits for this measurement before negotiating.
@@ -309,7 +309,16 @@ function startViewer() {
     input.sendEscape(event);
     stage.focus({ preventScroll: true });
   };
+  // Re-probe after a display move, never reconnect during a drag.
+  let refreshTimer, probeGeneration = 0;
   const onViewportChange = () => {
+    clearTimeout(refreshTimer);
+    const generation = ++probeGeneration;
+    refreshTimer = setTimeout(async () => {
+      if (document.visibilityState !== 'visible') return;
+      const hz = await measureViewerHz();
+      if (generation === probeGeneration) viewerHz = hz;
+    }, 500);
     syncFullscreenButton();
     refreshBadges();
     refreshCapturePanel();

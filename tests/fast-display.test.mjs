@@ -4,10 +4,10 @@ import { beginFastDisplay, compatible, displayed } from '../web/fast-display.js'
 import { createViewGate } from '../web/view-lifecycle.js';
 import { inputSender } from '../web/input-sender.js';
 
-function run(vpn = false) {
+function run(vpn = false, onProof) {
   const timers = new Map(), log = [];
   const controller = beginFastDisplay({
-    sequence: 3, vpn,
+    sequence: 3, vpn, onProof,
     schedule(msTask, ms) { timers.set(ms, msTask); return ms; },
     clear(ms) { timers.delete(ms); },
     send(msg) { log.push(msg); return true; },
@@ -38,11 +38,15 @@ test('same-sized display, late receipt, reordered HTTP, wrapped RTP and host con
 });
 
 test('a static frame may precede the proof and POST completion', () => {
-  const x = run();
+  let confirmed = 0;
+  const x = run(false, () => confirmed++);
   x.frame(47);
   x.message('view-frame:3:47');
   assert.deepEqual(x.log, []);
+  assert.equal(confirmed, 0);
   x.commit();
+  x.frame(48);
+  assert.equal(confirmed, 1);
   assert.deepEqual(x.log, ['view-ready:3:47']);
   x.cancel();
   x.message('view-open:3');

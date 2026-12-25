@@ -6,6 +6,18 @@ function delta(current, previous, key) {
 function ratio(value, count, multiplier = 1) {
   return value != null && count > 0 ? value * multiplier / count : null;
 }
+export function selectedVideoPair(report, video) {
+  const selected = report.get(report.get(video?.transportId)?.selectedCandidatePairId);
+  if (selected) return selected;
+  let nominated;
+  for (const pair of report.values()) {
+    if (pair.type !== 'candidate-pair') continue;
+    if (pair.selected) return pair;
+    if (pair.nominated && pair.state === 'succeeded') nominated = pair;
+  }
+  return nominated;
+}
+
 export function measure(now, prior) {
   const { video, host, presented } = now;
   const ms = delta(video, prior?.video, 'timestamp');
@@ -25,6 +37,14 @@ export function measure(now, prior) {
     encMs: ratio(tx('totalEncodeTime'), tx('framesEncoded'), 1000),
     decMs: ratio(rx('totalDecodeTime'), rx('framesDecoded'), 1000),
     bufferMs: ratio(rx('jitterBufferDelay'), rx('jitterBufferEmittedCount'), 1000),
+    received,
+    jitterMs: ratio(video.jitter, 1, 1000),
+    minBufferMs: ratio(rx('jitterBufferMinimumDelay'), rx('jitterBufferEmittedCount'), 1000),
+    targetBufferMs: ratio(rx('jitterBufferTargetDelay'), rx('jitterBufferEmittedCount'), 1000),
+    waitMs: ratio(tx('captureWaitMs'), tx('timedCaptures')),
+    sendMs: ratio(tx('sendDelayMs'), tx('framesSent')),
+    coalesced: tx('coalescedFrames'), encoderDrops: tx('encoderDrops'), sendDrops: tx('sendDrops'),
+    nack: rx('nackCount'), rtx: rx('retransmittedPacketsReceived'), pli: rx('pliCount'),
     dropped: rx('framesDropped'),
     mbps: ratio(rx('bytesReceived'), ms, 0.008),
     target: ratio(host?.targetBitrate, 1e6),
@@ -38,9 +58,9 @@ export function measure(now, prior) {
 export function createPerformanceWindow() {
   let history = [];
   return (session, video, host, presented) => {
-    const now = { session, video, host, presented };
+    const now = { session, video, host, presented, view: session?.viewSequence };
     let last = history.at(-1);
-    if (last && (last.session !== session || last.video.id !== video.id ||
+    if (last && (last.session !== session || last.view !== now.view || last.video.id !== video.id ||
         video.timestamp - last.video.timestamp > 2500 || video.timestamp <= last.video.timestamp ||
         video.framesDecoded < last.video.framesDecoded || presented < last.presented)) {
       history = [];

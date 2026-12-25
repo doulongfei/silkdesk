@@ -767,7 +767,7 @@ def run_swap_ctrl_cmd_check(
                   window.fetch = (url, opts) => {
                     if (String(url).endsWith('/stats')) return Promise.resolve(new Response(JSON.stringify({
                       framesEncoded:frame, framesCaptured:frame, framesSent:frame,
-                      sampleTimeMs: frame*1000/60, bitrateCap:35000000, targetBitrate:18000000,
+                      sampleTimeMs: frame*1000/60, bitrateCap:60000000, targetBitrate:18000000,
                       encoderImplementation:'VideoToolbox', requestedFps:60
                     })));
                     if (opts?.body && (url.endsWith('/offer') || url.endsWith('/stream')))
@@ -784,11 +784,11 @@ def run_swap_ctrl_cmd_check(
                 lambda: cdp.evaluate("""window.__lanRequests.some(([url,p]) =>
                   url.endsWith('/offer') && p.lanPerformance && p.displayID === 'swap-2' &&
                   p.fps === 60 && p.maxWidth === 1920 && p.maxHeight === 1080 &&
-                  [20,25].includes(p.maxBitrateMbps))""", session_id),
+                  p.maxBitrateMbps === 35)""", session_id),
                 "Missing LAN offer after switching displays")
             cdp.evaluate("""(() => {
               const cap = document.querySelector('[data-profile="lanCap"]');
-              cap.value = '35';
+              cap.value = '60';
               cap.dispatchEvent(new Event('change'));
               if (document.querySelector('#panel [data-hud],#panel .readings,#panel .pageGroup,#panel .panelActionBtn'))
                 throw Error('Quality panel contains diagnostic or keyboard controls');
@@ -800,9 +800,9 @@ def run_swap_ctrl_cmd_check(
             })()""", session_id)
             wait_until(
                 lambda: cdp.evaluate("""window.__lanRequests.some(([url,p]) =>
-                  url.endsWith('/stream') && p.maxBitrateMbps === 35 && p.updateBitrate) &&
+                  url.endsWith('/stream') && p.maxBitrateMbps === 60 && p.updateBitrate) &&
                   document.getElementById('statsHudText').textContent.includes('60/60 fps') &&
-                  document.querySelector('.readings').textContent.includes('18.0 / 35.0')""", session_id),
+                  document.querySelector('.readings').textContent.includes('18.0 / 60.0')""", session_id),
                 "Live bitrate update or synchronized LAN telemetry failed")
             persisted = cdp.evaluate("""(() => {
               const p = JSON.parse(localStorage.getItem('silkdesk.display.swap-2'));
@@ -810,7 +810,7 @@ def run_swap_ctrl_cmd_check(
               document.getElementById('panel').close();
               return [p.lan,p.lanSize,p.lanCap,p.hud,!!other.lan];
             })()""", session_id)
-            if persisted != [True, '1080', 35, 'detail', False]:
+            if persisted != [True, '1080', 60, 'detail', False]:
                 raise RuntimeError(f"LAN profile leaked between displays: {persisted!r}")
             if cdp.evaluate("!!window.__swapLeak", session_id):
                 raise RuntimeError("Input escaped during a display or profile change")

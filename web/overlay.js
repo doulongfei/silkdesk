@@ -1,6 +1,6 @@
 import { optionalStorage } from './view-lifecycle.js';
 const sessionStorage = optionalStorage('sessionStorage');
-import { createPerformanceWindow, flow, number } from './performance-stats.js';
+import { createPerformanceWindow, flow, number, selectedVideoPair } from './performance-stats.js';
 import { api } from './api.js';
 import { copyTextToClipboard } from './clipboard-data.js';
 import { getLanguage, localizeError, t } from './i18n.js';
@@ -426,15 +426,15 @@ export function initOverlay({
         let videoIn, codec, pair;
         for (const s of report.values()) {
           if (s.type === 'inbound-rtp' && s.kind === 'video') videoIn = s;
-          if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s;
         }
         if (videoIn?.codecId) codec = report.get(videoIn.codecId);
         if (!videoIn) {
           notifyStats(curSession, report, null);
           return;
         }
-        pair = report.get(report.get(videoIn.transportId)?.selectedCandidatePairId) || pair;
+        pair = selectedVideoPair(report, videoIn);
         const stats = windowStats(curSession, videoIn, sender, curSession.presentationCount?.());
+        if (curSession.pc.connectionState === 'connected') curSession.jitter?.sample(pair, stats);
         const sample = { stats, sender, videoIn, pair };
         latestStats = { session: curSession, report, at: performance.now() };
         notifyStats(curSession, report, null, sample);

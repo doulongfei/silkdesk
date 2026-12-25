@@ -479,7 +479,11 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         while b != 0 { (a, b) = (b, a % b) }
         let unitWidth = width / a * 2, unitHeight = height / a * 2
         let units = min(w / unitWidth, h / unitHeight)
-        if units > 0 { return (unitWidth * units, unitHeight * units) }
+        // On displays such as 3024×1964 an exact ratio can discard hundreds
+        // of pixels. Prefer the closest even fit unless the exact fit is near it.
+        if units > 0 && w - unitWidth * units <= 2 && h - unitHeight * units <= 2 {
+            return (unitWidth * units, unitHeight * units)
+        }
         return (w, h)
     }
 

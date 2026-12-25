@@ -2,6 +2,21 @@ import XCTest
 @testable import TailRemote
 
 final class VideoPressureTests: XCTestCase {
+    func testEvenPixelFitAvoidsOverShrinkingOddAspectRatios() throws {
+        let limits = try XCTUnwrap(CaptureLimits.hevcLevels[153])
+        for (width, height) in [(3024, 1964), (1964, 3024), (3840, 2160)] {
+            let portrait = height > width
+            let bounds = portrait ? (1080, 1920) : (1920, 1080)
+            let (w, h) = MediaCapture.fittedPixelSize(width: width, height: height, fps: 60,
+                                                       limits: limits, maxSize: bounds)
+            XCTAssertEqual(w % 2 + h % 2, 0)
+            XCTAssertLessThanOrEqual(w, bounds.0)
+            XCTAssertLessThanOrEqual(h, bounds.1)
+            XCTAssertGreaterThanOrEqual(min(w, h), 1078)
+            XCTAssertLessThan(abs(Double(w) / Double(h) - Double(width) / Double(height)), 0.003)
+        }
+    }
+
     func testQueuePressureNeedsSustainedRecovery() {
         var load = VideoPressure()
         load.update(ageMs: 34, now: 0)
@@ -19,10 +34,11 @@ final class VideoPressureTests: XCTestCase {
 
     func testSpeedFallbackIgnoresSpikesAndDoesNotOscillate() {
         var speed = SpeedFallback()
-        for _ in 0..<5 { XCTAssertFalse(speed.needsSpeed(durationNs: 20_000_000, fps: 60)) }
-        XCTAssertFalse(speed.needsSpeed(durationNs: 20_000_000, fps: 30))
-        for _ in 0..<5 { XCTAssertFalse(speed.needsSpeed(durationNs: 20_000_000, fps: 60)) }
-        XCTAssertTrue(speed.needsSpeed(durationNs: 20_000_000, fps: 60))
-        XCTAssertFalse(speed.needsSpeed(durationNs: 20_000_000, fps: 60))
+        for i in 1...5 { XCTAssertFalse(speed.needsSpeed(frame: i, durationNs: 20_000_000, fps: 60)) }
+        XCTAssertFalse(speed.needsSpeed(frame: 5, durationNs: 20_000_000, fps: 60))
+        XCTAssertFalse(speed.needsSpeed(frame: 6, durationNs: 20_000_000, fps: 30))
+        for i in 7...11 { XCTAssertFalse(speed.needsSpeed(frame: i, durationNs: 20_000_000, fps: 60)) }
+        XCTAssertTrue(speed.needsSpeed(frame: 12, durationNs: 20_000_000, fps: 60))
+        XCTAssertFalse(speed.needsSpeed(frame: 13, durationNs: 20_000_000, fps: 60))
     }
 }

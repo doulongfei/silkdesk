@@ -34,7 +34,7 @@ final class LANNetworkCard: NSObject {
         rows.alignment = .leading
         rows.spacing = 10
         view.addArrangedSubview(privacy)
-        retry.onClick = { [weak self] in self?.host?.lanMenu?.coordinator.restart() }
+        retry.onClick = { [weak self] in self?.host?.lanMenu?.restartGateway() }
     }
 
     static func reason(_ reason: String) -> String {
@@ -130,12 +130,9 @@ final class LANSettings: NSObject {
         super.init()
         method.target = self
         method.action = #selector(toggleMethod)
-        generate.title = lanText("重新生成", "Regenerate")
         generate.bezelStyle = .rounded
         generate.target = self
         generate.action = #selector(randomize)
-        first.placeholderString = lanText("新授权码", "New passcode")
-        confirm.placeholderString = lanText("确认授权码", "Confirm passcode")
         generated.font = .monospacedSystemFont(ofSize: 16, weight: .medium)
         generated.isSelectable = true
         error.textColor = .systemOrange
@@ -173,6 +170,11 @@ final class LANSettings: NSObject {
     }
 
     func editCode() {
+        method.setLabel(lanText("随机生成", "Random"), forSegment: 0)
+        method.setLabel(lanText("手动设置", "Custom"), forSegment: 1)
+        confirm.placeholderString = lanText("确认授权码", "Confirm passcode")
+        first.placeholderString = lanText("新授权码", "New passcode")
+        generate.title = lanText("重新生成", "Regenerate")
         guard !saving else { return }
         let alert = NSAlert()
         let secure = GatewayOptions.saved?.only == true
@@ -435,7 +437,7 @@ extension LANSettings {
     }
 
     private enum SessionAction {
-        case lock(UUID), end(UUID), revoke(UUID, UUID), invites, lockAll, endAll
+        case lock(UUID), end(UUID), revoke(UUID), invites, lockAll, endAll
     }
 
     func manageSessions() {
@@ -469,15 +471,17 @@ extension LANSettings {
                 name.lineBreakMode = .byTruncatingMiddle
                 name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 list.addArrangedSubview(name)
-                let lock = button(lanText("锁定", "Lock"), .lock(row.id))
-                lock.isEnabled = !row.locked
+                let pause = row.locked && row.kind == .fixed && !row.transfersSuspended
+                let lock = button(pause ? lanText("暂停传输", "Pause transfers") : lanText("锁定", "Lock"), .lock(row.id))
+                lock.isEnabled = !row.locked || pause
+                lock.toolTip = lanText("管理锁定会暂停本会话的传输。", "An administrative lock pauses transfers for this login.")
                 let info = HubTheme.makeLabel(kind + " · " + state, size: 12, color: .secondaryLabelColor)
                 info.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 info.toolTip = info.stringValue
                 let actions = HubTheme.makeStack([info, HubTheme.makeSpacer(), lock, button(lanText("结束", "End"), .end(row.id))],
                                                  orientation: .horizontal, alignment: .centerY, spacing: 6)
                 if let grant = row.grantID {
-                    actions.addArrangedSubview(button(lanText("撤销码", "Revoke"), .revoke(row.id, grant)))
+                    actions.addArrangedSubview(button(lanText("撤销码", "Revoke"), .revoke(grant)))
                 }
                 list.addArrangedSubview(actions)
                 list.addArrangedSubview(HubTheme.makeDivider())
@@ -497,7 +501,7 @@ extension LANSettings {
             let global = HubTheme.makeStack([button(lanText("撤销待用邀请", "Revoke invites"), .invites),
                 HubTheme.makeSpacer(), button(lanText("锁定全部", "Lock all"), .lockAll), button(lanText("结束全部", "End all"), .endAll)],
                 orientation: .horizontal, alignment: .centerY, spacing: 8)
-            let container = NSView(frame: NSRect(x: 0, y: 0, width: 436, height: height + 48))
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 436, height: height + 40))
             let stack = HubTheme.makeStack([scroll, global], orientation: .vertical, alignment: .width, spacing: 12)
             container.addSubview(stack)
             stack.pinEdges(to: container)
@@ -512,9 +516,9 @@ extension LANSettings {
                 if confirmAction(lanText("结束此会话？", "End this session?"), lanText("将断开此登录，单次码失效。", "Disconnect this login and expire its single-use access.")) {
                     manager.manage(id, end: true)
                 }
-            case .revoke(let id, let grant):
-                if confirmAction(lanText("撤销临时码？", "Revoke temporary code?"), lanText("同时结束对应会话。", "This also ends the associated session.")),
-                   manager.summaries().contains(where: { $0.id == id && $0.grantID == grant }) {
+            case .revoke(let grant):
+                if confirmAction(lanText("撤销临时码？", "Revoke temporary code?"), lanText("同时结束对应会话。", "This also ends the associated session.")) {
+                    // A timed grant outlives the login shown when the list opened.
                     manager.revokeGrant(grant)
                 }
             case .invites:

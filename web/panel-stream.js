@@ -53,9 +53,13 @@ export function renderStreamPanel({content, getHost, getPrefs, getCurrent, getDi
     segmentedField(content, t('panel.hdr'), [['off', t('panel.off')], ['on', t('panel.on')]],
       prefs.hdr ? 'on' : 'off', (v) => preference('hdr', v === 'on'));
   }
-  const report = getLatestRtcStats?.(getCurrent());
-  const inbound = report && [...report.values()].find(r => r.type === 'inbound-rtp' && r.kind === 'video');
-  const codec = report?.get(inbound?.codecId)?.mimeType?.split('/')[1];
-  if (codec && prefs.codec === 'auto') codecSelect.options[0].text = t('panel.automaticCodec', { codec });
-  return syncDataSaverUi;
+  const updateCodec = (session, report) => {
+    if (session !== getCurrent() || !codecSelect.isConnected) return;
+    const inbound = report && [...report.values()].find(r => r.type === 'inbound-rtp' && r.kind === 'video');
+    const codec = report?.get(inbound?.codecId)?.mimeType?.split('/')[1];
+    const text = codec && prefs.codec === 'auto' ? t('panel.automaticCodec', { codec }) : auto;
+    if (codecSelect.options[0].text !== text) codecSelect.options[0].text = text;
+  };
+  updateCodec(getCurrent(), getLatestRtcStats?.(getCurrent()));
+  return { syncDataSaverUi, updateCodec };
 }

@@ -36,6 +36,7 @@ final class HubViewController: NSViewController {
     private let approvalButton = ModernButton(variant: .secondary, compact: true)
     private var approvalRow: NSStackView!
     private let networkCard = LANNetworkCard()
+    private let permissionButton = ModernButton(variant: .secondary, compact: true, leadingSymbol: "checkmark.shield")
     private let settingsButton = ModernButton(variant: .icon, compact: true, leadingSymbol: "gearshape")
     private var preferencesWindow: NSPanel?
     private let settingsScroll = NSScrollView()
@@ -242,8 +243,6 @@ final class HubViewController: NSViewController {
             cb.setContentCompressionResistancePriority(.init(480), for: .horizontal)
         }
 
-        let permissionButton = ModernButton(variant: .secondary, compact: true, leadingSymbol: "checkmark.shield")
-        permissionButton.configure(title: lanText("系统权限", "Permissions"), leadingSymbol: "checkmark.shield")
         permissionButton.onClick = { [weak self] in
             self?.selectedSettings = 5
             self?.showPreferences()
@@ -352,6 +351,7 @@ final class HubViewController: NSViewController {
         shareTitleLabel.stringValue = state.shareTab == .direct ? "SilkDesk" : lang.t("share.title")
         shareTitleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         shareTitleLabel.textColor = .labelColor
+        permissionButton.configure(title: lanText("系统权限", "Permissions"), leadingSymbol: "checkmark.shield")
         settingsButton.toolTip = lanText("设置", "Settings")
         settingsButton.customAccessibilityLabel = lanText("设置", "Settings")
         if state.shareTab != .direct || !permissionsReady { directCard.hideQR() }
@@ -833,6 +833,9 @@ extension HubViewController {
                     }
                     action(lanText("重启并校验 HTTPS", "Restart and verify HTTPS"), "arrow.clockwise") { $0.model.host.lanMenu?.restartGateway() }
                     action(lanText("高级 · 恢复兼容模式…", "Advanced · Restore legacy access…"), "exclamationmark.triangle") { $0.model.host.lanMenu?.resumeLegacy() }
+                } else if GatewayViewModel.usingGateway {
+                    note(lanText("无法读取自动 HTTPS 配置，已阻止回退到 HTTP。请重新配置或手动恢复。", "Cannot read automatic HTTPS settings. HTTP fallback is blocked. Reconfigure or explicitly restore legacy access."))
+                    action(lanText("恢复兼容模式…", "Restore legacy access…"), "exclamationmark.triangle") { $0.model.host.lanMenu?.resumeLegacy() }
                 } else {
                     note(lanText("兼容模式 · HTTP 端口 ", "Legacy access · HTTP port ") + String(state.directPort))
                     if LANHTTPS.saved != nil {
@@ -852,6 +855,9 @@ extension HubViewController {
                 note("SHA-256 · " + LANHTTPSMenu.fingerprint(config))
                 note(lanText("到期时间（UTC）  ", "Expires (UTC)  ") + (model.host.lanMenu?.coordinator.status?.expires ?? "—"))
                 action(lanText("校验、导出与恢复…", "Verify, export & recover…"), "doc.badge.gearshape") { $0.model.host.lanMenu?.showCertificate() }
+            } else if GatewayViewModel.usingGateway {
+                note(lanText("自动 HTTPS 配置异常。请先在网络设置中恢复。", "Automatic HTTPS needs attention in Network settings."))
+                action(lanText("网络设置", "Network settings"), "network") { $0.showPreferences(section: 1) }
             } else {
                 if !state.directEnabled { note(lanText("请先开启直连网络。", "Enable direct access first.")) }
                 if state.manualPort != nil {
@@ -868,12 +874,13 @@ extension HubViewController {
             let prefs = state.privacyPreferences
             for (title, flag) in [(lanText("允许远程遮挡", "Allow remote cover"), prefs.allowed),
                                   (lanText("连接时自动开启", "Automatic cover"), prefs.allowed && prefs.automatic),
-                                  (lanText("锁定后保留遮罩", "Keep cover on viewer lock"), prefs.holdWhileLocked),
-                                  (lanText("结束时锁定 Mac", "Lock Mac on exit"), prefs.lockOnEnd)] {
+                                  (lanText("锁定后保留遮罩", "Keep cover on viewer lock"), prefs.allowed && prefs.holdWhileLocked),
+                                  (lanText("受保护会话结束时锁定 Mac", "Lock Mac after protected sessions"), prefs.allowed && prefs.lockOnEnd)] {
                 note(title + " · " + (flag ? lanText("开", "On") : lanText("关", "Off")))
             }
             action(lanText("编辑策略与遮罩图片…", "Edit policy & cover image…"), "eye.slash") { controller in
                 PrivacySettings(controller.model.host.media.privacy).present()
+                controller.model.refreshLocal()
                 controller.render(controller.model.makeState(), force: true)
             }
             note(lanText("本机按 Control + Option + Shift + P 可断开远程连接并锁屏。",

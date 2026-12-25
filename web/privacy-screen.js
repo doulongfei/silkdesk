@@ -208,7 +208,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     if (!document.hidden && current()) void monitor.request();
   }
 
-  // Use the same confirmed, session-scoped disconnect as the privacy panel.
+  // Disconnect only this viewer, after confirmation.
   const endViewer = document.getElementById('disconnectViewer');
   if (endViewer) endViewer.onclick = () => run('disconnect');
   button.onclick = () => {
@@ -228,7 +228,6 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
       audio: add('button', null, () => run(privacyView(data).audio)),
       lock: add('button', null, () => run('lock')),
       hint: add('small'),
-
     };
     controls.status.setAttribute('role', 'status');
     controls.lock.className = 'macLock';

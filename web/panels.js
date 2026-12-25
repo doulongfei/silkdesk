@@ -277,8 +277,10 @@ export function installPanels({
 
   $('qualityButton').onclick = () => {
     if (!openPanel(t('ui.quality'), $('qualityButton'), 'stream')) return;
-    syncDataSaverUi = renderStreamPanel({content, getHost, getPrefs, getCurrent, getDisplay, getLatestRtcStats,
+    const stream = renderStreamPanel({content, getHost, getPrefs, getCurrent, getDisplay, getLatestRtcStats,
       codecName, preference, setStreamProfile, streamMode});
+    syncDataSaverUi = stream.syncDataSaverUi;
+    disposePage = subscribeRtcStats(stream.updateCodec, { localOnly: true });
   };
   $('networkButton').onclick = () => {
     if (openPanel(t('ui.network'), $('networkButton'), 'network'))

@@ -31,9 +31,12 @@ function rowIconSvg(d) {
 export function installDisplayPicker({content, panel, openPanel, closePanel, getDisplay, getHost, getPrefs,
     selectDisplay, beginSelection, isSelectionCurrent, getSelectionGeneration, getCurrent, touchViewer, input,
     load, setHost, setDisplay, connect, zoom, refreshBadges, showToast, save}) {
+  let revision = 0;
   let creatingVirtualDisplay = false, disposeModes = () => {}, syncOpenDisplayPanel = null;
   async function openDisplayPanel(trigger = $('displayButton')) {
     if (!openPanel(t('toolbar.display'), trigger, 'display')) return;
+    const opening = ++revision;
+    const isOpen = () => panel.open && revision === opening && listBox.isConnected;
     const listBox = el('div', null, 'displaySection');
     content.append(listBox);
 
@@ -183,7 +186,7 @@ export function installDisplayPicker({content, panel, openPanel, closePanel, get
         setDisplay(updated);
         refreshBadges();
         if (!touchViewer && getPrefs() && (applied || resized)) zoom.setViewMode(getPrefs().view);
-        if (listBox.isConnected) {
+        if (isOpen()) {
           const activeMeta = listBox.querySelector('.displayRow.active .rowMeta');
           if (activeMeta) activeMeta.textContent = formatDisplayMeta(updated);
         } else if (applied) {
@@ -199,7 +202,7 @@ export function installDisplayPicker({content, panel, openPanel, closePanel, get
       }
     };
     syncOpenDisplayPanel = (updated) => {
-      if (!listBox.isConnected || getDisplay()?.id !== updated.id) return;
+      if (!isOpen() || getDisplay()?.id !== updated.id) return;
       const activeMeta = listBox.querySelector('.displayRow.active .rowMeta');
       if (activeMeta) activeMeta.textContent = formatDisplayMeta(updated);
       if (!modeHost?.querySelector('fieldset:disabled')) renderModeControls(getHost());
@@ -250,7 +253,7 @@ export function installDisplayPicker({content, panel, openPanel, closePanel, get
     const listSignature = (h) =>
       JSON.stringify([
         h.virtualDisplays !== false,
-        (h.displays || []).map((d) => [d.id, d.name, d.width, d.height, d.pixelWidth, d.pixelHeight, Boolean(d.isVirtual), Boolean(d.canRestore)]),
+        (h.displays || []).map((d) => [d.id, d.name, d.width, d.height, d.pixelWidth, d.pixelHeight, Boolean(d.isVirtual), Boolean(d.primary), Boolean(d.canRestore)]),
       ]);
     const initialSignature = listSignature(hostSnapshot);
 
@@ -258,11 +261,11 @@ export function installDisplayPicker({content, panel, openPanel, closePanel, get
     let latestHost;
     try {
       latestHost = await api('/api/status');
-      if (!isSelectionCurrent(generation) || !listBox.isConnected) return;
+      if (!isSelectionCurrent(generation) || !isOpen()) return;
       if (statusVersion !== getDisplayModeVersion() || modeHost?.querySelector('fieldset:disabled')) return;
       setHost(latestHost);
     } catch (error) {
-      if (listBox.isConnected) listBox.append(el('p', error.message, 'sub'));
+      if (isOpen()) listBox.append(el('p', error.message, 'sub'));
       return;
     }
     const prevDisplay = getDisplay();
@@ -289,6 +292,7 @@ export function installDisplayPicker({content, panel, openPanel, closePanel, get
   $('displayButton').onclick = () => openDisplayPanel($('displayButton'));
 
   return { openDisplayPanel, dispose() {
+    ++revision;
     disposeModes();
     disposeModes = () => {};
     syncOpenDisplayPanel = null;

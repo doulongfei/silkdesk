@@ -790,6 +790,8 @@ def run_swap_ctrl_cmd_check(
               const cap = document.querySelector('[data-profile="lanCap"]');
               cap.value = '35';
               cap.dispatchEvent(new Event('change'));
+              if (document.querySelector('#panel [data-hud],#panel .readings,#panel .pageGroup,#panel .panelActionBtn'))
+                throw Error('Quality panel contains diagnostic or keyboard controls');
               document.getElementById('networkButton').click();
               if (document.querySelector('#panel [data-mode],#panel select,#panel [data-open-keyboard]') ||
                   document.querySelector('#panel details').open) throw Error('Network panel not isolated');
@@ -1108,6 +1110,11 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("""(() => {
           const btn = document.getElementById('clipboardButton');
           if (btn.hidden) throw Error('No clipboard control');
+          privacyButton.click();
+          if (panelContent.querySelectorAll('button').length !== 3 || !panelContent.querySelector('.macLock'))
+            throw Error('Privacy controls should be cover, host audio and Mac lock only');
+          if (!document.querySelector('#toolMenu #updateButton') || document.querySelector('#toolbar #updateButton'))
+            throw Error('Update control should live in More');
           btn.click();
           panelContent.querySelector('[data-page=files]').click();
           if (!panelContent.querySelector('.clipActions button:enabled')) throw Error('No file actions');

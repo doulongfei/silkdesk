@@ -132,6 +132,11 @@ function startViewer() {
     else el.textContent = text;
   };
 
+  function updateHost(status) {
+    host = status;
+    $('wakeTools').hidden = !host?.wakeablePeers?.some(peer => peer?.mac);
+  }
+
   function refreshBadges() {
     if (!display || !prefs) return;
     const isWin = host?.platform === 'windows';
@@ -144,7 +149,6 @@ function startViewer() {
     $('qualityButton').title = t('ui.quality');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
     $('keyboardButton').hidden = $('remoteEsc').hidden && host?.platform !== 'windows' && !canSwapCtrlCmd(host?.platform, touchViewer);
-    $('wakeTools').hidden = !host?.wakeablePeers?.some(peer => peer?.mac);
     $('clipboardButton').hidden = $('remoteEsc').hidden;
     $('remoteApp').hidden = $('remoteEsc').hidden;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
@@ -408,7 +412,7 @@ function startViewer() {
     try {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
-      host = status;
+      updateHost(status);
       directLock.sync(status.directLock === true, status.directLoginID);
       transfer?.setLocked(false);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
@@ -556,7 +560,7 @@ function startViewer() {
       return api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) });
     }, async status => {
       if (!status || getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
-      host = status;
+      updateHost(status);
       $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
       const next = status.displays.find(d => d.id === display?.id);
       const target = next || status.displays.find(d => d.primary) || status.displays[0];
@@ -752,7 +756,7 @@ function startViewer() {
     input,
     getHost,
     setHost: (next) => {
-      host = next;
+      updateHost(next);
       $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
     },
     getDisplay,

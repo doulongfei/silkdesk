@@ -51,6 +51,32 @@ final class TemporaryLoginTests: XCTestCase {
         XCTAssertNil(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
     }
 
+    func testRevokeTimedGrantFromOldRowAlsoEndsReplacementLogin() throws {
+        let m = DirectSessionManager()
+        issue(m, .timed)
+        let first = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
+        let row = try XCTUnwrap(m.summaries().first)
+        m.revoke(try XCTUnwrap(m.state(first.cookie, access: access, peer: peer)?.id))
+        let next = try XCTUnwrap(m.admitTemporary("00112233", access: access, peer: peer, device: "Chrome"))
+        XCTAssertNotEqual(m.summaries().first?.id, row.id)
+        m.revokeGrant(try XCTUnwrap(row.grantID))
+        XCTAssertNil(m.state(next.cookie, access: access, peer: peer))
+        XCTAssertNil(m.pendingCode())
+    }
+
+    func testAdminCanPausePreviouslyLockedFixedLogin() throws {
+        let m = DirectSessionManager()
+        let key = try XCTUnwrap(m.create(access: access, peer: peer))
+        let id = try XCTUnwrap(m.state(key, access: access, peer: peer)?.id)
+        m.lockLogin(id)
+        let row = try XCTUnwrap(m.summaries().first)
+        XCTAssertTrue(row.locked)
+        XCTAssertFalse(row.transfersSuspended)
+        m.manage(row.id, end: false)
+        XCTAssertEqual(m.summaries().first?.transfersSuspended, true)
+        XCTAssertEqual(m.transferAccess(owner: row.id)?.suspended, true)
+    }
+
     func testTimedOnlyOneLoginAndHardExpiry() throws {
         let clock = Clock()
         let m = DirectSessionManager(clock: { clock.now })

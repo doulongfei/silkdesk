@@ -500,14 +500,12 @@ final class DirectShareCard: NSObject {
         manage.onClick = { [weak self] in self?.onManage?() }
         let topRow = HubTheme.makeStack([iconBadge.view, headerTextStack, HubTheme.makeSpacer(minWidth: 6), manage, enableSwitch],
                                         orientation: .horizontal, alignment: .centerY, spacing: 10)
-        enableSwitch.setAccessibilityLabel(lanText("直连网络", "Direct network"))
         titleLabel.lineBreakMode = .byTruncatingMiddle
         codeButton.onClick = { [weak self] in self?.onCode?() }
         temporaryButton.onClick = { [weak self] in self?.onTemporary?() }
         sessionsButton.onClick = { [weak self] in self?.onSessions?() }
         idleButton.onClick = { [weak self] in self?.onIdle?() }
         timerButton.onClick = { [weak self] in if let origin = self?.expandedOrigin { self?.onRenew?(origin) } }
-        timerButton.toolTip = lanText("刷新一次性二维码", "Refresh single-use QR code")
         let qrText = HubTheme.makeStack([qrAddress, qrHint, timerButton], orientation: .vertical, alignment: .leading, spacing: 6)
         qrDetail.addArrangedSubview(qrBadge.view)
         qrDetail.addArrangedSubview(qrText)
@@ -536,6 +534,8 @@ final class DirectShareCard: NSObject {
         lastState = state
         titleLabel.stringValue = state.deviceName.isEmpty ? "Mac" : state.deviceName
         titleLabel.toolTip = state.deviceName
+        enableSwitch.setAccessibilityLabel(lanText("直连网络", "Direct network"))
+        timerButton.toolTip = lanText("刷新一次性二维码", "Refresh single-use QR code")
         manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
         manage.isEnabled = state.directEnabled
         currentPort = state.directPort

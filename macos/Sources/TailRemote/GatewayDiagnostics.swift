@@ -116,7 +116,9 @@ extension HostController {
         let state = gateway?.status
         result["https"] = options.only ? "only" : "dual"
         result["httpsPort"] = String(options.port)
-        result["approvedNetworks"] = String(options.networks.count)
+        result["approvedNetworks"] = String(options.networks.count + (options.vpn?.count ?? 0))
+        result["approvedVPN"] = String(options.vpn?.count ?? 0)
+        result["readyVPN"] = String(state?.plan.addresses.filter(\.isVPN).count ?? 0)
         result["readyAddresses"] = String(state?.plan.addresses.count ?? 0)
         result["failedAddresses"] = String(state?.issues.count ?? 0)
         result["service"] = !directConfig.enabled ? "disabled" : (state == nil ? "offline" : "ready")

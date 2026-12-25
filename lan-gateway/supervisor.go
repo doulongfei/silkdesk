@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"net"
 	"net/netip"
+	"reflect"
 	"slices"
 	"time"
 
@@ -22,11 +23,14 @@ type supervisor struct {
 // The pipe serializes updates. Reuse existing sockets, preflight additions,
 // and retain a usable subset if another process wins the bind race.
 func (s *supervisor) load(next control.Listeners) bool {
-	if next.Port == s.applied.Port && next.Hostname == s.applied.Hostname && slices.Equal(next.CIDRs, s.applied.CIDRs) {
+	// A partially bound listener set must carry only its own tunnel rules.
+	// Always reload on source/identity changes even with identical sockets.
+	next = listenerSubset(next)
+	if reflect.DeepEqual(next, s.applied) {
 		return true
 	}
 	c := s.initial
-	c.Port, c.Hostname, c.CIDRs = next.Port, next.Hostname, next.CIDRs
+	c.Port, c.Hostname, c.CIDRs, c.Tunnels = next.Port, next.Hostname, next.CIDRs, next.Tunnels
 	g, raw, err := c.prepare()
 	if err != nil {
 		return false
@@ -44,7 +48,7 @@ func (s *supervisor) load(next control.Listeners) bool {
 func (s *supervisor) apply(next control.Listeners) control.Status {
 	fail := func(code string) control.Status { return control.Status{Error: code} }
 	c := s.initial
-	c.Port, c.Hostname, c.CIDRs = next.Port, next.Hostname, next.CIDRs
+	c.Port, c.Hostname, c.CIDRs, c.Tunnels = next.Port, next.Hostname, next.CIDRs, next.Tunnels
 	if _, _, err := c.prepare(); err != nil {
 		return fail("addresses")
 	}
@@ -109,7 +113,11 @@ func (s *supervisor) apply(next control.Listeners) control.Status {
 	for addr := range s.active.networks {
 		go func() {
 			for {
-				reason := health.Check(root, addr, next.Port, next.Hostname)
+				host := next.Hostname
+				if _, vpn := s.active.tunnels[addr]; vpn {
+					host = ""
+				}
+				reason := health.Check(root, addr, next.Port, host)
 				if reason != "tls-check" || time.Now().After(deadline) {
 					pending <- check{addr.String(), reason}
 					return

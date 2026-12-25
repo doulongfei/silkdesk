@@ -8,6 +8,8 @@ struct GatewayOptions: Codable, Equatable, Sendable {
     var only: Bool
     var networks: [String]
     var identity: UUID
+    // Missing on v1.5.0. Old LAN selections never authorize tunnels.
+    var vpn: [String: [String]]? = nil
 
     static var saved: Self? {
         guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
@@ -39,7 +41,9 @@ struct GatewayAddress: Equatable, Sendable {
     let ip: String
     let prefix: Int
     let network: String
-    var cidr: String { "\(ip)/\(prefix)" }
+    var interfaceIndex: UInt32 = 0
+    var sources: [String] = []
+    var cidr: String { "\(ip)/\(isVPN ? 32 : prefix)" }
     var linkLocal: Bool { ip.hasPrefix("169.254.") }
 
     static func parse(_ ip: String) -> UInt32? {
@@ -68,45 +72,99 @@ struct GatewayAddress: Equatable, Sendable {
     }
 
     func contains(_ peer: String) -> Bool {
+        if isVPN { return VPNPolicy.permits(peer, local: ip, sources: sources) }
         guard let a = Self.parse(ip), let b = Self.parse(peer), (1...32).contains(prefix) else { return false }
         return (a ^ b) >> (32 - prefix) == 0
     }
 
+    // When neither a service nor a kernel timestamp exists, keep a random
+    // identity only while the same address remains continuously visible.
+    private final class Discovery: @unchecked Sendable {
+        let lock = NSLock()
+        var tokens = [String: String]()
+    }
+    private static let discovery = Discovery()
+
     static func discover() -> [Self] {
+        discovery.lock.lock()
+        var tokens = [String: String]()
+        defer {
+            discovery.tokens = tokens
+            discovery.lock.unlock()
+        }
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let start = head else { return [] }
         defer { freeifaddrs(start) }
         var routers = [String: String]()
+        var services = [String: [String]]()
         if let store = SCDynamicStoreCreate(nil, "SilkDesk" as CFString, nil, nil),
            let keys = SCDynamicStoreCopyKeyList(store, "State:/Network/Service/.*/IPv4" as CFString) as? [String] {
             for key in keys.sorted() {
                 guard let values = SCDynamicStoreCopyValue(store, key as CFString) as? [String: Any],
-                      let iface = values["InterfaceName"] as? String, let router = values["Router"] as? String else { continue }
-                routers[iface] = router
+                      let iface = values["InterfaceName"] as? String else { continue }
+                if let id = VPNPolicy.serviceID(key) { services[iface, default: []].append(id) }
+                if let router = values["Router"] as? String { routers[iface] = router }
+            }
+        }
+        // AF_LINK carries a kernel link timestamp even for many CLI tunnels
+        // which publish no persistent SystemConfiguration service.
+        var links = [String: String]()
+        var link: UnsafeMutablePointer<ifaddrs>? = start
+        while let row = link?.pointee {
+            link = row.ifa_next
+            guard row.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = row.ifa_data else { continue }
+            let changed = data.assumingMemoryBound(to: if_data.self).pointee.ifi_lastchange
+            if changed.tv_sec > 0 {
+                links[String(cString: row.ifa_name)] = "\(changed.tv_sec).\(changed.tv_usec)"
             }
         }
         var addresses = [Self]()
+        var owners = [String: Set<String>]()
         var cursor: UnsafeMutablePointer<ifaddrs>? = start
         while let row = cursor?.pointee {
             cursor = row.ifa_next
             let flags = Int32(row.ifa_flags)
             guard flags & (IFF_UP | IFF_RUNNING) == (IFF_UP | IFF_RUNNING),
-                  flags & (IFF_LOOPBACK | IFF_POINTOPOINT) == 0,
+                  flags & IFF_LOOPBACK == 0,
                   let raw = row.ifa_addr, raw.pointee.sa_family == UInt8(AF_INET),
                   let mask = row.ifa_netmask else { continue }
             let name = String(cString: row.ifa_name)
             func value(_ p: UnsafeMutablePointer<sockaddr>) -> UInt32 {
                 p.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
             }
-            if let entry = candidate(name: name, ip: dotted(value(raw)), mask: value(mask), router: routers[name] ?? "-"),
-               !addresses.contains(where: { $0.ip == entry.ip }) { addresses.append(entry) }
+            let ip = dotted(value(raw))
+            owners[ip, default: []].insert(name)
+            if VPNPolicy.tunnelName(name) {
+                let index = if_nametoindex(row.ifa_name)
+                let tokenKey = "\(name) \(index) \(ip) \(value(mask))"
+                let token = links[name] ?? discovery.tokens[tokenKey] ?? UUID().uuidString
+                if let row = VPNPolicy.candidate(name: name, index: index, ip: ip, mask: value(mask),
+                                                 services: services[name] ?? [], link: token) {
+                    if services[name] == nil && links[name] == nil { tokens[tokenKey] = token }
+                    addresses.append(row)
+                }
+            } else if flags & IFF_POINTOPOINT == 0,
+                      let entry = candidate(name: name, ip: ip, mask: value(mask), router: routers[name] ?? "-") {
+                addresses.append(entry)
+            }
         }
-        return resolveAliases(addresses).sorted { $0.ip < $1.ip }
+        return unambiguous(addresses.filter { owners[$0.ip]?.count == 1 })
+    }
+
+    static func unambiguous(_ addresses: [Self]) -> [Self] {
+        let unique = Dictionary(grouping: addresses, by: \.ip).values.compactMap { rows -> Self? in
+            guard let first = rows.first, rows.allSatisfy({ $0 == first }) else { return nil }
+            return first
+        }
+        return resolveAliases(unique).sorted {
+            if $0.isVPN != $1.isVPN { return !$0.isVPN }
+            return $0.ip < $1.ip
+        }
     }
 
     static func resolveAliases(_ addresses: [Self]) -> [Self] {
         addresses.compactMap { row in
-            guard row.prefix == 32 else { return row }
+            guard !row.isVPN, row.prefix == 32 else { return row }
             // A /32 alone has no reachable peer. Only inherit a covering
             // subnet on this exact interface, never a guessed /24.
             guard let parent = addresses.filter({
@@ -123,13 +181,28 @@ struct GatewayPlan: Equatable, Sendable {
     let hostname: String
 
     static func current(_ options: GatewayOptions) -> Self {
-        let rows = GatewayAddress.discover().filter { options.networks.contains($0.network) }
+        let rows = GatewayAddress.discover().compactMap { $0.approved(by: options) }
         let label = (SCDynamicStoreCopyLocalHostName(nil) as String?)?.lowercased() ?? ""
         let name = label + ".local"
-        return Self(options: options, addresses: rows, hostname: !label.contains(".") && LANHTTPS.validHost(name) ? name : "")
+        return Self(options: options, addresses: rows, hostname: rows.contains(where: { !$0.isVPN }) &&
+                    !label.contains(".") && LANHTTPS.validHost(name) ? name : "")
+    }
+
+    func retaining(_ active: [GatewayAddress]) -> Self {
+        Self(options: options, addresses: active, hostname: active.contains(where: { !$0.isVPN }) ? hostname : "")
+    }
+
+    // Never share a newly added route until its own TLS probe succeeds.
+    func stillReady(for next: Self) -> Self? {
+        guard options.identity == next.options.identity, options.port == next.options.port else { return nil }
+        let shared = addresses.filter { next.addresses.contains($0) }
+        guard !shared.isEmpty else { return nil }
+        return Self(options: next.options, addresses: shared,
+                    hostname: hostname == next.hostname && shared.contains(where: { !$0.isVPN }) ? hostname : "")
     }
 
     var advertisedURL: String? {
+        guard addresses.contains(where: { !$0.isVPN }) else { return nil }
         if !hostname.isEmpty { return "https://\(hostname):\(options.port)" }
         return addresses.count == 1 ? urls.first : nil
     }
@@ -139,8 +212,8 @@ struct GatewayPlan: Equatable, Sendable {
     }
 
     func accepts(host: String, address: String, peer: String) -> Bool {
-        guard addresses.contains(where: { $0.ip == address && $0.contains(peer) }) else { return false }
-        return host == "\(address):\(options.port)" || (!hostname.isEmpty && host == "\(hostname):\(options.port)")
+        guard let row = addresses.first(where: { $0.ip == address && $0.contains(peer) }) else { return false }
+        return host == "\(address):\(options.port)" || (!row.isVPN && !hostname.isEmpty && host == "\(hostname):\(options.port)")
     }
 }
 
@@ -151,6 +224,9 @@ enum GatewayNetworkPolicy {
         guard var previous = old else { return target }
         previous.only = previous.only || target.only
         previous.networks = previous.networks.filter { target.networks.contains($0) }
+        // A failed change to an allowlist must never restore broader access.
+        previous.vpn = previous.vpn?.filter { target.vpn?[$0.key] == $0.value }
+        if previous.vpn?.isEmpty == true { previous.vpn = nil }
         // New CA identities are committed only after a successful TLS probe.
         return previous
     }

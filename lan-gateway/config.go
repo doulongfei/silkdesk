@@ -5,11 +5,14 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+
+	"github.com/doulongfei/silkdesk/lan-gateway/internal/control"
 )
 
 type object = map[string]any
 type config struct {
 	CIDRs             []string
+	Tunnels           map[string]control.Tunnel
 	Hostname          string
 	Port, Backend     uint16
 	Secret, Directory string
@@ -23,11 +26,21 @@ func (c config) prepare() (ingress, []byte, error) {
 	if c.Port < 1024 || c.Backend < 1024 || c.Port == c.Backend || len(c.Secret) != 64 || len(c.CIDRs) == 0 || len(c.CIDRs) > 128 || (c.Hostname != "" && !localName.MatchString(c.Hostname)) {
 		return g, nil, os.ErrInvalid
 	}
+	g.tunnels = make(map[netip.Addr]tunnelRule)
 	var names, listen []string
 	for _, cidr := range c.CIDRs {
 		p, err := netip.ParsePrefix(cidr)
 		ip := p.Addr()
-		if err != nil || !ip.Is4() || (!ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLoopback()) || !safeRange(p) {
+		if err != nil || !ip.Is4() {
+			return g, nil, os.ErrInvalid
+		}
+		if spec, vpn := c.Tunnels[ip.String()]; vpn {
+			rule, ok := validateTunnel(p, spec)
+			if !ok {
+				return g, nil, os.ErrInvalid
+			}
+			g.tunnels[ip] = rule
+		} else if (!ip.IsPrivate() && !ip.IsLinkLocalUnicast() && !ip.IsLoopback()) || !safeRange(p) {
 			return g, nil, os.ErrInvalid
 		}
 		if _, exists := g.networks[ip]; exists {
@@ -36,6 +49,9 @@ func (c config) prepare() (ingress, []byte, error) {
 		g.networks[ip] = p.Masked()
 		names = append(names, ip.String())
 		listen = append(listen, netip.AddrPortFrom(ip, c.Port).String())
+	}
+	if len(g.tunnels) != len(c.Tunnels) {
+		return g, nil, os.ErrInvalid
 	}
 	if c.Hostname != "" {
 		names = append(names, c.Hostname)

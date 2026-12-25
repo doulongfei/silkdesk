@@ -80,6 +80,17 @@ int main(void)
     CHECK(strstr(answer, " 127.0.0.1 40123 typ host") != NULL);
     CHECK(strstr(answer, "m=application 0 UDP/DTLS/SCTP webrtc-datachannel\r\n") != NULL);
 
+    /* The VPN address supplied by the verified HTTPS route must be the
+       only advertised candidate, regardless of the viewer's offer. */
+    host_ips[0] = "100.85.1.9";
+    CHECK(tailrtc_sdp_generate_answer(&ap, answer, sizeof(answer)) == 0);
+    const char *vpn_candidate = strstr(answer, "a=candidate:");
+    CHECK(vpn_candidate != NULL);
+    CHECK(strstr(vpn_candidate, " 100.85.1.9 40123 typ host ") != NULL);
+    CHECK(strstr(vpn_candidate + 1, "a=candidate:") == NULL);
+    CHECK(strstr(answer, " 127.0.0.1 40123 typ host") == NULL);
+    host_ips[0] = "127.0.0.1";
+
     /* Adversarial 1: NULL / empty inputs */
     CHECK(tailrtc_sdp_parse_offer(NULL, &offer) < 0);
     CHECK(tailrtc_sdp_parse_offer(k_sample_offer, NULL) < 0);

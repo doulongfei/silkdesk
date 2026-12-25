@@ -117,6 +117,7 @@ actor HostHTTPServer {
     func stageHTTP(_ limits: GatewayOptions?) { stagedHTTP = limits }
 
     func permitsHTTP(_ row: GatewayAddress) -> Bool {
+        guard !row.isVPN else { return false }
         guard let limits = stagedHTTP else { return true }
         return !limits.only && limits.networks.contains(row.network)
     }
@@ -478,7 +479,7 @@ actor HostHTTPServer {
                 }
                 try await upstream.waitUntilListening()
                 guard let port = await upstream.listeningPort, gatewayID == id else { throw CancellationError() }
-                launch = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), hostname: plan.hostname, port: plan.options.port,
+                launch = GatewayLaunch(cidrs: plan.addresses.map(\.cidr), tunnels: plan.tunnels, hostname: plan.hostname, port: plan.options.port,
                                        backend: port, directory: vault.directory.path, key: vault.key, secret: secret, pin: vault.pin)
             }
             let status = try await supervisor.exchange(plan: plan, binary: binary, launch: launch)

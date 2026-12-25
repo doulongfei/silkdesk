@@ -19,7 +19,7 @@ struct DirectAccess: Sendable, Equatable {
         guard let plan else { return identity == nil }
         guard identity == plan.options.identity, transport != .manualTLS,
               transport != .http || !plan.options.only else { return false }
-        return plan.addresses.contains { $0.ip == address && $0.network == network }
+        return plan.addresses.contains { $0.ip == address && $0.scope == network && (transport != .http || !$0.isVPN) }
     }
 }
 

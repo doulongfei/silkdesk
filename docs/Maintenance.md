@@ -2,7 +2,9 @@
 
 ## 仓库与提交
 
-后续开发和升级回归以 [SilkDesk v1.4.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.0) 为稳定基线，对应源码提交 [3351daf](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+v1.6.0 的开发起点是 [v1.5.0](https://github.com/doulongfei/silkdesk/commit/7ecd01370ffd2b5559eb1d2311fce157cf506a51)。发布前保留 v1.5.0 的批准记录和更新清单，用于两种架构的签名对照。发布后用公开包检查在线升级。已授权 Mac 的权限继承与 [NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)单独记录。自动化通过不更新实机基线。
+
+目前实机回归以 [SilkDesk v1.4.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.4.0) 为稳定基线，对应源码提交 [3351daf](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 

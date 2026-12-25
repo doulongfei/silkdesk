@@ -1,0 +1,114 @@
+import CryptoKit
+import Foundation
+
+/// The interface identifies a local socket. It does not define a trust boundary
+/// for routed peers. Tunnel masks may even be /32 on point-to-point networks.
+struct GatewayTunnel: Encodable, Equatable, Sendable {
+    let name: String
+    let index: UInt32
+    let sources: [String]
+}
+
+enum VPNPolicy {
+    static func tunnelName(_ name: String) -> Bool {
+        guard name.utf8.count <= 15 else { return false }
+        return ["utun", "tun", "tap", "wg", "zt"].contains { prefix in
+            name.hasPrefix(prefix) && name.count > prefix.count &&
+                name.utf8.dropFirst(prefix.count).allSatisfy { (48...57).contains($0) }
+        }
+    }
+
+    static func privateOrShared(_ value: UInt32) -> Bool {
+        switch value {
+        case 0x0a000000...0x0affffff, 0xac100000...0xac1fffff, 0xc0a80000...0xc0a8ffff,
+             0x64400000...0x647fffff: return true
+        default: return false
+        }
+    }
+
+    // A single host is the default. Do not silently broaden misaligned input.
+    static func parse(_ input: String) -> (base: UInt32, bits: Int)? {
+        let pair = input.split(separator: "/", omittingEmptySubsequences: false)
+        guard (1...2).contains(pair.count), let ip = GatewayAddress.parse(String(pair[0])),
+              GatewayAddress.dotted(ip) == String(pair[0]), privateOrShared(ip) else { return nil }
+        if pair.count == 1 { return (ip, 32) }
+        guard let bits = Int(pair[1]), (16...32).contains(bits), String(bits) == String(pair[1]),
+              ip == (ip & (UInt32.max << (32 - bits))) else { return nil }
+        return (ip, bits)
+    }
+
+    static func sources(_ text: String, local: String) -> [String]? {
+        let parts = text.split { $0 == "," || $0 == "，" || $0 == ";" || $0.isWhitespace }
+        guard (1...16).contains(parts.count) else { return nil }
+        var result = Set<String>()
+        for entry in parts {
+            guard let rule = parse(String(entry)) else { return nil }
+            let host = GatewayAddress.dotted(rule.base)
+            guard rule.bits != 32 || host != local else { return nil }
+            result.insert("\(host)/\(rule.bits)")
+        }
+        return result.sorted()
+    }
+
+    static func permits(_ peer: String, local: String, sources: [String]) -> Bool {
+        guard peer != local, let address = GatewayAddress.parse(peer), privateOrShared(address) else { return false }
+        return sources.contains {
+            guard let rule = parse($0) else { return false }
+            return (address ^ rule.base) >> (32 - rule.bits) == 0
+        }
+    }
+
+    static func serviceID(_ key: String) -> String? {
+        let parts = key.split(separator: "/")
+        guard parts.count == 5, parts[0] == "State:", parts[1] == "Network",
+              parts[2] == "Service", parts[4] == "IPv4" else { return nil }
+        return UUID(uuidString: String(parts[3]))?.uuidString
+    }
+
+    static func candidate(name: String, index: UInt32, ip: String, mask: UInt32, services: [String],
+                          link: String? = nil) -> GatewayAddress? {
+        guard tunnelName(name), index > 0, let value = GatewayAddress.parse(ip),
+              privateOrShared(value), GatewayAddress.dotted(value) == ip,
+              mask != 0, (~mask & (~mask &+ 1)) == 0 else { return nil }
+        let bits = mask.nonzeroBitCount
+        // Pin the configured service when macOS publishes one. CLI-created
+        // utuns often have no SC service. Never infer a vendor from utunN.
+        let anchor: String
+        if services.isEmpty {
+            guard let link, !link.isEmpty else { return nil }
+            anchor = "link:\(index):\(link)"
+        } else {
+            anchor = "service:" + services.sorted().joined(separator: "\n")
+        }
+        let signature = SHA256.hash(data: Data(anchor.utf8))
+            .prefix(16).map { String(format: "%02x", $0) }.joined()
+        return GatewayAddress(name: name, ip: ip, prefix: bits,
+                              network: "vpn \(name) \(ip)/\(bits) \(signature)", interfaceIndex: index)
+    }
+}
+
+extension GatewayAddress {
+    var isVPN: Bool { interfaceIndex != 0 }
+    var scope: String {
+        isVPN ? "\(network) #\(interfaceIndex) \(sources.joined(separator: ","))" : network
+    }
+
+    func approved(by options: GatewayOptions) -> Self? {
+        guard isVPN else { return options.networks.contains(network) ? self : nil }
+        guard let saved = options.vpn?[network],
+              let rules = VPNPolicy.sources(saved.joined(separator: ","), local: ip), rules == saved else { return nil }
+        var row = self
+        row.sources = rules
+        return row
+    }
+}
+
+extension GatewayPlan {
+    var tunnels: [String: GatewayTunnel] {
+        var result = [String: GatewayTunnel]()
+        for row in addresses where row.isVPN {
+            result[row.ip] = GatewayTunnel(name: row.name, index: row.interfaceIndex, sources: row.sources)
+        }
+        return result
+    }
+}

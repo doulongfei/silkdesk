@@ -13,10 +13,10 @@ enum GatewayViewModel {
         guard let ready else { return [] }
         return ready.addresses.map {
             let origin = "https://\($0.ip):\(ready.options.port)"
-            let access = DirectAccess(transport: .gateway, address: $0.ip, network: $0.network,
+            let access = DirectAccess(transport: .gateway, address: $0.ip, network: $0.scope,
                                       identity: ready.options.identity, authID: nil)
             let ticket = includeInvitations ? sessions?.invitation(for: origin, access: access, copy: copyAddress == $0.ip) : nil
-            return DirectNetworkInterface(name: $0.name, address: $0.ip, label: "\($0.name) · \($0.ip)",
+            return DirectNetworkInterface(name: $0.name, address: $0.ip, label: ($0.isVPN ? "VPN · " : "") + "\($0.name) · \($0.ip)",
                                           httpsPort: ready.options.port, invitation: ticket)
         }
     }

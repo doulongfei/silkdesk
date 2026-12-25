@@ -228,8 +228,8 @@ extension HostController {
             let hostIPs: [String]
             let viewer: TSAccess.Node?
             if req.direct {
-                let approved = req.directAccess.flatMap { $0.identity == nil ? nil : $0.address }
-                guard let hostIP = approved ?? DirectNetwork.resolveHostIP(hostHeader: req.hostHeader, clientIP: req.clientIP) else {
+                guard let hostIP = DirectNetwork.mediaIP(access: req.directAccess, hostHeader: req.hostHeader,
+                                                         clientIP: req.clientIP) else {
                     throw PlatformError("No active IPv4 interface available for Direct Network.", status: 500)
                 }
                 hostIPs = [hostIP]

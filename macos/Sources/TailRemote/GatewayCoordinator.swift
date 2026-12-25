@@ -116,15 +116,31 @@ final class GatewayCoordinator {
         publish(nil)
     }
 
+    private func restrict(_ plan: GatewayPlan, server: HostHTTPServer) async {
+        if let ready = GatewayViewModel.ready {
+            let retained = ready.stillReady(for: plan)
+            if retained != ready {
+                GatewayViewModel.ready = retained
+                onChange?()
+            }
+        }
+        await server.restrictGateway(plan)
+    }
+
     private func refresh(_ options: GatewayOptions, server: HostHTTPServer,
                          createKey: Bool = false, interactive: Bool = false) async throws {
         let plan = GatewayPlan.current(options)
         // Expired sessions and revoked addresses are pruned independently of
         // helper health. A port conflict must not invalidate unrelated users.
-        await server.restrictGateway(plan)
+        await restrict(plan, server: server)
         host?.enforceDirectAccess(plan, manager: server.directSessions)
         guard !plan.addresses.isEmpty else {
             await server.stopGateway()
+            if interactive && !createKey && !rotating {
+                // An explicit revocation may leave only offline networks.
+                publish(nil, error: "No approved interface · 未匹配到已授权网络")
+                return
+            }
             throw LANHTTPS.Failure("No approved interface · 未匹配到已授权网络")
         }
         if let blockedReason { throw LANHTTPS.Failure(blockedReason) }
@@ -141,7 +157,7 @@ final class GatewayCoordinator {
             try await certificates.pin(result.root, id: options.identity, backup: result.backup)
             let current = GatewayPlan.current(options)
             guard current == plan else {
-                await server.restrictGateway(current)
+                await restrict(current, server: server)
                 host?.enforceDirectAccess(current, manager: server.directSessions)
                 networkChanged()
                 throw LANHTTPS.Failure("Network changed · 正在重新检测网络")
@@ -181,6 +197,7 @@ final class GatewayCoordinator {
                 await self.certificates.lock()
             }
             self.blockedReason = nil
+            self.publish(nil)
             await server.stopGateway(preserveSessions: true)
             do {
                 if restore != nil {
@@ -271,7 +288,7 @@ final class GatewayCoordinator {
                            createKey: Bool = false, interactive: Bool = false) async throws {
         if let options {
             let plan = GatewayPlan.current(options)
-            await server.restrictGateway(plan)
+            await restrict(plan, server: server)
             host?.enforceDirectAccess(plan, manager: server.directSessions)
             try await server.configureDirect(direct, httpEnabled: !options.only, useGateway: true)
             try await server.configureHTTPS(nil)

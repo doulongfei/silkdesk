@@ -73,12 +73,15 @@ extension HostHTTPServer {
         var access = DirectAccess(transport: transport, address: localIP, network: "", identity: nil, authID: nil)
         if gatewaySelected || gateway != nil {
             guard let plan = gateway == nil ? httpPolicy : gatewayPlan, let row = plan.addresses.first(where: { $0.ip == localIP && $0.contains(peerIP) }),
+                  // An IP can move between LAN and a tunnel before the next
+                  // scheduled probe. The loopback integration fixture cannot move.
+                  localIP == "127.0.0.1" || GatewayAddress.discover().contains(where: { $0.approved(by: plan.options) == row }),
                   transport == .gateway || (transport == .http && !plan.options.only && permitsHTTP(row) &&
                   (host.lowercased() == "\(localIP):\(directConfig.port)" ||
                    (!plan.hostname.isEmpty && host.lowercased() == "\(plan.hostname):\(directConfig.port)"))) else {
                 return .error("Network not authorized.", status: 403)
             }
-            access = DirectAccess(transport: transport, address: localIP, network: row.network,
+            access = DirectAccess(transport: transport, address: localIP, network: row.scope,
                                   identity: plan.options.identity, authID: nil)
         }
         let mediaHost = access.identity != nil ? localIP : host

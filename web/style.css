@@ -2108,3 +2108,29 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #viewer[data-theme=light] #panel button:is([aria-pressed=true],.active,:hover) { color: #075ebf; background: #dcecff; }
 #viewer[data-theme=light] #panel [role=status] { color: #975114; }
 #viewer[data-theme=light] #panel [data-state=protected] { color: #057153; }
+#viewer[data-theme=light] :is(.connectionBrand,#connectionTitle,.rowTitle,.field > span,.readings dt) { color: #152039; }
+#viewer[data-theme=light] :is(.connectionSub,.readings dd,.updateNotes) { color: #475469; }
+#viewer[data-theme=light] :is(#panel,.connectionCard) :is(.sourceLink,a) { color: #075db5; }
+#viewer[data-theme=light] :is(.authError,.displayError,.updateError,.connectionBadge .alertIcon) { color: #b41f32; }
+#viewer[data-theme=light] #panel .displayRow.active { background: #dcecff; }
+#viewer[data-theme=light] #panel .addVirtualRow:hover { color: #075db5 !important; border-color: #075db5 !important; }
+#viewer[data-theme=light] #panel[data-kind=privacy] button:last-child { color: #b41f32; }
+#viewer[data-theme=light] #panel select option { background: white; color: #152039; }
+#viewer #toolbar { z-index: 13; }
+#viewer #revealBar, #viewer #dockPreview { z-index: 14; }
+#viewer :is(#panel,#toolMenu,#toolTip) { z-index: 15; }
+#viewer[data-edge=bottom]:has(#toolbar:not(.collapsed)) :is(#transferStack,#viewNotice) {
+  bottom: calc(100px + var(--safe-bottom));
+}
+#viewer[data-edge=right]:has(#toolbar:not(.collapsed)) #transferStack {
+  right: calc(98px + var(--safe-right)); max-width: calc(100% - 112px - var(--safe-right));
+}
+#viewer :is(#toolMenu,#toolbar) button:focus-visible { outline: 2px solid var(--tools-blue); outline-offset: -2px; }
+#viewer #toolbar:not([data-edge=left],[data-edge=right]) button:not([hidden]) {
+  width: var(--tool-size,38px);
+}
+#viewer #toolbar:is([data-edge=left],[data-edge=right]) button:not([hidden]) {
+  height: var(--tool-size,38px);
+}
+#viewer #toolbar.tight { gap: 0; border-radius: 19px; }
+#viewer #toolbar.tight .divider { display: none; }

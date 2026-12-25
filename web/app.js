@@ -125,6 +125,7 @@ function startViewer() {
   }
   const setLabel = (id, text) => {
     const el = $(id);
+    el.setAttribute('aria-label', text);
     const label = el.querySelector('.btnLabel');
     if (label) label.textContent = text;
     else el.textContent = text;
@@ -149,7 +150,7 @@ function startViewer() {
   }
 
   function restoreStageFocus(expectedEl) {
-    if (panel.open || !$('connection').hidden) return;
+    if (panel.open || !$('toolMenu').hidden || !$('connection').hidden) return;
     const active = document.activeElement;
     if (
       !active ||
@@ -269,7 +270,7 @@ function startViewer() {
     syncFullscreenButton();
     refreshBadges();
     void capture.sync();
-    if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
+    if (active && !panel.open && $('toolMenu').hidden && $('connection').hidden) stage.focus({ preventScroll: true });
   });
   const switchButton = $('remoteApp');
   const delivery = switchDelivery(appStatus);

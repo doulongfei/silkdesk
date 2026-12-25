@@ -139,6 +139,12 @@ def main() -> int:
                     theme.value = mode;
                     theme.dispatchEvent(new Event('change'));
                     if (mode !== 'system' && viewer.dataset.theme !== mode) throw Error('Theme did not change');
+                    if (mode === 'light') {
+                      for (const target of ['#connectionTitle', '.connectionBrand', '.connectionSub', '.authError', '.sourceLink']) {
+                        const color = getComputedStyle(document.querySelector(target)).color;
+                        if (Number(color.match(/[0-9]+/g)[1]) > 155) throw Error('Low contrast: ' + target);
+                      }
+                    }
                   }
                   const beforePin = pin.getAttribute('aria-pressed');
                   pin.click();

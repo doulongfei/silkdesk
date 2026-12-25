@@ -441,7 +441,7 @@ final class DirectShareCard: NSObject {
     private let qrHint = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor)
     private let security = HubTheme.makeLabel("", size: 13, weight: .semibold)
     private let manage = ModernButton(variant: .secondary, compact: true)
-    private var expandedOrigin: String?
+    private(set) var expandedOrigin: String?
     private var lastState: HubState?
     private var rowKeys: [String] = []
     private let codeButton = ModernButton(variant: .secondary, compact: true)
@@ -609,6 +609,7 @@ final class DirectShareCard: NSObject {
         let info = HubTheme.makeStack([title, url], orientation: .vertical, alignment: .leading, spacing: 3)
         let copy = action("doc.on.doc", lanText("复制地址", "Copy address"), item.address)
         let qr = action("qrcode", lanText("显示或收起二维码", "Show or hide QR code"), item.address)
+        qr.identifier = NSUserInterfaceItemIdentifier("qr." + item.address)
         let link = action("link", item.httpsPort == nil ? AppLanguage.shared.t("share.copyLink") :
                           lanText("复制一次性邀请链接", "Copy single-use invite"), item.address)
         copy.onClick = { [weak self, weak copy] in

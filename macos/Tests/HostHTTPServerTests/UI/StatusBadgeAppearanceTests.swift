@@ -48,7 +48,7 @@ final class StatusBadgeAppearanceTests: XCTestCase {
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 
-    private func makeReadyState(connections: Int) -> HubState {
+    private func makeReadyState(connections: Int, interfaces: [DirectNetworkInterface] = []) -> HubState {
         HubState(
             languageCode: "en",
             deviceName: "Test Mac",
@@ -72,7 +72,7 @@ final class StatusBadgeAppearanceTests: XCTestCase {
             directEnabled: true,
             directPort: 7444,
             directToken: "tok123",
-            directInterfaces: [],
+            directInterfaces: interfaces,
             selectedDirectAddress: "",
             directError: nil,
             directCopied: false,
@@ -81,6 +81,48 @@ final class StatusBadgeAppearanceTests: XCTestCase {
             updaterState: .idle,
             appVersion: "2.2.0"
         )
+    }
+
+    @MainActor
+    func testSettingsAndAddressRowsSurviveNetworkChanges() throws {
+        _ = NSApplication.shared
+        let model = HubViewModel(host: HostController(), onSyncTailnet: { $0() },
+                                 onOpenPeer: { _ in }, onPeersUpdated: { _ in }, readRecent: { [:] })
+        let vc = HubViewController(model: model)
+        _ = vc.view
+        defer { vc.closeDetails() }
+        let lan = DirectNetworkInterface(name: "en0", address: "192.168.10.20", label: "Wi-Fi")
+        let vpn = DirectNetworkInterface(name: "utun100", address: "100.90.118.57", label: "VPN", httpsPort: 7445)
+        vc.render(makeReadyState(connections: 1, interfaces: [lan, vpn]))
+        XCTAssertEqual(vc.directCard.visibleAddressCount, 2)
+        vc.showPreferences()
+        let settings = try XCTUnwrap(vc.launchAtLoginCheckbox.window)
+        XCTAssertTrue(settings.isVisible)
+        XCTAssertTrue(vc.remoteUnlockCheckbox.window === settings)
+        settings.layoutIfNeeded()
+        XCTAssertGreaterThan(vc.launchAtLoginCheckbox.bounds.width, 0)
+
+        func findQR(_ root: NSView, _ address: String) -> ModernButton? {
+            if root.identifier?.rawValue == "qr." + address { return root as? ModernButton }
+            for child in root.subviews {
+                if let button = findQR(child, address) { return button }
+            }
+            return nil
+        }
+        // A gateway address with no valid invitation must not display a QR fallback.
+        let unavailable = try XCTUnwrap(findQR(vc.directCard.view, vpn.address))
+        XCTAssertFalse(unavailable.accessibilityPerformPress())
+        let available = try XCTUnwrap(findQR(vc.directCard.view, lan.address))
+        XCTAssertTrue(available.accessibilityPerformPress())
+        XCTAssertEqual(vc.directCard.expandedOrigin, lan.base(port: 7444))
+        vc.render(makeReadyState(connections: 1, interfaces: [vpn]))
+        XCTAssertNil(vc.directCard.expandedOrigin)
+        XCTAssertEqual(vc.directCard.visibleAddressCount, 1)
+        vc.render(makeReadyState(connections: 1, interfaces: [vpn, lan]))
+        XCTAssertNil(vc.directCard.expandedOrigin)
+        XCTAssertEqual(vc.directCard.visibleAddressCount, 2)
+        vc.closeDetails()
+        XCTAssertFalse(settings.isVisible)
     }
 
     @MainActor

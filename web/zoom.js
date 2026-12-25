@@ -50,7 +50,7 @@ export function createZoom(stage, video) {
     if (cachedTopSlack !== null) return cachedTopSlack;
     const maxSlack = Math.max(56, viewport.height * 0.22);
     let slack = 56;
-    if (toolbarEl && !toolbarEl.hidden && !toolbarEl.classList.contains('collapsed')) {
+    if (toolbarEl && (!toolbarEl.dataset?.edge || toolbarEl.dataset.edge === 'top') && !toolbarEl.hidden && !toolbarEl.classList.contains('collapsed')) {
       const r = toolbarEl.getBoundingClientRect();
       if (r.height > 0) {
         slack = Math.max(56, Math.min(maxSlack, r.bottom - viewport.top + 12));
@@ -66,6 +66,8 @@ export function createZoom(stage, video) {
     const maxSlack = Math.max(72, viewport.height * 0.25);
     const viewBottom = viewport.top + viewport.height;
     let inset = 0;
+    if (toolbarEl?.dataset?.edge === 'bottom' && !toolbarEl.hidden && !toolbarEl.classList.contains('collapsed'))
+      inset = Math.max(inset,viewBottom - toolbarEl.getBoundingClientRect().top);
     if (mouseDockEl && !mouseDockEl.hidden && !mouseDockEl.classList.contains('dock-hidden')) {
       const r = mouseDockEl.getBoundingClientRect();
       if (r.height > 0) inset = Math.max(inset, viewBottom - r.top);
@@ -522,6 +524,7 @@ export function createZoom(stage, video) {
   window.visualViewport?.addEventListener('resize', invalidateSlacks, { passive: true });
   if (typeof MutationObserver === 'function') {
     const readSlackLayoutSig = () =>
+      (toolbarEl?.dataset?.edge === 'bottom' ? 16 : toolbarEl?.dataset?.edge === 'top' ? 32 : 0) |
       (isTouchMode() ? 1 : 0) |
       (toolbarEl && !toolbarEl.hidden && !toolbarEl.classList.contains('collapsed') ? 2 : 0) |
       (mouseDockEl && !mouseDockEl.hidden && !mouseDockEl.classList.contains('dock-hidden') ? 4 : 0) |
@@ -535,7 +538,7 @@ export function createZoom(stage, video) {
       }
     });
     if (document.body) slackObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
-    if (toolbarEl) slackObserver.observe(toolbarEl, { attributes: true, attributeFilter: ['class', 'hidden'] });
+    if (toolbarEl) slackObserver.observe(toolbarEl, { attributes: true, attributeFilter: ['class', 'hidden', 'data-edge'] });
     if (mouseDockEl) slackObserver.observe(mouseDockEl, { attributes: true, attributeFilter: ['class', 'hidden', 'aria-hidden'] });
     if (dockKeyboardEl) slackObserver.observe(dockKeyboardEl, { attributes: true, attributeFilter: ['class', 'hidden', 'aria-hidden'] });
   }

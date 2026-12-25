@@ -232,6 +232,8 @@ enum UITestHarness {
             checkInvariants(win, "smoke-lang")
         }
 
+        vc.showPreferences()
+        check(vc.launchAtLoginCheckbox.window?.isVisible == true, "smoke-settings-mounted")
         runServiceSettingsSmoke(model: model, vc: vc, win: win)
 
         win.close()

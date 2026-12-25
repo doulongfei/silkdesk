@@ -45,6 +45,7 @@ struct HubState: Equatable {
     var manualPort: UInt16? = nil
     var gatewayOptions: GatewayOptions? = nil
     var privacyTitle = ""
+    var privacyPreferences = PrivacyPreferences()
     var gatewayIssues: [String: String] = [:]
 
     static func activeDirectIP(
@@ -177,6 +178,12 @@ final class HubViewModel {
     var copied = false {
         didSet { if copied != oldValue { notifyChange() } }
     }
+    private var privacyTitle = "" {
+        didSet { if privacyTitle != oldValue { notifyChange() } }
+    }
+    private var privacyPreferences = PrivacyPreferences() {
+        didSet { if privacyPreferences != oldValue { notifyChange() } }
+    }
     var directEnabled = false {
         didSet { if directEnabled != oldValue { notifyChange() } }
     }
@@ -306,7 +313,8 @@ final class HubViewModel {
             idle: .saved,
             manualPort: host.lanMenu?.coordinator.manual?.port,
             gatewayOptions: GatewayOptions.saved,
-            privacyTitle: host.media.privacy.statusTitle,
+            privacyTitle: privacyTitle,
+            privacyPreferences: privacyPreferences,
             gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }
@@ -346,6 +354,8 @@ final class HubViewModel {
             daemonState = perms.daemon
             let prevConnections = connections
             connections = host.media.sessionCount
+            privacyTitle = host.media.privacy.statusTitle
+            privacyPreferences = PrivacyPreferences.read()
             if prevConnections == 0 && connections > 0 {
                 updater.checkIfStale()
             }

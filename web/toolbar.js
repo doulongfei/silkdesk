@@ -46,7 +46,12 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     const l = inset('left'), r = w - inset('right'), top = inset('top'), b = h - inset('bottom');
     const x = l + pos * (r-l), y = top + pos * (b-top);
     viewer.dataset.edge = edge;
-    toolbar.dataset.edge = edge;
+    if (toolbar.dataset.edge !== edge) toolbar.dataset.edge = edge;
+    const count = Array.from(toolbar.querySelectorAll('button')).filter(b => b.offsetWidth > 0).length;
+    const room = (side ? b-top : r-l) - 30;
+    const tight = count * 40 + 32 > room;
+    toolbar.classList.toggle('tight',tight);
+    toolbar.style.setProperty('--tool-size', (tight ? clamp(Math.floor(room / Math.max(count,1)),26,38) : 38) + 'px');
     place(handle, side ? edge === 'left' ? l : r-handle.offsetWidth : clamp(x-handle.offsetWidth/2,l,r-handle.offsetWidth),
       side ? clamp(y-handle.offsetHeight/2,top,b-handle.offsetHeight) : edge === 'top' ? top : b-handle.offsetHeight);
     const tw = toolbar.offsetWidth, th = toolbar.offsetHeight;
@@ -79,14 +84,27 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     scheduleHide();
   }
   function toggleMenu() {
-    if (!menu.hidden) { closeMenu(); return; }
+    if (!menu.hidden) {
+      closeMenu();
+      if (byId('connection').hidden) stage.focus({preventScroll:true});
+      return;
+    }
     closePanel();
     hold();
     more.setAttribute('aria-expanded','true');
     menu.hidden = false;
+    menu.querySelector('button:not([hidden])').focus({preventScroll:true});
     layout();
   }
   more.onclick = toggleMenu;
+  toolbar.addEventListener('wheel', e => {
+    if (vertical(position.edge) || toolbar.scrollWidth <= toolbar.clientWidth || !e.deltaY) return;
+    e.preventDefault();
+    toolbar.scrollLeft += e.deltaY;
+  }, {passive:false});
+  toolbar.addEventListener('click', e => {
+    if (!more.contains(e.target)) closeMenu();
+  });
   menu.onclick = e => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -136,6 +154,7 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
   const changes = new MutationObserver(sync);
   for (const el of [toolbar,byId('connection'),document.body,panel])
     changes.observe(el,{attributes:true,attributeFilter:['class','hidden','open']});
+  new MutationObserver(layout).observe(toolbar,{attributes:true,subtree:true,attributeFilter:['hidden']});
   const resize = new ResizeObserver(layout);
   for (const el of [viewer,toolbar,panel,menu,handle]) resize.observe(el);
   for (const b of menu.querySelectorAll('[data-edge]')) b.setAttribute('aria-pressed',String(position.edge === b.dataset.edge));
@@ -144,6 +163,8 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
   handle.onpointerdown = e => {
     if (e.button !== 0 || drag || !e.isPrimary) return;
     e.preventDefault();
+    closePanel();
+    handle.focus({preventScroll:true});
     hold();
     handle.setPointerCapture(e.pointerId);
     drag = {id:e.pointerId,x:e.clientX,y:e.clientY};

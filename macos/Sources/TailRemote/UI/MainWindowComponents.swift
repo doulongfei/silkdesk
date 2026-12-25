@@ -3,7 +3,9 @@ import AppKit
 // MARK: - Appearance & Theme Helpers
 
 enum HubTheme {
-    static let windowWidth: CGFloat = 500
+    static let windowWidth: CGFloat = 560
+    static let minWidth: CGFloat = 500
+    static let maxWidth: CGFloat = 760
     static let initialHeight: CGFloat = 420
     static let minHeight: CGFloat = 400
     static let maxAutoHeight: CGFloat = 730
@@ -45,6 +47,18 @@ enum HubTheme {
             label.lineBreakMode = .byWordWrapping
             label.cell?.wraps = true
         }
+        return label
+    }
+
+    static func wrappingLabel(size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.font = .systemFont(ofSize: size, weight: weight)
+        label.textColor = color
+        label.lineBreakMode = .byCharWrapping
+        label.maximumNumberOfLines = 0
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
         return label
     }
 

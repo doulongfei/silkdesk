@@ -5,6 +5,7 @@ import AppKit
 @MainActor
 final class HubViewController: NSViewController {
     let model: HubViewModel
+    var onResetWindowSize: (() -> Void)?
     private let onDesiredHeight: ((CGFloat) -> Void)?
 
     let rootView = ThemedView(
@@ -105,6 +106,8 @@ final class HubViewController: NSViewController {
     }
 
     private func buildHierarchy() {
+        rootView.widthAnchor.constraint(greaterThanOrEqualToConstant: HubTheme.minWidth).isActive = true
+        rootView.widthAnchor.constraint(lessThanOrEqualToConstant: HubTheme.maxWidth).isActive = true
         rootView.onRefreshShortcut = { [weak self] in
             guard let self else { return }
             self.model.refreshPeers()
@@ -128,11 +131,14 @@ final class HubViewController: NSViewController {
 
         // Status pill
         let statusStack = HubTheme.makeStack([statusDot, statusLabel], orientation: .horizontal, alignment: .centerY, spacing: 6)
+        statusLabel.setContentCompressionResistancePriority(.init(999), for: .horizontal)
         statusPill.addSubview(statusStack)
         statusStack.pinEdges(to: statusPill, horizontal: 10, vertical: 5)
 
         titlebarBar.addSubview(titlebarTabsContainer)
         titlebarBar.addSubview(statusPill)
+        let centerTabs = titlebarTabsContainer.centerXAnchor.constraint(equalTo: titlebarBar.centerXAnchor)
+        centerTabs.priority = .init(750)
 
         NSLayoutConstraint.activate([
             titlebarContainer.topAnchor.constraint(equalTo: rootView.topAnchor),
@@ -145,7 +151,8 @@ final class HubViewController: NSViewController {
             titlebarBar.trailingAnchor.constraint(equalTo: titlebarContainer.trailingAnchor),
             titlebarBar.heightAnchor.constraint(equalToConstant: 36),
 
-            titlebarTabsContainer.centerXAnchor.constraint(equalTo: titlebarBar.centerXAnchor),
+            centerTabs,
+            titlebarTabsContainer.leadingAnchor.constraint(greaterThanOrEqualTo: titlebarBar.leadingAnchor, constant: 84),
             titlebarTabsContainer.centerYAnchor.constraint(equalTo: titlebarBar.centerYAnchor),
 
             statusPill.leadingAnchor.constraint(greaterThanOrEqualTo: titlebarTabsContainer.trailingAnchor, constant: 8),
@@ -344,6 +351,7 @@ final class HubViewController: NSViewController {
         let partial = permissionsReady && (state.directAvailability == .partial ||
             (tsActive && state.directAvailability == .unavailable))
         if partial { statusLabel.stringValue = lanText("部分可用", "Partial") }
+        statusLabel.toolTip = statusLabel.stringValue
         let statusColor: NSColor = ready && !partial ? .systemGreen : .systemOrange
         statusLabel.textColor = .labelColor
         statusDot.style = .fill(statusColor)
@@ -817,6 +825,9 @@ extension HubViewController {
             options.addArrangedSubview(lang)
             for box in [launchAtLoginCheckbox, remoteUnlockCheckbox] {
                 options.addArrangedSubview(box)
+            }
+            action(lanText("恢复主窗口默认尺寸", "Reset main window size"), "arrow.up.left.and.arrow.down.right") {
+                $0.onResetWindowSize?()
             }
         case 1:
             note(state.deviceName + " · LAN / VPN")

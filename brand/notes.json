@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "控制端分开画质和网络诊断，键盘、剪贴板与文件按任务分组。Mac 统一展示地址状态，在会话列表中分别管理单个登录与全部登录。请先完成文件传输，升级后刷新浏览器。官网提供对应版本源码。",
-  "en": "The viewer separates quality from network diagnostics and groups keyboard, clipboard and file controls. The Mac shows address health together and separates individual and global session actions. Finish transfers before updating, then reload the viewer. Source is available on the website."
+  "zh-Hans": "Mac 主窗口默认宽度调整为 560 pt，可拖动边缘调整并记住尺寸。长设备名可换行，更容易核对连接数、地址和端口。可在「设置 → 通用」恢复默认尺寸。请先完成文件传输再更新。官网提供对应版本源码。",
+  "en": "The Mac window now starts at 560 pt and remembers manual resizing. Long device names wrap, leaving room for connection counts, addresses and ports. Restore the default size in Settings → General. Finish file transfers before updating. Source is available on the website."
 }

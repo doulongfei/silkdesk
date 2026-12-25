@@ -116,8 +116,10 @@ extension HostController {
         let state = gateway?.status
         result["https"] = options.only ? "only" : "dual"
         result["httpsPort"] = String(options.port)
-        result["approvedNetworks"] = String(options.networks.count + (options.vpn?.count ?? 0))
-        result["approvedVPN"] = String(options.vpn?.count ?? 0)
+        result["approvedNetworks"] = String(options.networks.count + options.tunnelKeys.count)
+        result["approvedVPN"] = String(options.tunnelKeys.count)
+        result["delegatedVPN"] = String(options.delegatedVPN?.count ?? 0)
+        result["vpnMediaUDP"] = options.mediaPorts.text
         result["readyVPN"] = String(state?.plan.addresses.filter(\.isVPN).count ?? 0)
         result["readyAddresses"] = String(state?.plan.addresses.count ?? 0)
         result["failedAddresses"] = String(state?.issues.count ?? 0)

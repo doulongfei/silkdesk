@@ -22,8 +22,8 @@ final class TailRTCBackend {
     }
 
     @MainActor
-    func makeSession() throws -> TailRTCSession {
-        try TailRTCSession(useSystemAudioCapture: useSystemAudioCapture)
+    func makeSession(route: VPNMediaRoute? = nil) throws -> TailRTCSession {
+        try TailRTCSession(useSystemAudioCapture: useSystemAudioCapture, route: route)
     }
 }
 
@@ -150,7 +150,7 @@ final class TailRTCSession {
     var contiguousScratch: [UInt8] = []
 
     @MainActor
-    init(useSystemAudioCapture: Bool = true) throws {
+    init(useSystemAudioCapture: Bool = true, route: VPNMediaRoute? = nil) throws {
         self.useSystemAudioCapture = useSystemAudioCapture
         var cfg = tailrtc_config_t()
         let box = TailRTCCallbackBox(session: self)
@@ -234,12 +234,16 @@ final class TailRTCSession {
         cfg.max_bitrate_bps = 25_000_000
         cfg.min_bitrate_bps = 300_000
         cfg.mtu = 1200
+        route?.apply(to: &cfg)
 
         guard let created = tailrtc_create(&cfg) else {
             box.detach()
             unmanagedBox.release()
             self.callbackBox = nil
             self.callbackBoxPtr = nil
+            if let route {
+                throw MediaError("VPN UDP \(route.ports.text) unavailable. Check the tunnel and port range. · 请检查 VPN 和 UDP 端口范围。")
+            }
             throw MediaError("Failed to initialize TailRTC engine.")
         }
         self.rtc = created

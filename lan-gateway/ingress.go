@@ -55,18 +55,32 @@ func makeProxy(port uint16, secret string) *httputil.ReverseProxy {
 			h.Set("X-TailRemote-Gateway", secret)
 			h.Set("X-TailRemote-Peer", peer)
 			h.Set("X-TailRemote-Address", local)
+			if a, ok := p.In.Context().Value(http.LocalAddrContextKey).(*pathAddress); ok {
+				h.Set("X-TailRemote-Binding", a.binding)
+			}
 		},
 	}
 }
 
 func (g ingress) ServeHTTP(w http.ResponseWriter, r *http.Request, _ caddyhttp.Handler) error {
-	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	endpoint := r.Context().Value(http.LocalAddrContextKey)
+	local, ok := endpoint.(*net.TCPAddr)
+	verified, pinned := endpoint.(*pathAddress)
+	if pinned {
+		local, ok = verified.TCPAddr, true
+	}
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if !ok || err != nil || r.TLS == nil || r.Method == "CONNECT" || r.Header.Get("Upgrade") != "" || r.Header.Get("Tailscale-Funnel-Request") != "" {
 		w.WriteHeader(http.StatusForbidden)
 		return nil
 	}
 	addr := local.AddrPort().Addr().Unmap()
+	if rule, vpn := g.tunnels[addr]; vpn && peer.Addr().Unmap() != addr {
+		if !pinned || verified.binding != rule.binding || !verified.current() {
+			w.WriteHeader(http.StatusForbidden)
+			return nil
+		}
+	}
 	host, port, err := net.SplitHostPort(strings.ToLower(r.Host))
 	if err != nil || port != strconv.Itoa(int(g.port)) ||
 		!g.permits(addr, peer.Addr().Unmap(), host, r, tunnelActive) ||

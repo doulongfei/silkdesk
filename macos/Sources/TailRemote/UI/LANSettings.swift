@@ -112,7 +112,10 @@ final class LANNetworkCard {
         }
         if state.directEnabled {
             for item in state.directInterfaces {
-                row(item.name, item.address, item.httpsPort == nil ? "HTTP" : lanText("正常", "Ready"), item.httpsPort == nil ? .secondaryLabelColor : .systemGreen)
+                let tunnel = gateway?.status?.plan.addresses.first { $0.ip == item.address && $0.isVPN }
+                let state = tunnel.map { $0.delegated ? lanText("VPN 策略", "VPN policy") : lanText("IP 限制", "IP filter") }
+                row(item.name, item.address, item.httpsPort == nil ? "HTTP" : (state ?? lanText("正常", "Ready")),
+                    item.httpsPort == nil ? .secondaryLabelColor : .systemGreen)
             }
             if let options {
                 let live = GatewayAddress.discover()
@@ -124,7 +127,7 @@ final class LANNetworkCard {
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
                     row(live.first { $0.ip == ip }?.name ?? "LAN", ip, reason == "bind" ? lanText("端口占用", "Port busy") : reason, .systemOrange)
                 }
-                for key in (options.vpn ?? [:]).keys.sorted() where !live.contains(where: { $0.network == key }) {
+                for key in options.tunnelKeys.sorted() where !live.contains(where: { $0.network == key }) {
                     let parts = key.split(separator: " ")
                     if parts.count == 4 {
                         row(String(parts[1]), String(parts[2]), lanText("离线", "Offline"), .secondaryLabelColor)

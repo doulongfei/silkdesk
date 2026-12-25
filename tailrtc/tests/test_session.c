@@ -486,6 +486,43 @@ static void run_nack_evicted_keyframe_scenario(void)
     tailrtc_sock_close(peer_sock);
 }
 
+#if defined(__linux__)
+static void test_scoped_media(void)
+{
+    tailrtc_config_t config = {0};
+    config.bind_ipv4 = INADDR_LOOPBACK;
+    config.peer_ipv4 = 0x7f000002u;
+    config.port_first = 45000;
+    config.port_last = 45100;
+    tailrtc_t *first = tailrtc_create(&config);
+    CHECK(first != NULL);
+    uint16_t used = tailrtc_local_port(first);
+    CHECK(used >= config.port_first && used <= config.port_last);
+    config.port_first = used;
+    config.port_last = used;
+    CHECK(tailrtc_create(&config) == NULL);
+    config.port_last = 45100;
+    tailrtc_t *next = tailrtc_create(&config);
+    CHECK(next && tailrtc_local_port(next) > used);
+    struct sockaddr_in local = {0};
+    socklen_t len = sizeof(local);
+    CHECK(getsockname(next->sock, (struct sockaddr *)&local, &len) == 0);
+    CHECK(ntohl(local.sin_addr.s_addr) == config.bind_ipv4);
+
+    struct sockaddr_storage from = {0}, out = {0};
+    struct sockaddr_in *ip = (struct sockaddr_in *)&from;
+    ip->sin_family = AF_INET;
+    ip->sin_addr.s_addr = htonl(0x7f000003u);
+    CHECK(tailrtc_normalize_peer_addr(next, &from, &out, &len) != 0);
+    ip->sin_addr.s_addr = htonl(config.peer_ipv4);
+    CHECK(tailrtc_normalize_peer_addr(next, &from, &out, &len) == 0);
+    config.port_first = 45101;
+    CHECK(tailrtc_create(&config) == NULL);
+    tailrtc_destroy(first);
+    tailrtc_destroy(next);
+}
+#endif
+
 int main(void)
 {
 #if defined(_WIN32)
@@ -494,6 +531,9 @@ int main(void)
 #endif
     CHECK(tailrtc_srtp_global_init() == 0);
 
+#if defined(__linux__)
+    test_scoped_media();
+#endif
     /* Scenario 1: Normal teardown after peer DTLS close_notify + PLI + oversized DTLS guard */
     run_session_scenario(0);
 

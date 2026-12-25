@@ -338,6 +338,7 @@ jobs:
           GOMAXPROCS: '3'
           GOMEMLIMIT: 3GiB
         run: |
+          go test -mod=readonly -count=1 -run "^TestDarwinAcceptedSocketScope$" .
           go build -v -mod=readonly -o "$RUNNER_TEMP/SilkDeskGateway" .
           echo "TR_GATEWAY_TEST_BINARY=$RUNNER_TEMP/SilkDeskGateway" >> "$GITHUB_ENV"
       - name: Run macOS HostHTTPServerTests including session lifecycle, CA recovery and diagnostics

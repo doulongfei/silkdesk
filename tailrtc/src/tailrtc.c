@@ -190,6 +190,54 @@ void tailrtc_free_resources(tailrtc_t *rtc)
     free(rtc);
 }
 
+static int bind_scoped_media(tailrtc_t *rtc)
+{
+    const tailrtc_config_t *c = &rtc->config;
+    if (!c->bind_ipv4 || !c->peer_ipv4 || c->port_first < 1024 ||
+        c->port_last < c->port_first || c->port_last - c->port_first >= 1024) {
+        return -1;
+    }
+    rtc->sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (!tailrtc_sock_is_valid(rtc->sock)) {
+        return -1;
+    }
+#if defined(__APPLE__)
+    int on = 1;
+    uint32_t bound = 0;
+    socklen_t len = sizeof(bound);
+    if (!c->interface_index ||
+        setsockopt(rtc->sock, IPPROTO_IP, IP_BOUND_IF, &c->interface_index, sizeof(c->interface_index)) ||
+        getsockopt(rtc->sock, IPPROTO_IP, IP_BOUND_IF, &bound, &len) || bound != c->interface_index ||
+        setsockopt(rtc->sock, IPPROTO_IP, IP_RECVIF, &on, sizeof(on))) {
+        return -1;
+    }
+#else
+    if (c->interface_index) {
+        return -1;
+    }
+#endif
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(c->bind_ipv4);
+    /* Bind exclusively, including during display handoff. Never fall back
+       to a wildcard socket or to a port outside the configured interval. */
+    for (uint32_t port = c->port_first; port <= c->port_last; ++port) {
+        addr.sin_port = htons((uint16_t)port);
+        if (bind(rtc->sock, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+            rtc->local_port = (uint16_t)port;
+            return 0;
+        }
+#if defined(_WIN32)
+        if (WSAGetLastError() != WSAEADDRINUSE) {
+#else
+        if (errno != EADDRINUSE) {
+#endif
+            break;
+        }
+    }
+    return -1;
+}
+
 tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
 {
 #if defined(_WIN32)
@@ -264,8 +312,17 @@ tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
     }
 
     int dual_stack = 0;
-    rtc->sock = socket(AF_INET6, SOCK_DGRAM, 0);
-    if (tailrtc_sock_is_valid(rtc->sock)) {
+    int scoped = rtc->config.bind_ipv4 || rtc->config.peer_ipv4 || rtc->config.interface_index ||
+                 rtc->config.port_first || rtc->config.port_last;
+    if (scoped) {
+        if (bind_scoped_media(rtc) != 0) {
+            tailrtc_destroy(rtc);
+            return NULL;
+        }
+    } else {
+        rtc->sock = socket(AF_INET6, SOCK_DGRAM, 0);
+    }
+    if (!scoped && tailrtc_sock_is_valid(rtc->sock)) {
         int v6only = 0;
         if (tailrtc_setsockopt(rtc->sock, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only)) == 0) {
             struct sockaddr_in6 bind6;
@@ -286,7 +343,7 @@ tailrtc_t *tailrtc_create(const tailrtc_config_t *config)
             rtc->sock = TAILRTC_INVALID_SOCK;
         }
     }
-    if (!dual_stack) {
+    if (!scoped && !dual_stack) {
         rtc->sock = socket(AF_INET, SOCK_DGRAM, 0);
         if (!tailrtc_sock_is_valid(rtc->sock)) {
             tailrtc_destroy(rtc);

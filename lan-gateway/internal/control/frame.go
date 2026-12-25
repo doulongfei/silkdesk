@@ -9,9 +9,11 @@ import (
 )
 
 type Tunnel struct {
-	Name    string
-	Index   uint32
-	Sources []string
+	Name      string
+	Index     uint32
+	Sources   []string
+	Delegated bool
+	Binding   string
 }
 
 type Listeners struct {

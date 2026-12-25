@@ -7,6 +7,8 @@ struct GatewayTunnel: Encodable, Equatable, Sendable {
     let name: String
     let index: UInt32
     let sources: [String]
+    let delegated: Bool
+    let binding: String
 }
 
 enum VPNPolicy {
@@ -89,25 +91,48 @@ enum VPNPolicy {
 
 extension GatewayAddress {
     var isVPN: Bool { interfaceIndex != 0 }
+    var binding: String {
+        SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     var scope: String {
-        isVPN ? "\(network) #\(interfaceIndex) \(sources.joined(separator: ","))" : network
+        guard isVPN else { return network }
+        let policy = delegated ? "vpn" : "list:" + sources.joined(separator: ",")
+        return "\(network) #\(interfaceIndex) \(policy)"
     }
 
     func approved(by options: GatewayOptions) -> Self? {
         guard isVPN else { return options.networks.contains(network) ? self : nil }
+        guard options.mediaPorts.valid else { return nil }
+        if options.delegatedVPN?.contains(network) == true {
+            guard options.vpn?[network] == nil else { return nil }
+            var row = self
+            row.delegated = true
+            row.sources = []
+            return row
+        }
         guard let saved = options.vpn?[network],
               let rules = VPNPolicy.sources(saved.joined(separator: ","), local: ip), rules == saved else { return nil }
         var row = self
+        row.delegated = false
         row.sources = rules
         return row
     }
 }
 
 extension GatewayPlan {
+    // The authenticated helper attests which listener accepted this TLS
+    // connection. Never reuse a keep-alive from a previous tunnel policy.
+    func matchesBinding(address: String, binding: String?) -> Bool {
+        guard let row = addresses.first(where: { $0.ip == address }) else { return false }
+        return row.isVPN ? binding == row.binding : binding == nil
+    }
+
     var tunnels: [String: GatewayTunnel] {
         var result = [String: GatewayTunnel]()
         for row in addresses where row.isVPN {
-            result[row.ip] = GatewayTunnel(name: row.name, index: row.interfaceIndex, sources: row.sources)
+            result[row.ip] = GatewayTunnel(name: row.name, index: row.interfaceIndex, sources: row.sources,
+                                           delegated: row.delegated, binding: row.binding)
         }
         return result
     }

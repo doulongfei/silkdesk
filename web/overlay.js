@@ -456,6 +456,9 @@ export function initOverlay({
               ? 'warn'
               : 'ok';
         setRevealNetState(barState);
+        const signal = $('networkButton');
+        if (signal) signal.title = [getHost()?.name, formatNetworkPath(hudPath), rtt == null ? null : rtt + ' ms']
+          .filter(Boolean).join(' · ') || t('perf.network');
         if (hasDelta && curSession.pc.connectionState === 'connected') {
           const prefs = getPrefs();
           const transfer = getTransfer?.();

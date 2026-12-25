@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { setAudioOffer } from './codec.js';
 import { planStream, restoreProfile } from './stream-policy.js';
 import { viewerMatchTarget } from './display-mode.js';
-import { installDisplaySwitcher } from './display-switcher.js';
+import { installToolbar } from './toolbar.js';
 import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
@@ -77,7 +77,7 @@ function startViewer() {
   const stage = $('stage');
   const toolbar = $('toolbar');
   const panel = $('panel');
-  let host, display, prefs, input, panels, transfer, displaySwitcher, session, overlay;
+  let host, display, prefs, input, panels, transfer, session, overlay;
   let hideTimer;
   let viewerHz = 60;
   let selectionGeneration = 0;
@@ -90,7 +90,6 @@ function startViewer() {
   const setDisplay = (next) => {
     display = next;
     syncCursorBaked();
-    displaySwitcher?.refresh();
   };
   const getPrefs = () => prefs;
   let swapCtrlCmd = defaultSwap(null, navigator.platform);
@@ -126,6 +125,7 @@ function startViewer() {
   }
   const setLabel = (id, text) => {
     const el = $(id);
+    el.setAttribute('aria-label', text);
     const label = el.querySelector('.btnLabel');
     if (label) label.textContent = text;
     else el.textContent = text;
@@ -150,7 +150,7 @@ function startViewer() {
   }
 
   function restoreStageFocus(expectedEl) {
-    if (panel.open || !$('connection').hidden) return;
+    if (panel.open || !$('toolMenu').hidden || !$('connection').hidden) return;
     const active = document.activeElement;
     if (
       !active ||
@@ -270,7 +270,7 @@ function startViewer() {
     syncFullscreenButton();
     refreshBadges();
     void capture.sync();
-    if (active && !panel.open && $('connection').hidden) stage.focus({ preventScroll: true });
+    if (active && !panel.open && $('toolMenu').hidden && $('connection').hidden) stage.focus({ preventScroll: true });
   });
   const switchButton = $('remoteApp');
   const delivery = switchDelivery(appStatus);
@@ -343,24 +343,24 @@ function startViewer() {
     refreshPin();
     restoreStageFocus($('pinBarButton'));
   };
-  function reveal(delay = 2400) {
+  function reveal(delay = 3200) {
     toolbar.classList.remove('collapsed');
     $('revealBar').classList.remove('visible');
     scheduleHide(delay);
   }
-  function collapse() {
+  function collapse(manual = false) {
     clearTimeout(hideTimer);
-    if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
+    if (!hasPlayedFirstFrame || (!manual && toolbarPinned) || panel.open || !$('connection').hidden) return;
     toolbar.classList.add('collapsed');
     $('revealBar').classList.add('visible');
   }
-  function scheduleHide(delay = 2400) {
+  function scheduleHide(delay = 3200) {
     clearTimeout(hideTimer);
     if (!hasPlayedFirstFrame || toolbarPinned || panel.open || !$('connection').hidden) return;
-    const baseMs = typeof delay === 'number' ? delay : 2400;
+    const baseMs = typeof delay === 'number' ? delay : 3200;
     const waitMs = Math.max(baseMs, initialHideUntil - performance.now());
     hideTimer = setTimeout(() => {
-      if (toolbarPinned || toolbar.matches(':focus-within') || panel.open) return;
+      if (toolbarPinned || toolbar.matches(':focus-within,:hover') || panel.open || !$('toolMenu').hidden) return;
       collapse();
     }, waitMs);
   }
@@ -401,7 +401,6 @@ function startViewer() {
     viewGate.reset();
     display = null;
     syncCursorBaked();
-    displaySwitcher?.refresh();
     prefs = null;
     session.setSuppressAutoReconnect(true);
     try {
@@ -507,7 +506,6 @@ function startViewer() {
     if (!touchViewer) zoom.setViewMode(prefs.view);
     setLabel('displayButton', display.name);
     $('displayButton').title = t('toolbar.displayTitle');
-    displaySwitcher?.refresh();
     refreshBadges();
     refreshTouchMode();
     refreshSound();
@@ -565,7 +563,6 @@ function startViewer() {
             ['width','height','pixelWidth','pixelHeight','hdr','rotation','isVirtual'].every(k => next[k] === display[k])) {
           display = next;
           setLabel('displayButton', display.name);
-          displaySwitcher?.refresh();
           return;
         }
         await selectDisplay(target, false, beginSelection(), false);
@@ -583,7 +580,6 @@ function startViewer() {
         session.stopSession();
         display = prefs = null;
         syncCursorBaked();
-        displaySwitcher?.refresh();
         session.setSuppressAutoReconnect(true);
         $('addVirtualButton').hidden = status.virtualDisplays === false;
       }
@@ -638,10 +634,12 @@ function startViewer() {
     load,
   });
 
-  $('revealBar').onclick = (e) => {
-    reveal();
-    if (e?.detail > 0) restoreStageFocus($('revealBar'));
-  };
+  installToolbar({
+    toolbar, panel, stage, storage: localStorage, t, scheduleHide,
+    closePanel: () => panels?.closePanel(),
+    hold: () => clearTimeout(hideTimer),
+    toggle: () => toolbar.classList.contains('collapsed') ? reveal() : collapse(true),
+  });
   $('switchDirection').onclick = () => session.connect(true);
   $('keepDirection').onclick = () => overlay.showConnection(t('conn.kept'), true);
   $('reconnect').onclick = load;
@@ -754,7 +752,6 @@ function startViewer() {
     setHost: (next) => {
       host = next;
       $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
-      displaySwitcher?.refresh();
     },
     getDisplay,
     setDisplay,
@@ -796,20 +793,6 @@ function startViewer() {
     showToast: (msg, ms) => transfer.showToast(msg, ms),
     restoreStageFocus,
   });
-  displaySwitcher = installDisplaySwitcher({
-    toolbar,
-    container: $('displaySwitcher'),
-    items: $('displaySwitcherItems'),
-    moreButton: $('displayMoreButton'),
-    getHost,
-    getDisplay,
-    phoneViewer,
-    onSelectDisplay: (nextDisplay) => selectDisplay(nextDisplay, true),
-    onOpenPanel: (trigger) => panels.openDisplayPanel(trigger),
-    onClosePanel: () => panels.closePanel(),
-    restoreStageFocus,
-    getMoreLabel: () => t('toolbar.displayTitle'),
-  });
   const { refreshTouchMode } = installMobileUI({
     touchViewer,
     zoom,
@@ -834,7 +817,6 @@ function startViewer() {
       setLabel('displayButton', display.name);
       $('displayButton').title = t('toolbar.displayTitle');
     }
-    displaySwitcher?.refresh();
     refreshBadges();
     if (prefs) refreshSound();
     refreshPin();

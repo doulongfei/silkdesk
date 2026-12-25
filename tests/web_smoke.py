@@ -121,6 +121,31 @@ def main() -> int:
             ui_ok = cdp.evaluate(
                 """(() => {
                   const pin = document.getElementById('pinBarButton');
+                  const tools = document.getElementById('toolbar');
+                  const viewer = document.getElementById('viewer');
+                  const more = document.getElementById('moreTools');
+                  const menu = document.getElementById('toolMenu');
+                  const theme = document.getElementById('toolbarTheme');
+                  if (document.getElementById('displaySwitcher') ||
+                      getComputedStyle(tools.querySelector('#displayButton .btnLabel')).display !== 'none')
+                    throw Error('Expected a single icon for display selection');
+                  for (const edge of ['left', 'bottom', 'right', 'top']) {
+                    more.click();
+                    if (menu.hidden) throw Error('Missing tools menu');
+                    menu.querySelector('[data-edge="' + edge + '"]').click();
+                    if (!menu.hidden || viewer.dataset.edge !== edge) throw Error('Docking failed on ' + edge);
+                  }
+                  for (const mode of ['dark', 'light', 'system']) {
+                    theme.value = mode;
+                    theme.dispatchEvent(new Event('change'));
+                    if (mode !== 'system' && viewer.dataset.theme !== mode) throw Error('Theme did not change');
+                    if (mode === 'light') {
+                      for (const target of ['#connectionTitle', '.connectionBrand', '.connectionSub', '.authError', '.sourceLink']) {
+                        const color = getComputedStyle(document.querySelector(target)).color;
+                        if (Number(color.match(/[0-9]+/g)[1]) > 155) throw Error('Low contrast: ' + target);
+                      }
+                    }
+                  }
                   const beforePin = pin.getAttribute('aria-pressed');
                   pin.click();
                   const afterPin = pin.getAttribute('aria-pressed');

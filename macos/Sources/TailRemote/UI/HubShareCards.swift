@@ -405,13 +405,14 @@ final class TailscaleShareCard {
 final class DirectShareCard: NSObject {
     let view = NSView()
     var onToggleEnabled: ((Bool) -> Void)?
-    var onSelectAddress: ((String) -> Void)?
-    var onCopyLink: (() -> Void)?
+    var onCopyLink: ((DirectNetworkInterface, UInt16) -> Bool)?
+    var onManage: (() -> Void)?
+    var vpnPolicy: ((String) -> String?)?
     var onCode: (() -> Void)?
     var onTemporary: (() -> Void)?
     var onSessions: (() -> Void)?
     var onIdle: (() -> Void)?
-    var onRenew: (() -> Void)?
+    var onRenew: ((String) -> Void)?
     var onSetPort: ((UInt16, @escaping @MainActor (String?) -> Void) -> Void)?
     var onCopyErrorForAI: (() -> Void)? {
         get { aiCopyButton.onClick }
@@ -421,7 +422,7 @@ final class DirectShareCard: NSObject {
     private let iconBadge = IconBadge(
         size: 40,
         cornerRadius: 11,
-        symbol: "network",
+        symbol: "macmini",
         symbolSize: 18,
         symbolWeight: .medium,
         tone: .accent
@@ -432,14 +433,17 @@ final class DirectShareCard: NSObject {
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
     private let enableSwitch = NSSwitch()
 
-    private let expandedStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 16)
+    private let expandedStack = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 11)
     private let noInterfaceLabel = HubTheme.makeLabel("", size: 12, color: .secondaryLabelColor)
-    private let interfacePicker = HubActionControl()
-    private let interfaceLabel = HubTheme.makeLabel("", size: 12.5, weight: .medium, monospaced: true)
-    private let interfaceChevron = HubTheme.makeSymbolView("chevron.up.down", size: 10, weight: .semibold, tint: .secondaryLabelColor)
-    private let copyButton = ModernButton(variant: .primary, compact: false)
-    private let address = HubTheme.makeLabel("", size: 13.5, weight: .medium, monospaced: true)
-    private let copyAddress = ModernButton(variant: .primary, compact: false)
+    private let networks = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 10)
+    private let qrDetail = HubTheme.makeStack(orientation: .horizontal, alignment: .centerY, spacing: 14)
+    private let qrAddress = HubTheme.makeLabel("", size: 12, weight: .medium, monospaced: true)
+    private let qrHint = HubTheme.makeLabel("", size: 11, color: .secondaryLabelColor)
+    private let security = HubTheme.makeLabel("", size: 13, weight: .semibold)
+    private let manage = ModernButton(variant: .secondary, compact: true)
+    private(set) var expandedOrigin: String?
+    private var lastState: HubState?
+    private var rowKeys: [String] = []
     private let codeButton = ModernButton(variant: .secondary, compact: true)
     private let temporaryButton = ModernButton(variant: .secondary, compact: true)
     private let sessionsButton = ModernButton(variant: .secondary, compact: true)
@@ -447,8 +451,6 @@ final class DirectShareCard: NSObject {
     private let timerButton = ModernButton(variant: .secondary, compact: true)
     private var expiry: Date?
     private var countdown: Timer?
-    private var fixedURL: String?
-    private var resetCopy: DispatchWorkItem?
     deinit { countdown?.invalidate() }
 
     private func tick() {
@@ -458,28 +460,14 @@ final class DirectShareCard: NSObject {
         if left == 0 {
             countdown?.invalidate()
             countdown = nil
-            if view.window?.isVisible == true { onRenew?() }
+            if view.window?.isVisible == true, let origin = expandedOrigin { onRenew?(origin) }
         }
     }
 
-    private func copyFixed() {
-        guard let fixedURL else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(fixedURL, forType: .string)
-        resetCopy?.cancel()
-        copyAddress.configure(title: AppLanguage.shared.t("share.copied"), leadingSymbol: "checkmark")
-        let reset = DispatchWorkItem { [weak self] in
-            self?.copyAddress.configure(title: lanText("复制地址", "Copy address"), leadingSymbol: "doc.on.doc")
-        }
-        resetCopy = reset
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: reset)
-    }
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
     private let aiRow = HubTheme.makeStack(orientation: .horizontal, alignment: .centerY, spacing: 8)
     private var qrBadge = QRCodeBadge()
 
-    private var currentInterfaces: [DirectNetworkInterface] = []
-    private var selectedInterfaceAddress: String?
     private var currentPort: UInt16 = DirectNetworkConfig.defaultPort
     private var portPopover: NSPopover?
 
@@ -509,66 +497,28 @@ final class DirectShareCard: NSObject {
         enableSwitch.target = self
         enableSwitch.action = #selector(switchToggled(_:))
 
-        let topRow = HubTheme.makeStack([iconBadge.view, headerTextStack, HubTheme.makeSpacer(minWidth: 8), enableSwitch], orientation: .horizontal, alignment: .centerY, spacing: 12)
-
-        interfacePicker.wantsLayer = true
-        interfacePicker.translatesAutoresizingMaskIntoConstraints = false
-        interfacePicker.tracksHover = true
-        interfacePicker.customAccessibilityRole = .popUpButton
-        interfacePicker.layer?.cornerRadius = 8
-        interfacePicker.layer?.cornerCurve = .continuous
-        interfacePicker.layer?.borderWidth = 1
-        interfacePicker.focusRingCornerRadius = 8
-        interfaceLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
-        interfaceLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        interfaceChevron.setContentHuggingPriority(.required, for: .horizontal)
-        let pickerStack = HubTheme.makeStack(
-            [interfaceLabel, HubTheme.makeSpacer(minWidth: 8, priority: .init(1)), interfaceChevron],
-            orientation: .horizontal,
-            alignment: .centerY,
-            spacing: 6
-        )
-        interfacePicker.addSubview(pickerStack)
-        pickerStack.pinEdges(to: interfacePicker, horizontal: 10, vertical: 0)
-        interfacePicker.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        interfacePicker.widthAnchor.constraint(lessThanOrEqualToConstant: 230).isActive = true
-        interfacePicker.onAppearance = { ctrl, dark, hovering in
-            guard let layer = ctrl.layer else { return }
-            if dark {
-                layer.backgroundColor = NSColor.white.withAlphaComponent(hovering ? 0.11 : 0.07).cgColor
-                layer.borderColor = NSColor.white.withAlphaComponent(hovering ? 0.22 : 0.14).cgColor
-            } else {
-                let base = NSColor.controlBackgroundColor
-                let bg = hovering ? (base.blended(withFraction: 0.05, of: .labelColor) ?? base) : base
-                layer.backgroundColor = bg.cgColor
-                layer.borderColor = NSColor.labelColor.withAlphaComponent(hovering ? 0.18 : 0.11).cgColor
-            }
-            layer.shadowColor = NSColor.black.withAlphaComponent(0.04).cgColor
-            layer.shadowRadius = 2
-            layer.shadowOffset = CGSize(width: 0, height: -1)
-            layer.shadowOpacity = 1
-        }
-        interfacePicker.onClick = { [weak self] in self?.showInterfaceMenu() }
-
-        copyButton.onClick = { [weak self] in self?.onCopyLink?() }
-        copyButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        copyAddress.onClick = { [weak self] in self?.copyFixed() }
-        copyAddress.configure(title: lanText("复制地址", "Copy address"), leadingSymbol: "doc.on.doc")
+        manage.onClick = { [weak self] in self?.onManage?() }
+        let topRow = HubTheme.makeStack([iconBadge.view, headerTextStack, HubTheme.makeSpacer(minWidth: 6), manage, enableSwitch],
+                                        orientation: .horizontal, alignment: .centerY, spacing: 10)
+        enableSwitch.setAccessibilityLabel(lanText("直连网络", "Direct network"))
+        titleLabel.lineBreakMode = .byTruncatingMiddle
         codeButton.onClick = { [weak self] in self?.onCode?() }
         temporaryButton.onClick = { [weak self] in self?.onTemporary?() }
         sessionsButton.onClick = { [weak self] in self?.onSessions?() }
         idleButton.onClick = { [weak self] in self?.onIdle?() }
-        timerButton.onClick = { [weak self] in self?.onRenew?() }
+        timerButton.onClick = { [weak self] in if let origin = self?.expandedOrigin { self?.onRenew?(origin) } }
         timerButton.toolTip = lanText("刷新一次性二维码", "Refresh single-use QR code")
-        address.isSelectable = true
-        let buttons = HubTheme.makeStack([copyAddress, copyButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let left = HubTheme.makeStack([noInterfaceLabel, interfacePicker, address, buttons], orientation: .vertical, alignment: .leading, spacing: 10)
-        let right = HubTheme.makeStack([qrBadge.view, timerButton], orientation: .vertical, alignment: .centerX, spacing: 5)
-        let body = HubTheme.makeStack([left, HubTheme.makeSpacer(minWidth: 4), right], orientation: .horizontal, alignment: .centerY, spacing: 10)
+        let qrText = HubTheme.makeStack([qrAddress, qrHint, timerButton], orientation: .vertical, alignment: .leading, spacing: 6)
+        qrDetail.addArrangedSubview(qrBadge.view)
+        qrDetail.addArrangedSubview(qrText)
+        qrDetail.isHidden = true
         let actions = HubTheme.makeStack([codeButton, HubTheme.makeSpacer(), idleButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
-        expandedStack.addArrangedSubview(body)
+        expandedStack.addArrangedSubview(noInterfaceLabel)
+        expandedStack.addArrangedSubview(networks)
+        expandedStack.addArrangedSubview(qrDetail)
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
+        expandedStack.addArrangedSubview(security)
         expandedStack.addArrangedSubview(actions)
         expandedStack.addArrangedSubview(HubTheme.makeStack([temporaryButton, HubTheme.makeSpacer(), sessionsButton],
                                                            orientation: .horizontal, alignment: .centerY, spacing: 8))
@@ -583,14 +533,19 @@ final class DirectShareCard: NSObject {
     }
 
     func update(state: HubState, lang: AppLanguage) {
-        titleLabel.stringValue = lang.t("direct.title")
+        lastState = state
+        titleLabel.stringValue = state.deviceName.isEmpty ? "Mac" : state.deviceName
+        titleLabel.toolTip = state.deviceName
+        manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
+        manage.isEnabled = state.directEnabled
+        security.stringValue = lanText("访问与安全", "Access & security")
         currentPort = state.directPort
         let https = state.directInterfaces.first?.httpsPort
         portPill.isHidden = !GatewayOptions.httpEnabled
         portLabel.stringValue = (https == nil ? "" : "HTTP ") + ":\(state.directPort)"
         portPill.customAccessibilityLabel = "\(lang.t("direct.portTitle")) :\(state.directPort)"
         portPill.toolTip = lang.t("direct.portTooltip")
-        iconBadge.configure(symbol: "network", tone: state.directEnabled ? .accent : .muted)
+        iconBadge.configure(symbol: "macmini", tone: state.directEnabled ? .accent : .muted)
 
         if state.directError != nil {
             subtitleLabel.stringValue = lang.t("ai.directFailed")
@@ -611,41 +566,8 @@ final class DirectShareCard: NSObject {
         enableSwitch.state = state.directEnabled ? .on : .off
         expandedStack.isHidden = !state.directEnabled
 
-        countdown?.invalidate()
-        countdown = nil
-        if !state.directEnabled {
-            return
-        }
-
-        currentInterfaces = state.directInterfaces
-        if state.directInterfaces.isEmpty {
-            noInterfaceLabel.stringValue = lang.t("direct.noInterface")
-            noInterfaceLabel.isHidden = false
-            interfacePicker.isHidden = true
-            selectedInterfaceAddress = nil
-        } else {
-            noInterfaceLabel.isHidden = true
-            interfacePicker.isHidden = false
-            let selected = state.directInterfaces.first(where: { $0.address == state.selectedDirectAddress })
-                ?? state.directInterfaces[0]
-            selectedInterfaceAddress = selected.address
-            let label = VPNPolicy.tunnelName(selected.name) ? nil : LANNames.names()[selected.name]
-            interfaceLabel.stringValue = label.map { $0 + " · " + selected.name } ?? selected.label
-            interfacePicker.customAccessibilityLabel = selected.label
-            interfaceChevron.isHidden = state.directInterfaces.count <= 1
-        }
-
-        let iface = state.directInterfaces.first { $0.address == selectedInterfaceAddress }
-        fixedURL = iface?.base(port: state.directPort)
-        address.stringValue = fixedURL ?? ""
-        address.toolTip = fixedURL
-        address.isHidden = fixedURL == nil
-        copyAddress.isEnabled = fixedURL != nil
-        copyButton.variant = state.directCopied ? .success : .secondary
-        copyButton.configure(title: state.directCopied ? lang.t("share.copied") :
-                            (https == nil ? lang.t("share.copyLink") : lanText("复制邀请链接", "Copy invite")),
-                            leadingSymbol: state.directCopied ? "checkmark" : "link")
-        copyButton.isEnabled = state.directShareURL != nil && (https == nil || iface?.invitation != nil)
+        updateRows(state)
+        guard state.directEnabled else { return }
         temporaryButton.configure(title: lanText("临时授权码", "Temporary code"), leadingSymbol: "number", trailingSymbol: "chevron.right")
         sessionsButton.configure(title: lanText("会话管理", "Sessions"), leadingSymbol: "desktopcomputer", trailingSymbol: "chevron.right")
         let method = state.directToken.hasPrefix(DirectNetworkConfig.disabledPrefix) ? lanText("停用", "Off") :
@@ -653,43 +575,127 @@ final class DirectShareCard: NSObject {
         codeButton.configure(title: lanText("固定码", "Fixed") + " · " + method, leadingSymbol: "key", trailingSymbol: "chevron.right")
         let idle = state.idle.minutes == 0 ? lanText("关闭", "Off") : String(state.idle.minutes) + lanText(" 分钟", " min")
         idleButton.configure(title: lanText("空闲锁定", "Idle lock") + " · " + idle, leadingSymbol: "timer", trailingSymbol: "chevron.right")
-        expiry = iface?.invitation.flatMap { GatewayViewModel.sessions?.invitationExpiry($0) }
-        timerButton.isHidden = expiry == nil
-        if expiry != nil {
-            countdown = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
-                MainActor.assumeIsolated {
-                    guard let self, self.view.window?.isVisible == true else { timer.invalidate(); return }
-                    self.tick()
-                }
-            }
-            tick()
+    }
+
+    private func action(_ symbol: String, _ label: String, _ ip: String) -> ModernButton {
+        let button = ModernButton(variant: .icon, compact: true, minWidth: 32, leadingSymbol: symbol)
+        button.customAccessibilityLabel = label + " · " + ip
+        button.toolTip = label
+        return button
+    }
+
+    private func copied(_ button: ModernButton?, symbol: String) {
+        guard let button else { return }
+        button.configure(title: "", leadingSymbol: "checkmark")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak button] in
+            button?.configure(title: "", leadingSymbol: symbol)
         }
-        let hint: String? = https == nil ? nil : "一次性邀请，最长有效 120 秒 · Single use, valid up to 120 seconds"
-        copyButton.toolTip = hint
-        qrBadge.view.toolTip = hint
-        qrBadge.update(url: state.directQRURL)
+    }
+
+    private func addressRow(_ item: DirectNetworkInterface, state: HubState, names: [String: String]) -> NSView {
+        let port = state.directPort
+        let origin = item.base(port: port)
+        let tunnel = VPNPolicy.tunnelName(item.name)
+        let label = tunnel ? "VPN" : (names[item.name] ?? lanText("局域网", "LAN"))
+        let name = HubTheme.makeLabel(label, size: 13, weight: .semibold)
+        let bsd = HubTheme.makeLabel(item.name, size: 11, color: .secondaryLabelColor)
+        let status = item.httpsPort == nil ? "HTTP" : (tunnel ? (vpnPolicy?(item.address) ?? "HTTPS") : lanText("正常", "Ready"))
+        let title = HubTheme.makeStack([name, bsd, HubTheme.makeDot(size: 6, color: item.httpsPort == nil ? .systemOrange : .systemGreen),
+                                       HubTheme.makeLabel(status, size: 11, color: .secondaryLabelColor)],
+                                       orientation: .horizontal, alignment: .centerY, spacing: 7)
+        let url = HubTheme.makeLabel(origin, size: 12, monospaced: true, color: .secondaryLabelColor)
+        url.isSelectable = true
+        url.toolTip = origin
+        let info = HubTheme.makeStack([title, url], orientation: .vertical, alignment: .leading, spacing: 3)
+        let copy = action("doc.on.doc", lanText("复制地址", "Copy address"), item.address)
+        let qr = action("qrcode", lanText("显示或收起二维码", "Show or hide QR code"), item.address)
+        qr.identifier = NSUserInterfaceItemIdentifier("qr." + item.address)
+        let link = action("link", item.httpsPort == nil ? AppLanguage.shared.t("share.copyLink") :
+                          lanText("复制一次性邀请链接", "Copy single-use invite"), item.address)
+        copy.onClick = { [weak self, weak copy] in
+            NSPasteboard.general.clearContents()
+            if NSPasteboard.general.setString(origin, forType: .string) { self?.copied(copy, symbol: "doc.on.doc") }
+        }
+        link.isEnabled = !state.directToken.isEmpty && (item.httpsPort == nil || item.invitation != nil)
+        qr.isEnabled = link.isEnabled
+        link.onClick = { [weak self, weak link] in
+            if self?.onCopyLink?(item, port) == true { self?.copied(link, symbol: "link") }
+            else { NSSound.beep() }
+        }
+        qr.onClick = { [weak self] in
+            guard let self, let current = self.lastState else { return }
+            self.expandedOrigin = self.expandedOrigin == origin ? nil : origin
+            self.updateQR(current)
+            self.onResize?()
+        }
+        let icon = HubTheme.makeSymbolView(tunnel ? "lock.shield" : (label.lowercased().contains("wi-fi") ? "wifi" : "network"),
+                                           size: 16, tint: .systemBlue)
+        return HubTheme.makeStack([icon, info, HubTheme.makeSpacer(minWidth: 2), copy, qr, link],
+                                  orientation: .horizontal, alignment: .centerY, spacing: 7)
+    }
+
+    var onResize: (() -> Void)?
+    var visibleAddressCount: Int { rowKeys.count }
+
+    private func updateRows(_ state: HubState) {
+        let items = state.directEnabled ? state.directInterfaces : []
+        noInterfaceLabel.stringValue = AppLanguage.shared.t("direct.noInterface")
+        noInterfaceLabel.isHidden = !items.isEmpty
+        networks.isHidden = items.isEmpty
+        let keys = items.map { item in
+            [state.languageCode, item.name, item.base(port: state.directPort), String(item.invitation != nil),
+             String(state.directToken.isEmpty), vpnPolicy?(item.address) ?? ""].joined(separator: "|")
+        }
+        if keys != rowKeys {
+            rowKeys = keys
+            for row in networks.arrangedSubviews {
+                networks.removeArrangedSubview(row)
+                row.removeFromSuperview()
+            }
+            let names = LANNames.names()
+            for (index, item) in items.enumerated() {
+                if index > 0 { networks.addArrangedSubview(HubTheme.makeDivider()) }
+                networks.addArrangedSubview(addressRow(item, state: state, names: names))
+            }
+        }
+        updateQR(state)
+    }
+
+    func hideQR() {
+        expandedOrigin = nil
+        countdown?.invalidate()
+        countdown = nil
+        expiry = nil
+        qrBadge.update(url: nil)
+        qrDetail.isHidden = true
+    }
+
+    private func updateQR(_ state: HubState) {
+        countdown?.invalidate()
+        countdown = nil
+        guard state.directEnabled, !state.directToken.isEmpty, let origin = expandedOrigin,
+              let item = state.directInterfaces.first(where: { $0.base(port: state.directPort) == origin }),
+              item.httpsPort == nil || item.invitation != nil else { hideQR(); return }
+        expiry = item.invitation.flatMap { GatewayViewModel.sessions?.invitationExpiry($0) }
+        if item.httpsPort != nil && expiry == nil { hideQR(); return }
+        qrAddress.stringValue = origin
+        qrHint.stringValue = expiry == nil ? lanText("扫码连接，请勿分享截图", "Scan to connect. Keep this code private.") :
+            lanText("一次性邀请 · 最长 120 秒", "Single use · Up to 120 seconds")
+        qrBadge.update(url: item.share(port: state.directPort, token: state.directToken, qr: true))
+        qrDetail.isHidden = false
+        timerButton.isHidden = expiry == nil
+        guard expiry != nil else { return }
+        countdown = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.view.window?.isVisible == true else { timer.invalidate(); return }
+                self.tick()
+            }
+        }
+        tick()
     }
 
     @objc private func switchToggled(_ sender: NSSwitch) {
         onToggleEnabled?(sender.state == .on)
-    }
-
-    private func showInterfaceMenu() {
-        guard !currentInterfaces.isEmpty else { return }
-        let menu = NSMenu()
-        for iface in currentInterfaces {
-            let item = NSMenuItem(title: iface.label, action: #selector(interfaceSelected(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = iface.address
-            item.state = (iface.address == selectedInterfaceAddress) ? .on : .off
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: interfacePicker.bounds.maxY + 4), in: interfacePicker)
-    }
-
-    @objc private func interfaceSelected(_ sender: NSMenuItem) {
-        guard let address = sender.representedObject as? String else { return }
-        onSelectAddress?(address)
     }
 
     func togglePortPopover() {

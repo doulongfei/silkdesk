@@ -171,6 +171,11 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
       : partial ? t('shield.partial', { count, total: data.total })
       : t('shield.' + view.state, { count: data?.covered, total: data?.total });
     button.hidden = !getHost()?.privacyScreen;
+    const powerButton = document.getElementById('disconnectViewer');
+    if (powerButton) {
+      powerButton.hidden = button.hidden;
+      powerButton.disabled = !current() || Boolean(pending);
+    }
     button.disabled = !current();
     button.dataset.state = data?.recovering ? 'recovering' : partial ? 'partial' : view.state;
     button.title = text;
@@ -203,6 +208,9 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     if (!document.hidden && current()) void monitor.request();
   }
 
+  // Use the same confirmed, session-scoped disconnect as the privacy panel.
+  const endViewer = document.getElementById('disconnectViewer');
+  if (endViewer) endViewer.onclick = () => run('disconnect');
   button.onclick = () => {
     if (!openPanel(t('shield.title'), button, 'privacy')) return;
     const add = (tag, key, fn) => {

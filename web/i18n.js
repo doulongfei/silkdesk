@@ -320,6 +320,18 @@ if (currentLang !== 'en') {
 
 // These fork-specific controls must also work offline, without changes to upstream CDN packs.
 const streamLabels = {
+  "tools.more": ["More", "更多", "更多"],
+  "tools.reset": ["Reset toolbar to top center", "恢复顶部居中", "恢復頂部置中"],
+  "tools.dock": ["Dock toolbar", "停靠位置", "停靠位置"],
+  "tools.top": ["Top", "顶部", "頂部"],
+  "tools.bottom": ["Bottom", "底部", "底部"],
+  "tools.left": ["Left", "左侧", "左側"],
+  "tools.right": ["Right", "右侧", "右側"],
+  "tools.theme": ["Appearance", "外观", "外觀"],
+  "tools.system": ["System", "跟随系统", "跟隨系統"],
+  "tools.dark": ["Dark", "深色", "深色"],
+  "tools.light": ["Light", "浅色", "淺色"],
+  "tools.handle": ["Toggle controls · drag to dock", "展开或收起工具栏 · 拖动停靠", "展開或收起工具列 · 拖動停靠"],
   "clip.title": ["Clipboard", "剪贴板", "剪貼簿"],
   "clip.mode": ["Sync direction", "同步方向", "同步方向"],
   "clip.both": ["Both directions", "双向同步", "雙向同步"],

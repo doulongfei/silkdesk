@@ -661,7 +661,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (event.defaultPrevented || !hasResolvedKey(event)) return;
     if (!isUnclaimedFocus(document.activeElement) || !isUnclaimedFocus(event.target)) return;
     if (connectionEl && !connectionEl.hidden) return;
-    if (panelEl?.open) return;
+    if (panelEl?.open || document.getElementById?.('toolMenu')?.hidden === false) return;
     if (event.type === 'keydown') stage.focus?.({ preventScroll: true });
     hardwareKey(event);
   }

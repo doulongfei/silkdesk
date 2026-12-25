@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "兼容的双屏切换沿用现有连接，确认新画面后恢复输入。VPN 的 HTTPS 自检不再要求本机通过隧道地址连接自己。保留当前根证书。请在被控 Mac 旁结束传输后更新，并刷新控制端网页。",
-  "en": "Compatible display switches reuse the connection and resume input after the new picture is confirmed. VPN HTTPS checks no longer require dialing the Mac’s own tunnel IP. Keep the current root certificate. Finish transfers, update at the Mac and reload the viewer."
+  "zh-Hans": "控制端改用可沿四边拖动的图标工具栏，在显示器菜单切屏。Mac 可分别复制局域网和 VPN 地址、展开二维码或生成邀请。新增分类设置。请在 Mac 旁结束传输后更新，并刷新控制端网页。",
+  "en": "Dock the compact toolbar on any edge and switch displays from one menu. On the Mac, copy each LAN or VPN address, expand its QR code or create an invite. Settings are grouped by task. Finish transfers, update at the Mac and reload the viewer."
 }

@@ -162,6 +162,7 @@ final class MainWindowController: NSObject {
         peerTimer?.invalidate()
         peerTimer = nil
         let closingWindow = notification.object as? NSWindow ?? window
+        (closingWindow?.contentViewController as? HubViewController)?.closeDetails()
         // Hide Dock icon again once closed.
         DispatchQueue.main.async {
             let hasVisibleMainWindow = NSApp.windows.contains {

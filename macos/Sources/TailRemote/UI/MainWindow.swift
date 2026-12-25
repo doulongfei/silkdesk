@@ -36,6 +36,12 @@ final class HubViewController: NSViewController {
     private let approvalButton = ModernButton(variant: .secondary, compact: true)
     private var approvalRow: NSStackView!
     private let networkCard = LANNetworkCard()
+    private let settingsButton = ModernButton(variant: .icon, compact: true, leadingSymbol: "gearshape")
+    private var preferencesWindow: NSPanel?
+    private var selectedSettings = 0
+    private let sections = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
+    private let options = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 12)
+    private let appearanceKey = "SilkDesk.HubAppearance"
     private lazy var lanSettings = LANSettings(model: model)
     private var devicesSection: NSStackView!
 
@@ -78,6 +84,11 @@ final class HubViewController: NSViewController {
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        applyAppearance()
     }
 
     override func loadView() {
@@ -172,7 +183,11 @@ final class HubViewController: NSViewController {
         approvalButton.onClick = { [weak self] in self?.model.openServiceApprovals() }
         approvalRow = HubTheme.makeStack([approvalText, HubTheme.makeSpacer(minWidth: 4), approvalButton],
                                          orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let shareSection = HubTheme.makeStack([shareTitleLabel, permissionsBanner.view, approvalRow, shareCard], orientation: .vertical, alignment: .width, spacing: 9)
+        settingsButton.onClick = { [weak self] in self?.showPreferences() }
+        applyAppearance()
+        let heading = HubTheme.makeStack([shareTitleLabel, HubTheme.makeSpacer(), settingsButton],
+                                         orientation: .horizontal, alignment: .centerY)
+        let shareSection = HubTheme.makeStack([heading, permissionsBanner.view, approvalRow, shareCard], orientation: .vertical, alignment: .width, spacing: 9)
         bodyStack.addArrangedSubview(shareSection)
 
         // Devices section
@@ -222,16 +237,21 @@ final class HubViewController: NSViewController {
             cb.action = action
             cb.translatesAutoresizingMaskIntoConstraints = false
             cb.lineBreakMode = .byTruncatingTail
-            cb.setContentHuggingPriority(.required, for: .horizontal)
+            cb.setContentHuggingPriority(.defaultLow, for: .horizontal)
             cb.setContentCompressionResistancePriority(.init(480), for: .horizontal)
         }
 
+        let permissionButton = ModernButton(variant: .secondary, compact: true, leadingSymbol: "checkmark.shield")
+        permissionButton.configure(title: lanText("系统权限", "Permissions"), leadingSymbol: "checkmark.shield")
+        permissionButton.onClick = { [weak self] in
+            self?.selectedSettings = 5
+            self?.showPreferences()
+        }
         let footerStack = HubTheme.makeStack([
             footerUpdateBox,
             displayErrorLabel,
             HubTheme.makeSpacer(),
-            remoteUnlockCheckbox,
-            launchAtLoginCheckbox
+            permissionButton
         ], orientation: .horizontal, alignment: .centerY, spacing: 12)
         footerBar.addSubview(footerStack)
         footerStack.pinEdges(to: footerBar, horizontal: 18, vertical: 12)
@@ -257,13 +277,20 @@ final class HubViewController: NSViewController {
         tailscaleCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.tailscale) }
 
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
-        directCard.onSelectAddress = { [weak self] in self?.model.selectedDirectAddress = $0 }
-        directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL() }
+        directCard.onManage = { [weak self] in self?.model.host.lanMenu?.configureGateway() }
+        directCard.vpnPolicy = { [weak self] address in
+            guard let entry = self?.model.host.lanMenu?.coordinator.status?.plan.addresses.first(where: {
+                $0.ip == address && $0.isVPN
+            }) else { return nil }
+            return entry.delegated ? lanText("VPN 策略", "VPN policy") : lanText("IP 限制", "IP filter")
+        }
+        directCard.onResize = { [weak self] in self?.notifyDesiredHeight() }
+        directCard.onCopyLink = { [weak self] in self?.model.copyDirectURL($0, port: $1) ?? false }
         directCard.onCode = { [weak self] in self?.lanSettings.editCode() }
         directCard.onTemporary = { [weak self] in self?.lanSettings.editTemporary() }
         directCard.onSessions = { [weak self] in self?.lanSettings.manageSessions() }
         directCard.onIdle = { [weak self] in self?.lanSettings.editIdle() }
-        directCard.onRenew = { [weak self] in self?.model.refreshInvitation() }
+        directCard.onRenew = { [weak self] in self?.model.refreshInvitation(origin: $0) }
         directCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.direct) }
         directCard.onSetPort = { [weak self] port, done in
             guard let self else { done(nil); return }
@@ -318,7 +345,12 @@ final class HubViewController: NSViewController {
         statusPill.style = .fill(statusColor, alpha: 0.11)
 
         // Share section
-        shareTitleLabel.stringValue = lang.t("share.title")
+        shareTitleLabel.stringValue = state.shareTab == .direct ? "SilkDesk" : lang.t("share.title")
+        shareTitleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        shareTitleLabel.textColor = .labelColor
+        settingsButton.toolTip = lanText("设置", "Settings")
+        settingsButton.customAccessibilityLabel = lanText("设置", "Settings")
+        if state.shareTab != .direct || !permissionsReady { directCard.hideQR() }
         approvalRow.isHidden = !state.loginApproval && !state.daemonApproval
         if !approvalRow.isHidden {
             if state.loginApproval && state.daemonApproval {
@@ -407,6 +439,7 @@ final class HubViewController: NSViewController {
         launchAtLoginCheckbox.state = state.loginApproval ? .mixed : (state.launchAtLogin ? .on : .off)
         launchAtLoginCheckbox.isEnabled = !state.loginBusy
 
+        if preferencesWindow?.isVisible == true { refreshPreferences() }
         notifyDesiredHeight()
     }
 
@@ -634,5 +667,150 @@ final class HubViewController: NSViewController {
         let desired = sender.state == .on
         render(model.makeState(), force: true)
         model.setLaunchAtLogin(desired)
+    }
+}
+
+extension HubViewController {
+    private func applyAppearance() {
+        let name = UserDefaults.standard.string(forKey: appearanceKey)
+        let appearance: NSAppearance? = name == "light" ? NSAppearance(named: .aqua)
+            : name == "dark" ? NSAppearance(named: .darkAqua) : nil
+        rootView.appearance = appearance
+        rootView.window?.appearance = appearance
+        preferencesWindow?.appearance = appearance
+    }
+
+    func closeDetails() {
+        directCard.hideQR()
+        preferencesWindow?.close()
+    }
+
+    func showPreferences() {
+        if preferencesWindow == nil {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 584, height: 390),
+                                styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            panel.hidesOnDeactivate = false
+            let root = ThemedView(frame: panel.contentLayoutRect, translatesMask: true, style: .windowBackground)
+            panel.contentView = root
+            let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: false)
+            root.addSubview(sections)
+            root.addSubview(card)
+            card.addSubview(options)
+            NSLayoutConstraint.activate([
+                sections.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+                sections.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+                sections.widthAnchor.constraint(equalToConstant: 150),
+                card.leadingAnchor.constraint(equalTo: sections.trailingAnchor, constant: 16),
+                card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+                card.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
+                card.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+                options.topAnchor.constraint(equalTo: card.topAnchor, constant: 18),
+                options.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 18),
+                options.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -18)
+            ])
+            preferencesWindow = panel
+            panel.center()
+        }
+        refreshPreferences()
+        applyAppearance()
+        preferencesWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func refreshPreferences() {
+        guard let state = renderedState else { return }
+        preferencesWindow?.title = "SilkDesk · " + lanText("设置", "Settings")
+        let names = [lanText("通用", "General"), lanText("网络", "Network"), lanText("访问与安全", "Security"),
+                     lanText("证书", "Certificates"), lanText("隐私屏", "Privacy"), lanText("系统权限", "Permissions"),
+                     lanText("关于", "About")]
+        let icons = ["gearshape", "network", "lock", "doc.badge.gearshape", "eye.slash", "checkmark.shield", "info.circle"]
+        for stack in [sections, options] {
+            for row in stack.arrangedSubviews {
+                stack.removeArrangedSubview(row)
+                row.removeFromSuperview()
+            }
+        }
+        for i in names.indices {
+            let choice = ModernButton(variant: i == selectedSettings ? .primary : .secondary, compact: true,
+                                      title: names[i], leadingSymbol: icons[i])
+            choice.onClick = { [weak self] in
+                self?.selectedSettings = i
+                self?.refreshPreferences()
+            }
+            choice.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            sections.addArrangedSubview(choice)
+        }
+        options.addArrangedSubview(HubTheme.makeLabel(names[selectedSettings], size: 17, weight: .semibold))
+        func note(_ title: String) {
+            let label = HubTheme.makeLabel(title, size: 13, color: .secondaryLabelColor, singleLine: false)
+            label.preferredMaxLayoutWidth = 350
+            options.addArrangedSubview(label)
+        }
+        func action(_ title: String, _ icon: String, enabled: Bool = true, _ block: @escaping (HubViewController) -> Void) {
+            let button = ModernButton(variant: .secondary, compact: true, title: title, leadingSymbol: icon)
+            button.isEnabled = enabled
+            button.onClick = { [weak self] in
+                guard let self else { return }
+                block(self)
+                self.refreshPreferences()
+            }
+            button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            options.addArrangedSubview(button)
+        }
+        switch selectedSettings {
+        case 0:
+            note(lanText("窗口外观", "Window appearance"))
+            let appearance = NSSegmentedControl(labels: [lanText("跟随系统", "System"), lanText("浅色", "Light"), lanText("深色", "Dark")],
+                                                trackingMode: .selectOne, target: self, action: #selector(setAppearance(_:)))
+            appearance.selectedSegment = ["system", "light", "dark"].firstIndex(of: UserDefaults.standard.string(forKey: appearanceKey) ?? "") ?? 0
+            options.addArrangedSubview(appearance)
+            for box in [launchAtLoginCheckbox, remoteUnlockCheckbox] {
+                options.addArrangedSubview(box)
+            }
+        case 1:
+            note(state.deviceName + " · LAN / VPN")
+            action(lanText("管理网络与 HTTPS", "Networks & HTTPS"), "slider.horizontal.3", enabled: state.directEnabled) {
+                $0.model.host.lanMenu?.configureGateway()
+            }
+            if !state.directEnabled { note(lanText("请先开启直连网络。", "Enable direct access first.")) }
+            for item in state.directInterfaces.prefix(4) where state.directEnabled {
+                note(item.name + "   " + item.base(port: state.directPort))
+            }
+        case 2:
+            action(lanText("固定码", "Fixed code"), "key") { $0.lanSettings.editCode() }
+            action(lanText("临时授权码", "Temporary code"), "number") { $0.lanSettings.editTemporary() }
+            action(lanText("空闲锁定", "Idle lock"), "timer") { $0.lanSettings.editIdle() }
+            action(lanText("会话管理", "Sessions"), "desktopcomputer") { $0.lanSettings.manageSessions() }
+        case 3:
+            note(lanText("查看证书指纹、导出根证书或管理备份。", "Inspect the fingerprint, export the root or manage backups."))
+            action(lanText("证书管理", "Certificates"), "doc.badge.gearshape") { $0.model.host.lanMenu?.showCertificate() }
+        case 4:
+            note(model.host.media.privacy.statusTitle)
+            action(lanText("隐私屏设置", "Privacy settings"), "eye.slash") { controller in
+                PrivacySettings(controller.model.host.media.privacy).present()
+                controller.render(controller.model.makeState(), force: true)
+            }
+            note(lanText("本机按 Control + Option + Shift + P 可断开远程连接并锁屏。",
+                         "Press Control + Option + Shift + P on the Mac to disconnect and lock."))
+        case 5:
+            let ready = lanText("已授权", "Allowed"), missing = lanText("需核对", "Check")
+            note(lanText("屏幕录制", "Screen Recording") + " · " + (state.screenRecording ? ready : missing))
+            note(lanText("辅助功能", "Accessibility") + " · " + (state.accessibility ? ready : missing))
+            action(lanText("重新检查", "Check again"), "arrow.clockwise") { $0.model.recheckPermissions() }
+            action(lanText("系统登录项与后台服务", "Login items & background services"), "gearshape") { $0.model.openServiceApprovals() }
+        default:
+            note("SilkDesk  v" + state.appVersion)
+            action(AppLanguage.shared.t("menu.checkUpdates"), "arrow.down.circle") { $0.model.updater.checkForUpdates(manual: true) }
+            action(lanText("项目官网", "Website"), "globe") { _ in
+                if let url = URL(string: "https://silkdesk.doufei.eu.org/") { NSWorkspace.shared.open(url) }
+            }
+        }
+    }
+
+    @objc private func setAppearance(_ sender: NSSegmentedControl) {
+        let choices = ["system", "light", "dark"]
+        guard choices.indices.contains(sender.selectedSegment) else { return }
+        UserDefaults.standard.set(choices[sender.selectedSegment], forKey: appearanceKey)
+        applyAppearance()
     }
 }

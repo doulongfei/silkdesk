@@ -20,35 +20,39 @@ enum LANNames {
 
 /// The app's existing coordinator is the single writer for network settings.
 @MainActor
-final class LANNetworkCard {
+final class LANNetworkCard: NSObject {
+    private let automatic = NSSwitch()
     let view = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
-    private let manage = ModernButton(variant: .secondary, compact: true)
     private let mode = ModernButton(variant: .secondary, compact: true)
     private let privacy = ModernButton(variant: .secondary, compact: true)
     private let certificate = ModernButton(variant: .secondary, compact: true)
     private let retry = ModernButton(variant: .secondary, compact: true)
     private let rows = NSStackView()
-    private let heading = HubTheme.makeLabel("", size: 14, weight: .semibold)
     private weak var host: HostController?
 
-    init() {
-        view.addArrangedSubview(HubTheme.makeStack([heading, HubTheme.makeSpacer(), manage],
-                                                  orientation: .horizontal, alignment: .centerY))
+    override init() {
+        super.init()
+        automatic.controlSize = .small
+        automatic.target = self
+        automatic.action = #selector(changeAutomatic)
         let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: false)
         let top = HubTheme.makeStack([HubTheme.makeSymbolView("checkmark.shield", size: 17, tint: .systemBlue),
                                      mode, HubTheme.makeSpacer(), retry], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let cert = HubTheme.makeStack([HubTheme.makeSymbolView("doc.badge.gearshape", size: 17, tint: .systemBlue),
-                                      certificate, HubTheme.makeSpacer(), privacy], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        let cert = HubTheme.makeStack([HubTheme.makeSymbolView("eye.slash", size: 17, tint: .systemTeal),
+                                      privacy, HubTheme.makeSpacer(), certificate], orientation: .horizontal, alignment: .centerY, spacing: 8)
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 10
-        let stack = HubTheme.makeStack([top, HubTheme.makeDivider(), rows, HubTheme.makeDivider(), cert],
+        let explanation = HubTheme.makeLabel(lanText("连接时自动开启隐私屏", "Automatically cover displays on connection"), size: 12.5)
+        automatic.setAccessibilityLabel(explanation.stringValue)
+        let automaticRow = HubTheme.makeStack([explanation, HubTheme.makeSpacer(), automatic],
+                                               orientation: .horizontal, alignment: .centerY)
+        let stack = HubTheme.makeStack([top, rows, HubTheme.makeDivider(), cert, automaticRow],
                                        orientation: .vertical, alignment: .width, spacing: 10)
         card.addSubview(stack)
         stack.pinEdges(to: card, horizontal: 16, vertical: 12)
         view.addArrangedSubview(card)
-        manage.onClick = { [weak self] in self?.host?.lanMenu?.configureGateway() }
-        mode.onClick = manage.onClick
+        mode.onClick = { [weak self] in self?.host?.lanMenu?.configureGateway() }
         retry.onClick = { [weak self] in self?.host?.lanMenu?.coordinator.restart() }
         privacy.onClick = { [weak self] in
             guard let host = self?.host else { return }
@@ -58,7 +62,21 @@ final class LANNetworkCard {
         certificate.onClick = { [weak self] in self?.host?.lanMenu?.showCertificate() }
     }
 
+    @objc private func changeAutomatic() {
+        guard let host else { return }
+        var saved = PrivacyPreferences.read()
+        if saved.allowed {
+            saved.automatic = automatic.state == .on
+            host.media.privacy.configure(saved)
+        }
+        updatePrivacy(host)
+    }
+
     private func updatePrivacy(_ host: HostController) {
+        let prefs = PrivacyPreferences.read()
+        automatic.state = prefs.allowed && prefs.automatic ? .on : .off
+        automatic.isEnabled = prefs.allowed
+        automatic.toolTip = lanText("关闭自动开启不会撤销当前遮挡。", "Turning off automatic cover keeps existing protection.")
         privacy.configure(title: host.media.privacy.statusTitle, leadingSymbol: "eye.slash", trailingSymbol: "chevron.right")
     }
 
@@ -68,8 +86,6 @@ final class LANNetworkCard {
         let options = state.gatewayOptions
         let gateway = host.lanMenu?.coordinator
         let manual = state.manualPort
-        heading.stringValue = lanText("网络与安全", "Network & security")
-        manage.configure(title: lanText("管理网络", "Networks"), leadingSymbol: "slider.horizontal.3")
         var title = "HTTP :\(state.directPort)"
         if let options {
             title = options.only ? lanText("仅 HTTPS", "HTTPS only") + " · \(options.port)" : "HTTPS :\(options.port)  +  " + title
@@ -80,12 +96,12 @@ final class LANNetworkCard {
         }
         mode.configure(title: title, trailingSymbol: "chevron.right")
         mode.isEnabled = state.directEnabled
-        manage.isEnabled = state.directEnabled
         retry.configure(title: lanText("修复 HTTPS", "Repair HTTPS"), leadingSymbol: "arrow.clockwise")
         retry.isHidden = options == nil || !state.directEnabled || (state.directError == nil && state.gatewayIssues.isEmpty)
         certificate.configure(title: options == nil && manual != nil ? lanText("导出手动证书", "Export manual certificate") :
             lanText("证书管理", "Certificates"), trailingSymbol: "chevron.right")
         certificate.isEnabled = true
+        rows.isHidden = false
         for row in rows.arrangedSubviews { rows.removeArrangedSubview(row); row.removeFromSuperview() }
         if GatewayViewModel.usingGateway, let error = gateway?.lastError {
             let note = NSTextField(wrappingLabelWithString: LANHTTPSMenu.guidance(GatewayFault.code(error)))
@@ -111,12 +127,6 @@ final class LANNetworkCard {
             stack.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
         }
         if state.directEnabled {
-            for item in state.directInterfaces {
-                let tunnel = gateway?.status?.plan.addresses.first { $0.ip == item.address && $0.isVPN }
-                let state = tunnel.map { $0.delegated ? lanText("VPN 策略", "VPN policy") : lanText("IP 限制", "IP filter") }
-                row(item.name, item.address, item.httpsPort == nil ? "HTTP" : (state ?? lanText("正常", "Ready")),
-                    item.httpsPort == nil ? .secondaryLabelColor : .systemGreen)
-            }
             if let options {
                 let live = GatewayAddress.discover()
                 if gateway?.status == nil {
@@ -149,10 +159,11 @@ final class LANNetworkCard {
                 }
             }
         }
-        if rows.arrangedSubviews.isEmpty {
+        if rows.arrangedSubviews.isEmpty && state.directInterfaces.isEmpty {
             rows.addArrangedSubview(HubTheme.makeLabel(state.directEnabled ? lanText("暂无可用地址", "No address available") :
                 lanText("请先开启直连网络", "Enable Direct Network first"), size: 12, color: .secondaryLabelColor))
         }
+        rows.isHidden = rows.arrangedSubviews.isEmpty
     }
 }
 

@@ -31,11 +31,11 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">英文版</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
   </header>
   <main class="hero">
-    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.7.1 正式版</div>
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.8.0 正式版</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
-      <p class="intro">把文件粘进远程访达，切到另一块屏幕继续工作。网络中断后，回到原页面就能接着传。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.1/SilkDesk-1.7.1-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.1/SilkDesk-1.7.1-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
-      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.7.1">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
+      <p class="intro">用鼠标或快捷键在两块屏幕间切换。兼容时沿用当前连接，确认新画面后再恢复键鼠输入。</p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
+      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.8.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -62,10 +62,10 @@
     <details open>
       <summary>怎样核对下载的 DMG？</summary>
       <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和对应机型的校验值。</p>
-      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.1/SilkDesk-1.7.1-arm64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint"><code>8ad14cf094e30eff435bbe5c0760ddadbbdcfec441a73365eb4391a740dd3ecf</code></p>
-      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.7.1/SilkDesk-1.7.1-x86_64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint intel"><code>07fc9a6a95c58308d6f94072f82ff20fdcaa3ce2001ea3de68ef05884eeddab3</code></p>
+      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>8b502a011d634280d1ef15cc7499da869fc205082e3f9d44303c681694bbf131</code></p>
+      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.8.0/SilkDesk-1.8.0-x86_64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint intel"><code>f8550be490f424f40990c4d40eba92978f5ca1ed420641870de495f512561b49</code></p>
     </details>
     <details open id="clipboard">
       <summary>怎样在本机和远程 Mac 之间复制粘贴？</summary>
@@ -100,7 +100,7 @@
     </details>
     <details>
       <summary>已经安装 SilkDesk，怎样在线升级？</summary>
-      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.7.1 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入。本版修复了正常通信时误报「VPN 已变化」的问题。若旧条目离线，请重新选择在线隧道并核对 IP 限制。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
+      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.8.0 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入。刷新浏览器后试用双屏快速切换。VPN 自检不再要求隧道地址能连接自己。若此前显示 tls-check，请保留当前根证书，并用另一台组网设备验证连接。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
     </details>
     <details>
       <summary>原来的 TailRemote 可以直接升级吗？</summary>

@@ -17,7 +17,7 @@ enum GatewayFault {
         let prefix = "SilkDeskGateway · "
         let value = raw.hasPrefix(prefix) ? String(raw.dropFirst(prefix.count)) : raw
         if persistent.contains(value) || ["addresses", "bind", "reload", "listener-or-key",
-           "certificate", "backend", "tls-check", "helper-error", "configuration"].contains(value) { return value }
+           "certificate", "backend", "tls-check", "tls-handshake", "tls-identity", "interface", "self-connect", "helper-error", "configuration"].contains(value) { return value }
         if value == "Root identity changed" { return "changed-root" }
         if value.hasPrefix("No approved interface") { return "no-network" }
         if value.hasPrefix("Network changed") { return "network-changed" }
@@ -38,6 +38,8 @@ enum GatewayFault {
         case "root-io", "storage", "backup-unreadable": return "check-storage"
         case "configuration", "no-network", "addresses": return "review-networks"
         case "bind": return "check-port"
+        case "interface", "self-connect": return "review-networks"
+        case "backend": return "check-backend"
         case "none": return "none"
         default: return "review-certificate"
         }

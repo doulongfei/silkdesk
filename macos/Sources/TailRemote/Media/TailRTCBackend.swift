@@ -101,6 +101,7 @@ final class TailRTCSession {
     }
 
     struct SessionState: @unchecked Sendable {
+        var viewFrames = ViewFrames()
         var onFrameDropped: (() -> Void)?
         var onKeyframeRequest: (() -> Void)?
         var lastKeyframeRequestCallbackNs: UInt64 = 0

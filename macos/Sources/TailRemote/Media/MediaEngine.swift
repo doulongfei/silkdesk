@@ -406,15 +406,22 @@ final class MediaEngine {
     }
 
     func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, maxBitrateMbps: Int?, updateBitrate: Bool,
-                       fps: Int?, showCursor: Bool? = nil) async throws -> Bool {
-        guard let session = sessions[sessionID] else { return false }
+                       fps: Int?, showCursor: Bool? = nil, sequence: UInt32? = nil) async throws -> Bool {
+        // Reserve the latest request before queuing. Intermediate clicks must
+        // not start a new capture or briefly resume a superseded view.
+        guard let session = sessions[sessionID], session.view.begin(sequence) else { return false }
+        if sequence != nil { session.waitForScreen() }
         return try await session.serializedSwitch { [weak self] in
             guard let self, self.sessions[sessionID] === session else { return false }
             try await session.waitUntilPrepared()
-            guard self.sessions[sessionID] === session else { return false }
+            guard self.sessions[sessionID] === session, session.view.sequence == (sequence ?? 0) else { return false }
             session.waitForScreen()
             let committed = try await StreamChange.apply(capture: {
-                if session.capture.stream == nil {
+                if sequence != nil {
+                    // Different SCStream identity rejects queued samples even on
+                    // identical displays. Keep the negotiated transport and audio.
+                    try await session.replaceSource(displayID: displayID, fps: fps, showCursor: showCursor)
+                } else if session.capture.stream == nil {
                     try await session.startMissingStream(displayID: displayID, fps: fps, showCursor: showCursor)
                 } else {
                     try await session.capture.switchDisplay(to: displayID, fps: fps, showCursor: showCursor)
@@ -422,8 +429,9 @@ final class MediaEngine {
             }, current: { self.sessions[sessionID] === session }, transport: {
                 session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
             }, retire: { self.close(sessionID: sessionID) })
-            guard committed else { return false }
+            guard committed, session.view.sequence == (sequence ?? 0) else { return false }
             session.setDisplay(displayID)
+            if let sequence { session.transport.stateLock.withLock { $0.viewFrames.arm(sequence) } }
             session.resumeScreen()
             return true
         }
@@ -451,7 +459,10 @@ final class MediaEngine {
     }
 
     func clipboardDisplay(_ id: String) -> CGDirectDisplayID? { sessions[id]?.displayID }
-    func clipboardReady(_ id: String) -> Bool { sessions[id]?.clipboardReady == true }
+    func clipboardReady(_ id: String, key: String) -> Bool {
+        guard let session = sessions[id], session.clipboardReady else { return false }
+        return session.view.acceptsClipboard(key, session: id)
+    }
 
     func notifyClipboardChange(_ frame: Data) {
         for session in sessions.values where session.clipboardReady { session.sendBinary(frame) }
@@ -538,7 +549,7 @@ private final class ActiveSession {
     var onCopyShortcut: (() -> Void)?
     var revokeClipboard: (() -> Void)?
     var clipboardReady: Bool {
-        guard !closed, connected, !waitingForScreen, capture.privacy?.inputPaused != true else { return false }
+        guard !closed, connected, !waitingForScreen, !view.pending, capture.privacy?.inputPaused != true else { return false }
         if let auth = directAccess?.authID { return manager?.lease(auth) != nil }
         return true
     }
@@ -552,6 +563,7 @@ private final class ActiveSession {
     private let streamID = UUID()
     private var connected = false
     private var captureStarted = false
+    fileprivate var view = ViewFence()
     private var waitingForScreen = false
     private var closed = false
     private var prepareTask: Task<Void, Error>?
@@ -667,6 +679,15 @@ private final class ActiveSession {
             guard !self.closed else { return }
             try await self.recreateCaptureStream()
         }
+    }
+
+    func replaceSource(displayID: CGDirectDisplayID, fps: Int?, showCursor: Bool?) async throws {
+        if let old = capture.detachStream() {
+            capture.removeOutput(from: old)
+            captureStarted = false
+            try await old.stopCapture()
+        }
+        try await startMissingStream(displayID: displayID, fps: fps, showCursor: showCursor)
     }
 
     func startMissingStream(displayID: CGDirectDisplayID, fps: Int?, showCursor: Bool?) async throws {
@@ -785,6 +806,24 @@ private final class ActiveSession {
         }
         transport.onDataChannelMessage = { [weak self] packet in
             guard let self, !self.closed else { return }
+            if packet == Self.requestKeyframe { self.capture.requestKeyframe(); return }
+            if packet == Self.pictureReady {
+                if !self.view.pending { self.capture.viewerHasPicture() }
+                return
+            }
+            if self.view.pending {
+                guard self.connected, !self.waitingForScreen, self.capture.privacy?.inputPaused != true else { return }
+                let current = self.view.sequence
+                let proof = self.transport.stateLock.withLock {
+                    $0.viewFrames.sequence == current ? $0.viewFrames.proof : nil
+                }
+                if self.view.acknowledge(packet, proof: proof) {
+                    self.capture.viewerHasPicture()
+                    self.sendMessage("view-open:\(self.view.sequence)")
+                }
+                return
+            }
+            guard let packet = self.view.input(packet) else { return }
             let request = packet.first == 0x09 ? BinaryInputFrame.appSwitch(packet) : nil
             let data = request?.key ?? packet
             if let first = data.first, first >= 0x01 && first <= 0x08 {
@@ -809,10 +848,6 @@ private final class ActiveSession {
                     let suffix = request.map { ":" + String($0.id) } ?? ""
                     self.sendMessage("app-switch-received" + suffix)
                 }
-            } else if data == Self.pictureReady {
-                self.capture.viewerHasPicture()
-            } else if data == Self.requestKeyframe {
-                self.capture.requestKeyframe()
             }
         }
     }

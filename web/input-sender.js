@@ -135,6 +135,15 @@ export function clearPendingWheel() {
 }
 
 export function inputSender(channel, mouseChannel) {
+  let view = 0;
+  function transmit(target, data) {
+    if (!view) return target.send(data);
+    const packet = new Uint8Array(5 + data.byteLength);
+    packet[0] = 10;
+    new DataView(packet.buffer).setUint32(1, view);
+    packet.set(data instanceof ArrayBuffer ? new Uint8Array(data) : data, 5);
+    target.send(packet.buffer);
+  }
   let pendingMove = null;
   let pendingWheel = null;
   let pointerSeq = 0;
@@ -258,7 +267,7 @@ export function inputSender(channel, mouseChannel) {
       if (target === mouseChannel) lastSendStart = performance.now();
       else lastRelSendStart = performance.now();
     }
-    target.send(moveBuf);
+    transmit(target, moveBuf);
     lastSentX = ux;
     lastSentY = uy;
     lastSentMods = mods;
@@ -306,7 +315,7 @@ export function inputSender(channel, mouseChannel) {
     buttonView.setUint16(3, ux, true);
     buttonView.setUint16(5, uy, true);
     buttonView.setUint32(7, nextPointerSeq(), true);
-    channel.send(buttonBuf);
+    transmit(channel, buttonBuf);
     lastSentX = ux;
     lastSentY = uy;
     lastSentMods = mods;
@@ -323,7 +332,7 @@ export function inputSender(channel, mouseChannel) {
     wheelView.setUint16(5, hasCoords ? toU16(event.y) : 0, true);
     wheelView.setFloat32(7, event.dx || 0, true);
     wheelView.setFloat32(11, event.dy || 0, true);
-    channel.send(wheelBuf);
+    transmit(channel, wheelBuf);
     if (hasCoords) {
       lastSentX = -1;
       lastSentY = -1;
@@ -339,7 +348,7 @@ export function inputSender(channel, mouseChannel) {
       packet.setUint8(0, 0x09);
       packet.setUint8(1, event.modifiers);
       packet.setUint32(2, event.switchId, true);
-      channel.send(packet.buffer);
+      transmit(channel, packet.buffer);
       return;
     }
     const { written } = textEncoder.encodeInto(event.code, keyBytes.subarray(4, 259));
@@ -348,7 +357,7 @@ export function inputSender(channel, mouseChannel) {
     keyBytes[1] = (event.modifiers || 0) & 0xff;
     keyBytes[2] = event.repeat ? 1 : 0;
     keyBytes[3] = written;
-    channel.send(keyBytes.subarray(0, 4 + written));
+    transmit(channel, keyBytes.subarray(0, 4 + written));
   }
   channel.bufferedAmountLowThreshold = 0;
   if (mouseChannel) mouseChannel.bufferedAmountLowThreshold = 0;
@@ -579,7 +588,7 @@ export function inputSender(channel, mouseChannel) {
       view.setUint16(3, hasPos ? toU16(event.x) : 0, true);
       view.setUint16(5, hasPos ? toU16(event.y) : 0, true);
       view.setFloat32(7, Number.isFinite(event.amount) ? event.amount : 0, true);
-      channel.send(buf);
+      transmit(channel, buf);
     } else if (event.type === 'text' && typeof event.text === 'string' && event.text.length > 0) {
       flushMoveReliable();
       flushWheel(true);
@@ -590,10 +599,17 @@ export function inputSender(channel, mouseChannel) {
         view.setUint8(0, BIN_TEXT);
         view.setUint16(1, encoded.byteLength, true);
         new Uint8Array(buf, 3).set(encoded);
-        channel.send(buf);
+        transmit(channel, buf);
       }
     }
     return true;
+  };
+  sender.selectView = sequence => {
+    cancelPending();
+    lastHoverEvent = null;
+    unreliableSinceBarrier = false;
+    lastSentX = lastSentY = lastSentMods = -1;
+    view = sequence;
   };
   sender.cancelPending = cancelPending;
   sender.clearPendingWheel = () => {

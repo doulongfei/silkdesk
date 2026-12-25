@@ -11,7 +11,8 @@ import (
 // must complete TLS over the approved return path. TCP does not expose the
 // receiving interface of individual packets here.
 type pathWrapper struct {
-	rules map[netip.Addr]tunnelRule
+	probes map[netip.Addr]*probeInlet
+	rules  map[netip.Addr]tunnelRule
 }
 
 func init() { caddy.RegisterModule(pathWrapper{}) }
@@ -20,13 +21,20 @@ func (pathWrapper) CaddyModule() caddy.ModuleInfo {
 		w := new(pathWrapper)
 		if g := gateway.Load(); g != nil {
 			w.rules = g.tunnels
+			w.probes = g.probes
 		}
 		return w
 	}}
 }
 
 func (w pathWrapper) WrapListener(l net.Listener) net.Listener {
-	return pathListener{l, w.rules}
+	checked := pathListener{l, w.rules}
+	if a, ok := l.Addr().(*net.TCPAddr); ok {
+		if p := w.probes[a.AddrPort().Addr().Unmap()]; p != nil && p.target.Port == a.Port {
+			return &probeListener{Listener: checked, inlet: p, real: make(chan acceptResult)}
+		}
+	}
+	return checked
 }
 
 type pathListener struct {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"net"
 	"net/netip"
@@ -114,11 +115,17 @@ func (s *supervisor) apply(next control.Listeners) control.Status {
 		go func() {
 			for {
 				host := next.Hostname
-				if _, vpn := s.active.tunnels[addr]; vpn {
+				var dial func(context.Context) (net.Conn, error)
+				if rule, vpn := s.active.tunnels[addr]; vpn {
+					if !tunnelActive(rule, addr) {
+						pending <- check{addr.String(), "interface"}
+						return
+					}
 					host = ""
+					dial = s.active.probes[addr].dial
 				}
-				reason := health.Check(root, addr, next.Port, host)
-				if reason != "tls-check" || time.Now().After(deadline) {
+				reason := health.Probe(root, addr, next.Port, host, dial)
+				if (reason != "tls-handshake" && reason != "tls-identity") || time.Now().After(deadline) {
 					pending <- check{addr.String(), reason}
 					return
 				}
@@ -140,6 +147,9 @@ func (s *supervisor) apply(next control.Listeners) control.Status {
 			if code == "backend" {
 				return fail(code)
 			}
+		}
+		for _, code := range result.Issues {
+			return fail(code)
 		}
 		return fail("tls-check")
 	}

@@ -24,8 +24,9 @@ struct PasteUpload: Sendable {
 extension HostController {
     func clipboardSession(_ req: HostRequest) throws -> String {
         if req.local && req.query["session"] == nil { return "local" }
-        guard let id = req.query["session"], !id.isEmpty,
-              media.clipboardReady(id), !media.privacy.inputPaused else {
+        guard let key = req.query["session"],
+              let id = key.split(separator: "~", maxSplits: 1).first.map(String.init), !id.isEmpty,
+              media.clipboardReady(id, key: key), !media.privacy.inputPaused else {
             throw PlatformError("Clipboard session unavailable.", status: 409)
         }
         try authorizeSessionAccess(req, sessionID: id)

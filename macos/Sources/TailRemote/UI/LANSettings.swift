@@ -125,7 +125,17 @@ final class LANNetworkCard {
                     }
                 }
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
-                    row(live.first { $0.ip == ip }?.name ?? "LAN", ip, reason == "bind" ? lanText("端口占用", "Port busy") : reason, .systemOrange)
+                    let hint: String
+                    switch reason {
+                    case "bind": hint = lanText("端口占用", "Port busy")
+                    case "interface": hint = lanText("核对隧道", "Check VPN")
+                    case "self-connect": hint = lanText("监听自检失败", "Listener failed")
+                    case "tls-handshake": hint = lanText("TLS 握手失败", "Handshake failed")
+                    case "tls-identity": hint = lanText("证书校验失败", "Certificate failed")
+                    case "backend": hint = lanText("服务无响应", "Service unavailable")
+                    default: hint = reason
+                    }
+                    row(live.first { $0.ip == ip }?.name ?? "LAN", ip, hint, .systemOrange)
                 }
                 for key in options.tunnelKeys.sorted() where !live.contains(where: { $0.network == key }) {
                     let parts = key.split(separator: " ")

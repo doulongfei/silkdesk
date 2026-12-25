@@ -289,7 +289,7 @@ export function installPanels({
         add.title = t('panel.addVirtualTitle');
         add.disabled = creatingVirtualDisplay;
         add.onclick = async () => {
-          if (creatingVirtualDisplay) return;
+          if (creatingVirtualDisplay || getCurrent()?.fast) return;
           clearDisplayError();
           creatingVirtualDisplay = true;
           add.disabled = true;

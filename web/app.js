@@ -172,7 +172,7 @@ function startViewer() {
 
   $('sound').onclick = async () => {
     const activeSession = getCurrent();
-    if (!prefs || !activeSession?.id) return;
+    if (!prefs || !activeSession?.id || viewGate.pending) return;
     const enable = !(prefs.audio && !video.muted);
     prefs.audio = enable;
     save();
@@ -184,6 +184,7 @@ function startViewer() {
     }
     const sound = $('sound');
     sound.title = t('toolbar.sound');
+    activeSession.changingAudio = true;
     const playing = video.play().then(() => null, (error) => error);
     try {
       if (!activeSession.audio) {
@@ -207,6 +208,7 @@ function startViewer() {
       refreshSound();
       sound.title = t('toolbar.unmute');
     } finally {
+      activeSession.changingAudio = false;
       if (getCurrent() === activeSession) sound.disabled = false;
       restoreStageFocus(sound);
     }
@@ -452,10 +454,18 @@ function startViewer() {
 
   async function selectDisplay(next, push, generation = beginSelection(), matchViewer = true) {
     if (!isSelectionCurrent(generation)) return;
+    const previous = getCurrent();
+    const candidate = push && matchViewer && previous?.viewReady && !next.isVirtual &&
+      host.fastDisplay === 1 && !directLock.shielded;
+    previous?.fast?.cancel();
     if (hasSelectedDisplay || viewGate.pending) {
       input?.releaseForView();
-      viewGate.begin(next.id, getCurrent());
-      session.stopSession({ replacing: true });
+      viewGate.begin(next.id, previous);
+      if (!candidate) session.stopSession({ replacing: true });
+      else {
+        previous.sendInput.cancelPending();
+        transfer?.resetSession?.({ displaySwitch: true });
+      }
     }
     await viewerHzReady;
     if (!isSelectionCurrent(generation)) return;
@@ -505,6 +515,36 @@ function startViewer() {
     overlay.refreshHud();
     hasSelectedDisplay = true;
     if (push) session.selectTab(display.id);
+    if (candidate && getCurrent() === previous) {
+      const banner = $('viewNotice');
+      const back = host.displays.find(d => d.id === previous.displayID);
+      const valid = () => isSelectionCurrent(generation) && display?.id === next.id;
+      if (session.switchView(previous, {
+        valid,
+        notice(state) {
+          banner.hidden = !state;
+          $('displayButton').setAttribute('aria-busy', String(!!state));
+          if (!state) {
+            $('viewRetry').onclick = $('viewBack').onclick = null;
+            return;
+          }
+          $('viewMessage').textContent = t('view.' + state);
+          $('viewRetry').hidden = state !== 'slow';
+          $('viewBack').hidden = state !== 'slow' || !back || back.id === display.id;
+          $('viewRetry').onclick = () => previous.fast?.retry();
+          $('viewBack').onclick = () => { if (valid() && back) void selectDisplay(back, true); };
+        },
+        confirm(sequence) {
+          // Discard gestures and delayed paste commands from the frozen picture.
+          input.releaseForView();
+          if (!valid() || previous.waitingForScreen || directLock.shielded ||
+              !viewGate.confirmSwitch(previous, getCurrent(), next.id, sequence)) return false;
+          localStorage.setItem('silkdesk.lastDisplay', next.id);
+          return true;
+        },
+      })) return;
+      session.stopSession({ replacing: true });
+    }
     await session.connect();
   }
 
@@ -512,7 +552,7 @@ function startViewer() {
     let gen;
     return coalesceRefresh(async () => {
       gen = selectionGeneration;
-      if (getCurrent() !== activeSession || viewGate.pending && activeSession.displayID !== display?.id) return null;
+      if (getCurrent() !== activeSession || viewGate.pending && !activeSession.fast && activeSession.displayID !== display?.id) return null;
       return api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) });
     }, async status => {
       if (!status || getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
@@ -535,6 +575,8 @@ function startViewer() {
       if (status.platform === 'macos' && status.privacyScreen) {
         input.releaseAll();
         transfer?.resetSession?.();
+        activeSession.fast?.cancel();
+        activeSession.fast = null;
         activeSession.waitingForScreen = true;
         video.style.visibility = 'hidden';
       } else {
@@ -623,6 +665,7 @@ function startViewer() {
     session.connect();
   };
   $('addVirtualButton').onclick = async () => {
+    if (getCurrent()?.fast) return;
     const button = $('addVirtualButton');
     button.disabled = true;
     const generation = beginSelection();
@@ -659,7 +702,11 @@ function startViewer() {
     zoom, getHost,
     onLocalPaste: (payload, plain = false) => input.keyCombo('MetaLeft', 'KeyV', { force: true, plain, payload }),
     getLoginID: () => directLock.loginID,
-    getCurrent: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen ? null : getCurrent(),
+    getCurrent: () => {
+      const active = getCurrent();
+      if (!active || viewGate.pending || directLock.shielded || active.waitingForScreen) return null;
+      return active.clipboardView ?? active;
+    },
     getDisplay,
     getHostName: () => host?.name || 'host',
     restoreStageFocus,
@@ -687,6 +734,7 @@ function startViewer() {
       } else if (keyboardPanel) $('keyboardButton').click();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
+    switchingView: () => viewGate.pending && !!getCurrent()?.fast && !directLock.shielded && !capture.inGap() && !getCurrent()?.waitingForScreen,
     inputPaused: () => viewGate.pending || directLock.shielded || getCurrent()?.waitingForScreen || capture.inGap(),
     send: sendControl,
     cancelPending: () => getCurrent()?.sendInput.cancelPending?.(),

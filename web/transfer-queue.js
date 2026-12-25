@@ -129,7 +129,14 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
   const queueListEl = $('transferQueueList');
   const queueToggleEl = $('transferQueueToggle');
 
-  if (queueToggleEl) {
+  if (queueEl && queueToggleEl) {
+    queueEl.addEventListener('showtasks', () => {
+      queueCollapsed = false;
+      queueEl.classList.remove('collapsed');
+      queueToggleEl.setAttribute('aria-expanded','true');
+      queueToggleEl.setAttribute('aria-label', t('transfer.collapse'));
+      queueToggleEl.focus({preventScroll:true});
+    });
     queueToggleEl.onclick = () => {
       queueCollapsed = !queueCollapsed;
       queueEl.classList.toggle('collapsed', queueCollapsed);
@@ -397,6 +404,14 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
   function renderQueue() {
     if (!queueEl || !queueListEl) return;
     const visible = [...tasks, ...jobs.filter((j) => j.showInQueue)];
+    const count = visible.filter(j => j.manager ? !['done','expired','invalid','cancelled'].includes(j.state)
+      : j.status === 'running' || j.status === 'committing').length;
+    const button = $('clipboardButton');
+    if (button?.dataset) {
+      if (count) button.dataset.tasks = count > 99 ? '99+' : String(count);
+      else delete button.dataset.tasks;
+      button.setAttribute('aria-label', t('clip.title') + (count ? ' · ' + t('ui.tasks') + ' ' + count : ''));
+    }
     if (visible.length === 0) {
       queueEl.hidden = true;
       if (rowNodes.size > 0) {
@@ -406,8 +421,7 @@ export function createTransferQueue(showTransferToast, commitDroppedFiles, getHo
       return;
     }
     queueEl.hidden = false;
-    const activeCount = visible.filter(j => j.manager ? !['done','expired','invalid'].includes(j.state)
-      : j.status === 'running' || j.status === 'committing').length;
+    const activeCount = count;
     const headerText = activeCount > 0
       ? t('transfer.queueTitle', { active: activeCount })
       : t('transfer.queueDone');

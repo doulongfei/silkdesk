@@ -199,7 +199,7 @@ export function initOverlay({
   let hudPath = '';
   let hudPathSession = null;
   let hudPathFetchedAt = 0;
-  const statsListeners = new Set();
+  const statsListeners = new Map();
   let latestStats = null;
   const weakNet = createWeakNetworkDetector();
   let weakNetSession = null;
@@ -236,8 +236,8 @@ export function initOverlay({
     completedUpdateVersion = null;
   };
 
-  const subscribeRtcStats = (listener) => {
-    statsListeners.add(listener);
+  const subscribeRtcStats = (listener, {localOnly = false} = {}) => {
+    statsListeners.set(listener, !localOnly);
     return () => statsListeners.delete(listener);
   };
 
@@ -247,7 +247,7 @@ export function initOverlay({
       : null;
 
   const notifyStats = (targetSession, report, error, sample) => {
-    for (const listener of statsListeners) {
+    for (const listener of statsListeners.keys()) {
       try {
         listener(targetSession, report, error, sample);
       } catch {}
@@ -318,6 +318,11 @@ export function initOverlay({
 
   function setRevealNetState(state) {
     const bar = $('revealBar');
+    const signal = $('networkButton');
+    if (signal) {
+      signal.dataset.net = state;
+      signal.title = t('ui.network');
+    }
     if (!bar) return;
     if (!state || state === 'ok') delete bar.dataset.net;
     else bar.dataset.net = state;
@@ -373,6 +378,10 @@ export function initOverlay({
       if (curSession !== weakNetSession) {
         weakNet.reset();
         weakNetSession = curSession;
+        hudPath = '';
+        hudPathSession = null;
+        setRevealRelayState('');
+        setRevealNetState('ok');
       }
       if (curSession.pc.connectionState === 'disconnected' || curSession.pc.connectionState === 'failed') {
         latestStats = null;
@@ -398,7 +407,7 @@ export function initOverlay({
       const abort = new AbortController();
       const timeout = setTimeout(() => abort.abort(), 850);
       try {
-        const inspect = getPrefs()?.hud || statsListeners.size > 0;
+        const inspect = getPrefs()?.hud || [...statsListeners.values()].some(Boolean);
         const nowMs = Date.now();
         const sampleHost = curSession.id && (inspect || hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000);
         const [report, sender] = await Promise.all([
@@ -457,7 +466,8 @@ export function initOverlay({
               : 'ok';
         setRevealNetState(barState);
         const signal = $('networkButton');
-        if (signal) signal.title = [getHost()?.name, formatNetworkPath(hudPath), rtt == null ? null : rtt + ' ms']
+        if (signal) signal.title = [t('ui.network'), formatNetworkPath(hudPath), rtt == null ? null : rtt + ' ms',
+          pktsDelta ? number(lossPct, 2) + '% ' + t('perf.loss') : null]
           .filter(Boolean).join(' · ') || t('perf.network');
         if (hasDelta && curSession.pc.connectionState === 'connected') {
           const prefs = getPrefs();

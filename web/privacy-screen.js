@@ -138,7 +138,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
   async function run(action) {
     const session = current();
     if (!session || !action || pending) return;
-    if (['disable', 'disconnect'].includes(action) && !window.confirm(t('shield.confirm.' + action))) return;
+    if (['disable', 'disconnect', 'lock'].includes(action) && !window.confirm(t('shield.confirm.' + action))) return;
     // Retire this viewer synchronously. The peer may close before HTTP returns,
     // and a lost response must never trigger an automatic reconnection.
     if (action === 'disconnect') {
@@ -173,7 +173,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     button.hidden = !getHost()?.privacyScreen;
     const powerButton = document.getElementById('disconnectViewer');
     if (powerButton) {
-      powerButton.hidden = button.hidden;
+      powerButton.hidden = !getHost()?.privacyScreen;
       powerButton.disabled = !current() || Boolean(pending);
     }
     button.disabled = !current();
@@ -182,7 +182,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     button.setAttribute('aria-label', text);
     button.querySelector('span').textContent = view.complete ? data.covered + '/' + data.total : '';
     if (!controls || !controls.status.isConnected) return;
-    const { status, details, toggle, hint, audio, lock, end } = controls;
+    const { status, details, toggle, hint, audio, lock } = controls;
     details.hidden = !screens.length || !['covering', 'protected'].includes(view.state);
     details.textContent = screens.filter(Boolean).map(d => {
       const size = d.width + '×' + d.height + (d.scale > 0 ? ' @' + d.scale + '×' : '');
@@ -196,7 +196,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     audio.disabled = !view.audio;
     lock.textContent = t(data?.systemLock === 'pending' ? 'shield.pending' : 'shield.macLock');
     lock.disabled = !view.canLock;
-    end.disabled = pending || !current();
+
     hint.textContent = data?.systemLock === 'unconfirmed' ? t('shield.lockFailed')
       : data?.muteWarning ? t('shield.muteWarning')
       : data?.sole === false ? t('shield.shared') : data?.automatic ? t('shield.auto') : t('shield.info');
@@ -208,7 +208,7 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
     if (!document.hidden && current()) void monitor.request();
   }
 
-  // Use the same confirmed, session-scoped disconnect as the privacy panel.
+  // Disconnect only this viewer, after confirmation.
   const endViewer = document.getElementById('disconnectViewer');
   if (endViewer) endViewer.onclick = () => run('disconnect');
   button.onclick = () => {
@@ -228,13 +228,9 @@ export function installPrivacy({ button, openPanel, closePanel, content, getHost
       audio: add('button', null, () => run(privacyView(data).audio)),
       lock: add('button', null, () => run('lock')),
       hint: add('small'),
-      end: add('button', 'shield.disconnect', () => run('disconnect')),
     };
     controls.status.setAttribute('role', 'status');
-    if (!$('lockDirect').hidden) {
-      const lockSession = add('button', 'lock.now', () => { closePanel(); $('lockDirect').click(); });
-      controls.lock.before(lockSession);
-    }
+    controls.lock.className = 'macLock';
     tick();
   };
   function recheck() {

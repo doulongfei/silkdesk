@@ -60,6 +60,7 @@ struct LoginSummary: Sendable {
     let device: String
     let peer: String
     let locked: Bool
+    let transfersSuspended: Bool
     let remaining: Int
     let grantID: UUID?
     let mode: TemporaryMode?

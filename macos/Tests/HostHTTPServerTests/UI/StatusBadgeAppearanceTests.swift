@@ -85,6 +85,18 @@ final class StatusBadgeAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testDirectStatusRequiresAtLeastOneUsableAddressForPartial() {
+        var down = makeReadyState(connections: 1)
+        down.gatewayIssues = ["100.90.118.57": "bind"]
+        XCTAssertEqual(down.directAvailability, .unavailable)
+        let lan = DirectNetworkInterface(name: "en0", address: "192.168.1.10", label: "LAN", httpsPort: 7445)
+        var healthy = makeReadyState(connections: 0, interfaces: [lan])
+        XCTAssertEqual(healthy.directAvailability, .ready)
+        healthy.gatewayIssues = down.gatewayIssues
+        XCTAssertEqual(healthy.directAvailability, .partial)
+    }
+
+    @MainActor
     func testPreferencesKeepFixedGeometryAcrossAllSections() throws {
         _ = NSApplication.shared
         let model = HubViewModel(host: HostController(), onSyncTailnet: { $0() },

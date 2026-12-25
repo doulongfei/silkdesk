@@ -293,6 +293,7 @@ final class DirectSessionManager: @unchecked Sendable {
             let now = clock()
             return sessions.values.map {
                 LoginSummary(id: $0.managementID, kind: $0.kind, device: $0.device, peer: $0.peer, locked: $0.locked,
+                             transfersSuspended: $0.locked && ($0.suspendTransfers || $0.kind != .fixed),
                              remaining: seconds(until: $0.expiry, now: now), grantID: $0.grant?.id,
                              mode: $0.grant?.mode, reconnecting: $0.disconnected != nil || $0.seen.advanced(by: .seconds(20)) < now,
                              streaming: !$0.streams.isEmpty)

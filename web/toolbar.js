@@ -25,6 +25,20 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     const saved = JSON.parse(storage.getItem('silkdesk.toolbar'));
     position = placement(saved.edge, saved.pos);
   } catch {}
+  const quickKeys = byId('quickKeys');
+  quickKeys.checked = storage.getItem('silkdesk.quickKeys') !== 'off';
+  function syncQuickKeys() {
+    byId('quickKeysOption').hidden = byId('remoteApp').hidden;
+    for (const id of ['remoteEsc','remoteApp']) byId(id).style.display = quickKeys.checked ? '' : 'none';
+    const quick = byId('wakeTools').parentElement;
+    const empty = !Array.from(quick.querySelectorAll('button')).some(b => !b.hidden && b.style.display !== 'none');
+    if (quick.hidden !== empty) quick.hidden = empty;
+  }
+  quickKeys.onchange = () => {
+    storage.setItem('silkdesk.quickKeys',quickKeys.checked ? 'on' : 'off');
+    syncQuickKeys();
+    layout();
+  };
   theme.value = storage.getItem('silkdesk.appearance') || 'system';
   if (!theme.value) theme.value = 'system';
   function appearance() {
@@ -61,7 +75,8 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     place(toolbar, left, upper);
     for (const box of [menu, panel]) {
       if (box.hidden || !box.offsetWidth) continue;
-      const anchor = (box === menu ? more : toolbar.querySelector('[aria-expanded=true]')) || toolbar;
+      const anchor = (box === menu || menu.querySelector('[aria-expanded=true]') ? more :
+        toolbar.querySelector('[aria-expanded=true]')) || toolbar;
       const rect = anchor.getBoundingClientRect();
       box.style.maxHeight = Math.max(80,b-top-16-(side ? 0 : dy+th))+'px';
       box.style.maxWidth = Math.max(120,r-l-16-(side ? tw+handle.offsetWidth+6 : 0))+'px';
@@ -93,9 +108,13 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     hold();
     more.setAttribute('aria-expanded','true');
     menu.hidden = false;
-    menu.querySelector('button:not([hidden])').focus({preventScroll:true});
+    syncQuickKeys();
+    Array.from(menu.querySelectorAll('button:not([hidden])')).find(b => b.offsetWidth && !b.disabled)?.focus({preventScroll:true});
     layout();
   }
+  new MutationObserver(syncQuickKeys).observe(byId('wakeTools').parentElement, {
+    subtree:true, attributes:true, attributeFilter:['hidden']
+  });
   more.onclick = toggleMenu;
   toolbar.addEventListener('wheel', e => {
     if (vertical(position.edge) || toolbar.scrollWidth <= toolbar.clientWidth || !e.deltaY) return;
@@ -110,7 +129,7 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
     if (!button) return;
     if (button.id === 'resetDock' || button.dataset.edge) save(placement(button.dataset.edge, .5));
     closeMenu();
-    if (!document.querySelector('dialog:modal') && byId('connection').hidden) stage.focus({preventScroll:true});
+    if (!panel.open && !document.querySelector('dialog:modal') && byId('connection').hidden) stage.focus({preventScroll:true});
   };
   document.addEventListener('pointerdown', e => {
     hideTip();
@@ -134,7 +153,7 @@ export function installToolbar({ toolbar, panel, stage, storage, t, toggle, clos
       tip.hidden = false;
       place(tip,clamp(rect.left+(rect.width-tip.offsetWidth)/2,6,innerWidth-tip.offsetWidth-6),
         rect.bottom+46<innerHeight ? rect.bottom+8 : rect.top-tip.offsetHeight-8);
-    },280);
+    },350);
   }
   toolbar.addEventListener('pointerover',tooltip);
   toolbar.addEventListener('focusin',tooltip);

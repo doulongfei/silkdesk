@@ -12,7 +12,13 @@ final class AppLanguage {
         }
     }
 
-    private init() {}
+    static let key = "SilkDesk.Language"
+    static let choices = ["", "zh-Hans", "zh-Hant", "en", "ja", "ko", "de", "fr", "es", "pt"]
+    private init() {
+        if let value = UserDefaults.standard.string(forKey: Self.key), !value.isEmpty, Self.choices.contains(value) {
+            overrideCode = value
+        }
+    }
 
     nonisolated static func resolveSystem(_ preferredLanguages: [String] = Locale.preferredLanguages) -> String {
         for raw in preferredLanguages {

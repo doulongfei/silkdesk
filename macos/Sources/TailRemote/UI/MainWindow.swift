@@ -36,8 +36,10 @@ final class HubViewController: NSViewController {
     private let approvalButton = ModernButton(variant: .secondary, compact: true)
     private var approvalRow: NSStackView!
     private let networkCard = LANNetworkCard()
+    private let permissionButton = ModernButton(variant: .secondary, compact: true, leadingSymbol: "checkmark.shield")
     private let settingsButton = ModernButton(variant: .icon, compact: true, leadingSymbol: "gearshape")
     private var preferencesWindow: NSPanel?
+    private let settingsScroll = NSScrollView()
     private var selectedSettings = 0
     private let sections = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
     private let options = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 12)
@@ -241,8 +243,6 @@ final class HubViewController: NSViewController {
             cb.setContentCompressionResistancePriority(.init(480), for: .horizontal)
         }
 
-        let permissionButton = ModernButton(variant: .secondary, compact: true, leadingSymbol: "checkmark.shield")
-        permissionButton.configure(title: lanText("系统权限", "Permissions"), leadingSymbol: "checkmark.shield")
         permissionButton.onClick = { [weak self] in
             self?.selectedSettings = 5
             self?.showPreferences()
@@ -277,7 +277,10 @@ final class HubViewController: NSViewController {
         tailscaleCard.onCopyErrorForAI = { [weak self] in self?.model.copyTroubleshootingForAI(.tailscale) }
 
         directCard.onToggleEnabled = { [weak self] in self?.model.setDirectEnabled($0) }
-        directCard.onManage = { [weak self] in self?.model.host.lanMenu?.configureGateway() }
+        directCard.issues.addArrangedSubview(networkCard.rows)
+        directCard.issues.addArrangedSubview(networkCard.retry)
+        directCard.onManage = { [weak self] in self?.showPreferences(section: 1) }
+        networkCard.privacy.onClick = { [weak self] in self?.showPreferences(section: 4) }
         directCard.vpnPolicy = { [weak self] address in
             guard let entry = self?.model.host.lanMenu?.coordinator.status?.plan.addresses.first(where: {
                 $0.ip == address && $0.isVPN
@@ -323,11 +326,12 @@ final class HubViewController: NSViewController {
 
         // Titlebar tabs & right controls
         let tsActive = state.remoteURL != nil && state.networkError == nil
-        let dnActive = state.directEnabled && state.directError == nil
+        let dnActive = state.directAvailability == .ready || state.directAvailability == .partial
         tailscaleTabBtn.update(selected: state.shareTab == .tailscale, active: tsActive)
         directTabBtn.update(selected: state.shareTab == .direct, active: dnActive)
         titlebarTabsContainer.isHidden = false
 
+        // The title bar describes the host. Tab dots describe each access path.
         let online = tsActive || dnActive
         let ready = online && permissionsReady
         statusLabel.stringValue = !online
@@ -337,10 +341,11 @@ final class HubViewController: NSViewController {
                 : (state.connections > 0
                     ? lang.t("status.connected", ["count": "\(state.connections)"])
                     : lang.t("status.ready")))
-        let partial = permissionsReady && state.shareTab == .direct && !state.gatewayIssues.isEmpty
+        let partial = permissionsReady && (state.directAvailability == .partial ||
+            (tsActive && state.directAvailability == .unavailable))
         if partial { statusLabel.stringValue = lanText("部分可用", "Partial") }
         let statusColor: NSColor = ready && !partial ? .systemGreen : .systemOrange
-        statusLabel.textColor = ready ? .labelColor : .systemOrange
+        statusLabel.textColor = .labelColor
         statusDot.style = .fill(statusColor)
         statusPill.style = .fill(statusColor, alpha: 0.11)
 
@@ -348,6 +353,7 @@ final class HubViewController: NSViewController {
         shareTitleLabel.stringValue = state.shareTab == .direct ? "SilkDesk" : lang.t("share.title")
         shareTitleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         shareTitleLabel.textColor = .labelColor
+        permissionButton.configure(title: lanText("系统权限", "Permissions"), leadingSymbol: "checkmark.shield")
         settingsButton.toolTip = lanText("设置", "Settings")
         settingsButton.customAccessibilityLabel = lanText("设置", "Settings")
         if state.shareTab != .direct || !permissionsReady { directCard.hideQR() }
@@ -375,14 +381,16 @@ final class HubViewController: NSViewController {
                 directCard.closePortPopover()
                 tailscaleCard.update(state: state, lang: lang)
             } else {
+                networkCard.update(state, host: model.host)
+                directCard.issues.isHidden = networkCard.rows.isHidden && networkCard.retry.isHidden
                 directCard.update(state: state, lang: lang)
             }
         }
 
         let directPage = state.shareTab == .direct
-        networkCard.view.isHidden = !directPage
+        networkCard.view.isHidden = !directPage || !permissionsReady
         devicesSection.isHidden = directPage
-        if directPage { networkCard.update(state, host: model.host) }
+
 
         // Devices section
         devicesTitleLabel.stringValue = lang.t("devices.title")
@@ -693,7 +701,10 @@ extension HubViewController {
         static let textWidth = size.width - sidebar - 3 * gap - 2 * inset
     }
 
-    func showPreferences() {
+    func showSessions() { lanSettings.manageSessions() }
+
+    func showPreferences(section: Int? = nil) {
+        if let section, (0...6).contains(section) { selectedSettings = section }
         if preferencesWindow == nil {
             let size = PreferencesLayout.size
             let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -711,7 +722,17 @@ extension HubViewController {
             let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: false)
             root.addSubview(sections)
             root.addSubview(card)
-            card.addSubview(options)
+            settingsScroll.translatesAutoresizingMaskIntoConstraints = false
+            settingsScroll.drawsBackground = false
+            settingsScroll.hasVerticalScroller = true
+            settingsScroll.autohidesScrollers = true
+            settingsScroll.scrollerStyle = .overlay
+            card.addSubview(settingsScroll)
+            settingsScroll.pinEdges(to: card, inset: 6)
+            let doc = ThemedView(flipped: true)
+            settingsScroll.documentView = doc
+            doc.addSubview(options)
+            options.pinEdges(to: doc, inset: inset - 6)
             NSLayoutConstraint.activate([
                 root.widthAnchor.constraint(equalToConstant: size.width),
                 root.heightAnchor.constraint(equalToConstant: size.height),
@@ -722,14 +743,13 @@ extension HubViewController {
                 card.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -gap),
                 card.topAnchor.constraint(equalTo: root.topAnchor, constant: 16),
                 card.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
-                options.topAnchor.constraint(equalTo: card.topAnchor, constant: 18),
-                options.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: inset),
-                options.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -inset)
+                doc.widthAnchor.constraint(equalTo: settingsScroll.contentView.widthAnchor)
             ])
             preferencesWindow = panel
             panel.center()
         }
         refreshPreferences()
+        settingsScroll.documentView?.scroll(.zero)
         applyAppearance()
         preferencesWindow?.makeKeyAndOrderFront(nil)
     }
@@ -754,6 +774,7 @@ extension HubViewController {
             choice.onClick = { [weak self] in
                 self?.selectedSettings = i
                 self?.refreshPreferences()
+                self?.settingsScroll.documentView?.scroll(.zero)
             }
             choice.setContentHuggingPriority(.defaultLow, for: .horizontal)
             sections.addArrangedSubview(choice)
@@ -788,6 +809,12 @@ extension HubViewController {
                                                 trackingMode: .selectOne, target: self, action: #selector(setAppearance(_:)))
             appearance.selectedSegment = ["system", "light", "dark"].firstIndex(of: UserDefaults.standard.string(forKey: appearanceKey) ?? "") ?? 0
             options.addArrangedSubview(appearance)
+            let lang = NSPopUpButton(frame: .zero, pullsDown: false)
+            lang.addItems(withTitles: [lanText("语言 · 跟随系统", "Language · System"), "简体中文", "繁體中文", "English", "日本語", "한국어", "Deutsch", "Français", "Español", "Português"])
+            lang.selectItem(at: AppLanguage.choices.firstIndex(of: AppLanguage.shared.overrideCode ?? "") ?? 0)
+            lang.target = self
+            lang.action = #selector(setLanguage(_:))
+            options.addArrangedSubview(lang)
             for box in [launchAtLoginCheckbox, remoteUnlockCheckbox] {
                 options.addArrangedSubview(box)
             }
@@ -797,21 +824,65 @@ extension HubViewController {
                 $0.model.host.lanMenu?.configureGateway()
             }
             if !state.directEnabled { note(lanText("请先开启直连网络。", "Enable direct access first.")) }
-            for item in state.directInterfaces.prefix(4) where state.directEnabled {
+            for item in state.directInterfaces where state.directEnabled {
                 note(item.name + "   " + item.base(port: state.directPort))
             }
+            if state.directEnabled {
+                if let config = state.gatewayOptions {
+                    note((config.only ? lanText("仅 HTTPS", "HTTPS only") : "HTTPS + HTTP") + " · " + String(config.port))
+                    for (ip, issue) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
+                        note(ip + " · " + LANNetworkCard.reason(issue))
+                    }
+                    action(lanText("重启并校验 HTTPS", "Restart and verify HTTPS"), "arrow.clockwise") { $0.model.host.lanMenu?.restartGateway() }
+                    action(lanText("高级 · 恢复兼容模式…", "Advanced · Restore legacy access…"), "exclamationmark.triangle") { $0.model.host.lanMenu?.resumeLegacy() }
+                } else if GatewayViewModel.usingGateway {
+                    note(lanText("无法读取自动 HTTPS 配置，已阻止回退到 HTTP。请重新配置或手动恢复。", "Cannot read automatic HTTPS settings. HTTP fallback is blocked. Reconfigure or explicitly restore legacy access."))
+                    action(lanText("恢复兼容模式…", "Restore legacy access…"), "exclamationmark.triangle") { $0.model.host.lanMenu?.resumeLegacy() }
+                } else {
+                    note(lanText("兼容模式 · HTTP 端口 ", "Legacy access · HTTP port ") + String(state.directPort))
+                    if LANHTTPS.saved != nil {
+                        action(lanText("关闭手动 HTTPS…", "Disable manual HTTPS…"), "exclamationmark.triangle") { $0.model.host.lanMenu?.disable() }
+                    }
+                }
+            }
         case 2:
+            let idle = state.idle.minutes == 0 ? lanText("关闭", "Off") : String(state.idle.minutes) + lanText(" 分钟", " min")
+            note(lanText("空闲锁定 · ", "Idle lock · ") + idle + lanText("　访客重连 · ", "   Guest reconnect · ") + String(state.idle.grace) + " s")
             action(lanText("固定码", "Fixed code"), "key") { $0.lanSettings.editCode() }
             action(lanText("临时授权码", "Temporary code"), "number") { $0.lanSettings.editTemporary() }
             action(lanText("空闲锁定", "Idle lock"), "timer") { $0.lanSettings.editIdle() }
             action(lanText("会话管理", "Sessions"), "desktopcomputer") { $0.lanSettings.manageSessions() }
         case 3:
-            note(lanText("查看证书指纹、导出根证书或管理备份。", "Inspect the fingerprint, export the root or manage backups."))
-            action(lanText("证书管理", "Certificates"), "doc.badge.gearshape") { $0.model.host.lanMenu?.showCertificate() }
+            if let config = state.gatewayOptions {
+                note("SHA-256 · " + LANHTTPSMenu.fingerprint(config))
+                note(lanText("到期时间（UTC）  ", "Expires (UTC)  ") + (model.host.lanMenu?.coordinator.status?.expires ?? "—"))
+                action(lanText("校验、导出与恢复…", "Verify, export & recover…"), "doc.badge.gearshape") { $0.model.host.lanMenu?.showCertificate() }
+            } else if GatewayViewModel.usingGateway {
+                note(lanText("自动 HTTPS 配置异常。请先在网络设置中恢复。", "Automatic HTTPS needs attention in Network settings."))
+                action(lanText("网络设置", "Network settings"), "network") { $0.showPreferences(section: 1) }
+            } else {
+                if !state.directEnabled { note(lanText("请先开启直连网络。", "Enable direct access first.")) }
+                if state.manualPort != nil {
+                    action(lanText("导出公有证书", "Export public certificate"), "square.and.arrow.up") { $0.model.host.lanMenu?.showCertificate() }
+                } else {
+                    action(lanText("配置自动 HTTPS", "Configure automatic HTTPS"), "network", enabled: state.directEnabled) { $0.model.host.lanMenu?.configureGateway() }
+                }
+                note(lanText("高级 · 手动 HTTPS", "Advanced · Manual HTTPS"))
+                action(lanText("生成局域网证书…", "Create LAN certificate…"), "doc.badge.plus", enabled: state.directEnabled) { $0.model.host.lanMenu?.create() }
+                action(lanText("导入 PKCS#12…", "Import PKCS#12…"), "square.and.arrow.down", enabled: state.directEnabled) { $0.model.host.lanMenu?.importIdentity() }
+            }
         case 4:
             note(model.host.media.privacy.statusTitle)
-            action(lanText("隐私屏设置", "Privacy settings"), "eye.slash") { controller in
+            let prefs = state.privacyPreferences
+            for (title, flag) in [(lanText("允许远程遮挡", "Allow remote cover"), prefs.allowed),
+                                  (lanText("连接时自动开启", "Automatic cover"), prefs.allowed && prefs.automatic),
+                                  (lanText("锁定后保留遮罩", "Keep cover on viewer lock"), prefs.allowed && prefs.holdWhileLocked),
+                                  (lanText("受保护会话结束时锁定 Mac", "Lock Mac after protected sessions"), prefs.allowed && prefs.lockOnEnd)] {
+                note(title + " · " + (flag ? lanText("开", "On") : lanText("关", "Off")))
+            }
+            action(lanText("编辑策略与遮罩图片…", "Edit policy & cover image…"), "eye.slash") { controller in
                 PrivacySettings(controller.model.host.media.privacy).present()
+                controller.model.refreshLocal()
                 controller.render(controller.model.makeState(), force: true)
             }
             note(lanText("本机按 Control + Option + Shift + P 可断开远程连接并锁屏。",
@@ -820,6 +891,10 @@ extension HubViewController {
             let ready = lanText("已授权", "Allowed"), missing = lanText("需核对", "Check")
             note(lanText("屏幕录制", "Screen Recording") + " · " + (state.screenRecording ? ready : missing))
             note(lanText("辅助功能", "Accessibility") + " · " + (state.accessibility ? ready : missing))
+            let off = lanText("已关闭", "Off")
+            let pending = lanText("待批准", "Pending")
+            note(lanText("开机自启", "Open at login") + " · " + (state.loginApproval ? pending : (state.launchAtLogin ? ready : off)))
+            note(lanText("锁屏输入", "Lock Screen input") + " · " + (state.daemonApproval ? pending : (state.lockScreenAccess ? ready : off)))
             action(lanText("重新检查", "Check again"), "arrow.clockwise") { $0.model.recheckPermissions() }
             action(lanText("系统登录项与后台服务", "Login items & background services"), "gearshape") { $0.model.openServiceApprovals() }
         default:
@@ -829,6 +904,13 @@ extension HubViewController {
                 if let url = URL(string: "https://silkdesk.doufei.eu.org/") { NSWorkspace.shared.open(url) }
             }
         }
+    }
+
+    @objc private func setLanguage(_ sender: NSPopUpButton) {
+        guard AppLanguage.choices.indices.contains(sender.indexOfSelectedItem) else { return }
+        let value = AppLanguage.choices[sender.indexOfSelectedItem]
+        UserDefaults.standard.set(value, forKey: AppLanguage.key)
+        AppLanguage.shared.overrideCode = value.isEmpty ? nil : value
     }
 
     @objc private func setAppearance(_ sender: NSSegmentedControl) {

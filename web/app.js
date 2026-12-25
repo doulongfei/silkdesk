@@ -16,6 +16,7 @@ import { createZoom, createDesktopView } from './zoom.js';
 import { installInput } from './input.js';
 import { installTransfer } from './transfer.js';
 import { installMobileUI } from './mobile-ui.js';
+import { canSwapCtrlCmd } from './input.js';
 import { installPanels } from './panels.js';
 import { $, initOverlay } from './overlay.js';
 import { codecName, initSession } from './session.js';
@@ -131,6 +132,11 @@ function startViewer() {
     else el.textContent = text;
   };
 
+  function updateHost(status) {
+    host = status;
+    $('wakeTools').hidden = !host?.wakeablePeers?.some(peer => peer?.mac);
+  }
+
   function refreshBadges() {
     if (!display || !prefs) return;
     const isWin = host?.platform === 'windows';
@@ -140,9 +146,9 @@ function startViewer() {
     const mismatch = !phoneViewer && (curW !== target.width || curH !== target.height);
     $('displayMismatchDot').hidden = !mismatch;
     setLabel('qualityButton', prefs.lan ? t('panel.lan') : prefs.dataSaver ? t('panel.dataSaver') : t('panel.auto'));
-    $('qualityButton').title = t('toolbar.streamTitle');
+    $('qualityButton').title = t('ui.quality');
     $('remoteEsc').hidden = touchViewer || host?.platform !== 'macos';
-    $('keyboardButton').hidden = $('remoteEsc').hidden;
+    $('keyboardButton').hidden = $('remoteEsc').hidden && host?.platform !== 'windows' && !canSwapCtrlCmd(host?.platform, touchViewer);
     $('clipboardButton').hidden = $('remoteEsc').hidden;
     $('remoteApp').hidden = $('remoteEsc').hidden;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + capture.status());
@@ -406,7 +412,7 @@ function startViewer() {
     try {
       const status = await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
-      host = status;
+      updateHost(status);
       directLock.sync(status.directLock === true, status.directLoginID);
       transfer?.setLocked(false);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
@@ -554,7 +560,7 @@ function startViewer() {
       return api('/api/status', 'GET', undefined, { signal: AbortSignal.timeout(4500) });
     }, async status => {
       if (!status || getCurrent() !== activeSession || !isSelectionCurrent(gen)) return;
-      host = status;
+      updateHost(status);
       $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
       const next = status.displays.find(d => d.id === display?.id);
       const target = next || status.displays.find(d => d.primary) || status.displays[0];
@@ -729,7 +735,7 @@ function startViewer() {
       else if (toggle) {
         if (isOsFullscreen()) transfer.showToast(t(client.nativeMessage), 4000);
         else void capture.toggle();
-      } else if (keyboardPanel) $('keyboardButton').click();
+      } else if (keyboardPanel) panels.openKeyboardPanel();
       else if (target.id !== getDisplay()?.id) selectDisplay(target, true);
     },
     switchingView: () => viewGate.pending && !!getCurrent()?.fast && !directLock.shielded && !capture.inGap() && !getCurrent()?.waitingForScreen,
@@ -750,7 +756,7 @@ function startViewer() {
     input,
     getHost,
     setHost: (next) => {
-      host = next;
+      updateHost(next);
       $('viewerBindings')?.dispatchEvent(new Event('displaychange'));
     },
     getDisplay,

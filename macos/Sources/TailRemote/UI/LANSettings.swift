@@ -21,86 +21,41 @@ enum LANNames {
 /// The app's existing coordinator is the single writer for network settings.
 @MainActor
 final class LANNetworkCard: NSObject {
-    private let automatic = NSSwitch()
     let view = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 8)
-    private let mode = ModernButton(variant: .secondary, compact: true)
-    private let privacy = ModernButton(variant: .secondary, compact: true)
-    private let certificate = ModernButton(variant: .secondary, compact: true)
-    private let retry = ModernButton(variant: .secondary, compact: true)
-    private let rows = NSStackView()
+    let rows = NSStackView()
+    let privacy = ModernButton(variant: .secondary, compact: true)
+    let retry = ModernButton(variant: .secondary, compact: true)
     private weak var host: HostController?
 
     override init() {
         super.init()
-        automatic.controlSize = .small
-        automatic.target = self
-        automatic.action = #selector(changeAutomatic)
-        let card = HubTheme.makeCard(cornerRadius: 14, hasShadow: false)
-        let top = HubTheme.makeStack([HubTheme.makeSymbolView("checkmark.shield", size: 17, tint: .systemBlue),
-                                     mode, HubTheme.makeSpacer(), retry], orientation: .horizontal, alignment: .centerY, spacing: 8)
-        let cert = HubTheme.makeStack([HubTheme.makeSymbolView("eye.slash", size: 17, tint: .systemTeal),
-                                      privacy, HubTheme.makeSpacer(), certificate], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        rows.translatesAutoresizingMaskIntoConstraints = false
         rows.orientation = .vertical
         rows.alignment = .leading
         rows.spacing = 10
-        let explanation = HubTheme.makeLabel(lanText("连接时自动开启隐私屏", "Automatically cover displays on connection"), size: 12.5)
-        automatic.setAccessibilityLabel(explanation.stringValue)
-        let automaticRow = HubTheme.makeStack([explanation, HubTheme.makeSpacer(), automatic],
-                                               orientation: .horizontal, alignment: .centerY)
-        let stack = HubTheme.makeStack([top, rows, HubTheme.makeDivider(), cert, automaticRow],
-                                       orientation: .vertical, alignment: .width, spacing: 10)
-        card.addSubview(stack)
-        stack.pinEdges(to: card, horizontal: 16, vertical: 12)
-        view.addArrangedSubview(card)
-        mode.onClick = { [weak self] in self?.host?.lanMenu?.configureGateway() }
-        retry.onClick = { [weak self] in self?.host?.lanMenu?.coordinator.restart() }
-        privacy.onClick = { [weak self] in
-            guard let host = self?.host else { return }
-            PrivacySettings(host.media.privacy).present()
-            self?.updatePrivacy(host)
-        }
-        certificate.onClick = { [weak self] in self?.host?.lanMenu?.showCertificate() }
+        view.addArrangedSubview(privacy)
+        retry.onClick = { [weak self] in self?.host?.lanMenu?.restartGateway() }
     }
 
-    @objc private func changeAutomatic() {
-        guard let host else { return }
-        var saved = PrivacyPreferences.read()
-        if saved.allowed {
-            saved.automatic = automatic.state == .on
-            host.media.privacy.configure(saved)
+    static func reason(_ reason: String) -> String {
+        switch reason {
+        case "bind": return lanText("端口占用", "Port busy")
+        case "interface": return lanText("核对隧道", "Check VPN")
+        case "self-connect": return lanText("监听自检失败", "Listener failed")
+        case "tls-handshake": return lanText("TLS 握手失败", "Handshake failed")
+        case "tls-identity": return lanText("证书校验失败", "Certificate failed")
+        case "backend": return lanText("服务无响应", "Service unavailable")
+        default: return reason
         }
-        updatePrivacy(host)
-    }
-
-    private func updatePrivacy(_ host: HostController) {
-        let prefs = PrivacyPreferences.read()
-        automatic.state = prefs.allowed && prefs.automatic ? .on : .off
-        automatic.isEnabled = prefs.allowed
-        automatic.toolTip = lanText("关闭自动开启不会撤销当前遮挡。", "Turning off automatic cover keeps existing protection.")
-        privacy.configure(title: host.media.privacy.statusTitle, leadingSymbol: "eye.slash", trailingSymbol: "chevron.right")
     }
 
     func update(_ state: HubState, host: HostController) {
-        updatePrivacy(host)
         self.host = host
+        privacy.configure(title: host.media.privacy.statusTitle, leadingSymbol: "eye.slash", trailingSymbol: "chevron.right")
         let options = state.gatewayOptions
         let gateway = host.lanMenu?.coordinator
-        let manual = state.manualPort
-        var title = "HTTP :\(state.directPort)"
-        if let options {
-            title = options.only ? lanText("仅 HTTPS", "HTTPS only") + " · \(options.port)" : "HTTPS :\(options.port)  +  " + title
-        } else if GatewayViewModel.usingGateway {
-            title = lanText("HTTPS 待配置", "Review HTTPS")
-        } else if let manual {
-            title = "HTTPS :\(manual)  +  " + title
-        }
-        mode.configure(title: title, trailingSymbol: "chevron.right")
-        mode.isEnabled = state.directEnabled
         retry.configure(title: lanText("修复 HTTPS", "Repair HTTPS"), leadingSymbol: "arrow.clockwise")
         retry.isHidden = options == nil || !state.directEnabled || (state.directError == nil && state.gatewayIssues.isEmpty)
-        certificate.configure(title: options == nil && manual != nil ? lanText("导出手动证书", "Export manual certificate") :
-            lanText("证书管理", "Certificates"), trailingSymbol: "chevron.right")
-        certificate.isEnabled = true
         rows.isHidden = false
         for row in rows.arrangedSubviews { rows.removeArrangedSubview(row); row.removeFromSuperview() }
         if GatewayViewModel.usingGateway, let error = gateway?.lastError {
@@ -135,16 +90,7 @@ final class LANNetworkCard: NSObject {
                     }
                 }
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
-                    let hint: String
-                    switch reason {
-                    case "bind": hint = lanText("端口占用", "Port busy")
-                    case "interface": hint = lanText("核对隧道", "Check VPN")
-                    case "self-connect": hint = lanText("监听自检失败", "Listener failed")
-                    case "tls-handshake": hint = lanText("TLS 握手失败", "Handshake failed")
-                    case "tls-identity": hint = lanText("证书校验失败", "Certificate failed")
-                    case "backend": hint = lanText("服务无响应", "Service unavailable")
-                    default: hint = reason
-                    }
+                    let hint = Self.reason(reason)
                     row(live.first { $0.ip == ip }?.name ?? "LAN", ip, hint, .systemOrange)
                 }
                 for key in options.tunnelKeys.sorted() where !live.contains(where: { $0.network == key }) {
@@ -158,10 +104,6 @@ final class LANNetworkCard: NSObject {
                     row(fields.first.map(String.init) ?? "LAN", fields.dropFirst().first.map(String.init) ?? "", lanText("离线", "Offline"), .secondaryLabelColor)
                 }
             }
-        }
-        if rows.arrangedSubviews.isEmpty && state.directInterfaces.isEmpty {
-            rows.addArrangedSubview(HubTheme.makeLabel(state.directEnabled ? lanText("暂无可用地址", "No address available") :
-                lanText("请先开启直连网络", "Enable Direct Network first"), size: 12, color: .secondaryLabelColor))
         }
         rows.isHidden = rows.arrangedSubviews.isEmpty
     }
@@ -188,12 +130,9 @@ final class LANSettings: NSObject {
         super.init()
         method.target = self
         method.action = #selector(toggleMethod)
-        generate.title = lanText("重新生成", "Regenerate")
         generate.bezelStyle = .rounded
         generate.target = self
         generate.action = #selector(randomize)
-        first.placeholderString = lanText("新授权码", "New passcode")
-        confirm.placeholderString = lanText("确认授权码", "Confirm passcode")
         generated.font = .monospacedSystemFont(ofSize: 16, weight: .medium)
         generated.isSelectable = true
         error.textColor = .systemOrange
@@ -231,6 +170,11 @@ final class LANSettings: NSObject {
     }
 
     func editCode() {
+        method.setLabel(lanText("随机生成", "Random"), forSegment: 0)
+        method.setLabel(lanText("手动设置", "Custom"), forSegment: 1)
+        confirm.placeholderString = lanText("确认授权码", "Confirm passcode")
+        first.placeholderString = lanText("新授权码", "New passcode")
+        generate.title = lanText("重新生成", "Regenerate")
         guard !saving else { return }
         let alert = NSAlert()
         let secure = GatewayOptions.saved?.only == true
@@ -357,7 +301,7 @@ final class LANSettings: NSObject {
     func editIdle() {
         let alert = NSAlert()
         alert.messageText = lanText("空闲锁定", "Idle lock")
-        alert.informativeText = lanText("各浏览器登录会话独立计时。键鼠和切屏会重置计时。锁定后停止画面、声音、键鼠与文件传输，Mac 本机保持运行。", "Each browser login has a separate timer. Input and display switches restart it. Locking stops media, input and transfers without locking macOS.")
+        alert.informativeText = lanText("各登录独立计时，键鼠和切屏重置计时。锁定后停止音视频与输入，Mac 保持运行。固定码已授权的文件任务可继续，访客任务暂停。", "Input or display switches reset each login’s timer. Lock stops media and input without locking macOS. Authorized fixed-code transfers may continue. Guest transfers pause.")
         let settings = IdlePolicy.saved
         let values = IdlePolicy.choices
         let duration = NSSegmentedControl(labels: values.map { $0 == 0 ? lanText("关闭", "Off") : "\($0)" + lanText(" 分", "m") }, trackingMode: .selectOne, target: nil, action: nil)
@@ -374,15 +318,12 @@ final class LANSettings: NSObject {
                 "Unlock with the original code. Invitations require a new login. Maximum 24 hours."))], height: 150)
         alert.addButton(withTitle: lanText("保存", "Save"))
         alert.addButton(withTitle: lanText("取消", "Cancel"))
-        alert.addButton(withTitle: lanText("立即锁定全部直连", "Lock all direct sessions"))
         switch alert.runModal() {
         case .alertFirstButtonReturn:
             let policy = IdlePolicy(minutes: values[duration.selectedSegment], warn: warn.state == .on,
                                     grace: IdlePolicy.graceChoices[grace.indexOfSelectedItem])
             host.sessionManager?.configure(policy)
             policy.save()
-        case .alertThirdButtonReturn:
-            host.lockDirect()
         default: return
         }
         model.refreshLocal()
@@ -495,15 +436,29 @@ extension LANSettings {
         }
     }
 
+    private enum SessionAction {
+        case lock(UUID), end(UUID), revoke(UUID), invites, lockAll, endAll
+    }
+
     func manageSessions() {
         guard let manager = host.sessionManager else { return }
         while true {
             let rows = manager.summaries()
             let alert = NSAlert()
             alert.messageText = lanText("直连会话", "Direct sessions") + " · " + String(rows.count)
-            alert.informativeText = lanText("选择一个登录进行管理。设备名仅供参考。锁定后需原码解锁，结束后单次码失效。撤销限时码将同时结束其登录。",
-                "Select a login. Device labels are informational. Lock requires the original code. Ending consumes single-use access. Revoking a timed code ends its session.")
-            let picker = NSPopUpButton(frame: .zero, pullsDown: false)
+            alert.informativeText = lanText("设备名仅供参考。邀请登录锁定后需重新登录。撤销临时码会结束对应会话。",
+                "Device names are informational. Locked invitations require a new login. Revoking a code ends its session.")
+            var selected: SessionAction?
+            func button(_ title: String, _ action: SessionAction) -> ModernButton {
+                let b = ModernButton(variant: .secondary, compact: true, title: title)
+                b.onClick = {
+                    selected = action
+                    NSApp.stopModal(withCode: .alertSecondButtonReturn)
+                }
+                return b
+            }
+            let list = HubTheme.makeStack(orientation: .vertical, alignment: .width, spacing: 10)
+            if rows.isEmpty { list.addArrangedSubview(HubTheme.makeLabel(lanText("暂无会话", "No sessions"), size: 13)) }
             for row in rows {
                 let kind = row.mode.map { modeText($0) } ?? (row.kind == .invitation ? lanText("邀请", "Invite") : lanText("固定", "Fixed"))
                 let state: String
@@ -511,42 +466,71 @@ extension LANSettings {
                 else if row.reconnecting { state = lanText("等待重连", "Reconnecting") }
                 else if row.streaming { state = lanText("已连接", "Connected") }
                 else { state = lanText("已登录，未连接画面", "Signed in, no stream") }
-                picker.addItem(withTitle: String(row.id.uuidString.prefix(6)) + " · " + row.device + " · " + row.peer + " · " + kind + " · " + state)
-            }
-            if rows.isEmpty { picker.addItem(withTitle: lanText("暂无会话", "No sessions")) }
-            picker.isEnabled = !rows.isEmpty
-            picker.widthAnchor.constraint(equalToConstant: 395).isActive = true
-            let operation = NSPopUpButton(frame: .zero, pullsDown: false)
-            operation.addItems(withTitles: [lanText("锁定所选", "Lock selected"), lanText("结束所选", "End selected"),
-                lanText("撤销所选临时码", "Revoke selected temporary code"), lanText("撤销未使用的邀请", "Revoke unused invites"),
-                lanText("锁定全部并撤销待用码", "Lock all and cancel pending codes"),
-                lanText("结束全部并撤销待用码", "End all and cancel pending codes")])
-            operation.autoenablesItems = false
-            for index in 0..<3 { operation.item(at: index)?.isEnabled = !rows.isEmpty }
-            if rows.isEmpty { operation.selectItem(at: 3) }
-            alert.accessoryView = accessory([picker, operation], height: 66)
-            alert.addButton(withTitle: lanText("关闭", "Close"))
-            alert.addButton(withTitle: lanText("执行", "Apply"))
-            alert.addButton(withTitle: lanText("刷新", "Refresh"))
-            let result = alert.runModal()
-            if result == .alertThirdButtonReturn { continue }
-            guard result == .alertSecondButtonReturn else { return }
-            let index = picker.indexOfSelectedItem
-            let selected = rows.indices.contains(index) ? rows[index] : nil
-            switch operation.indexOfSelectedItem {
-            case 0: if let selected { manager.manage(selected.id, end: false) }
-            case 1: if let selected { manager.manage(selected.id, end: true) }
-            case 2:
-                if let grant = selected?.grantID { manager.revokeGrant(grant) }
-                else { NSAlert(error: LANHTTPS.Failure(lanText("请选择临时授权会话。", "Select a temporary session."))).runModal() }
-            case 3: manager.revokeInvites()
-            case 4: host.lockDirect()
-            case 5:
-                if confirmAction(lanText("结束全部直连会话？", "End all direct sessions?"),
-                                 lanText("固定码保留，所有临时码和未使用的邀请失效。", "Keeps the fixed code and revokes temporary codes and invitations.")) {
-                    host.endAllDirect()
+                let name = HubTheme.makeLabel(row.device + " · " + row.peer + " · " + String(row.id.uuidString.prefix(6)), size: 13, weight: .medium)
+                name.toolTip = name.stringValue
+                name.lineBreakMode = .byTruncatingMiddle
+                name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                list.addArrangedSubview(name)
+                let pause = row.locked && row.kind == .fixed && !row.transfersSuspended
+                let lock = button(pause ? lanText("暂停传输", "Pause transfers") : lanText("锁定", "Lock"), .lock(row.id))
+                lock.isEnabled = !row.locked || pause
+                lock.toolTip = lanText("管理锁定会暂停本会话的传输。", "An administrative lock pauses transfers for this login.")
+                let info = HubTheme.makeLabel(kind + " · " + state, size: 12, color: .secondaryLabelColor)
+                info.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                info.toolTip = info.stringValue
+                let actions = HubTheme.makeStack([info, HubTheme.makeSpacer(), lock, button(lanText("结束", "End"), .end(row.id))],
+                                                 orientation: .horizontal, alignment: .centerY, spacing: 6)
+                if let grant = row.grantID {
+                    actions.addArrangedSubview(button(lanText("撤销码", "Revoke"), .revoke(grant)))
                 }
-            default: break
+                list.addArrangedSubview(actions)
+                list.addArrangedSubview(HubTheme.makeDivider())
+            }
+            let scroll = NSScrollView()
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            let document = ThemedView(flipped: true)
+            scroll.documentView = document
+            document.addSubview(list)
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
+            list.pinEdges(to: document, horizontal: 6, vertical: 6)
+            let height = CGFloat(rows.isEmpty ? 40 : min(rows.count, 3) * 92)
+            scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+            let global = HubTheme.makeStack([button(lanText("撤销待用邀请", "Revoke invites"), .invites),
+                HubTheme.makeSpacer(), button(lanText("锁定全部", "Lock all"), .lockAll), button(lanText("结束全部", "End all"), .endAll)],
+                orientation: .horizontal, alignment: .centerY, spacing: 8)
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: 436, height: height + 40))
+            let stack = HubTheme.makeStack([scroll, global], orientation: .vertical, alignment: .width, spacing: 12)
+            container.addSubview(stack)
+            stack.pinEdges(to: container)
+            alert.accessoryView = container
+            alert.addButton(withTitle: lanText("关闭", "Close"))
+            alert.addButton(withTitle: lanText("刷新", "Refresh"))
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            guard let selected else { continue }
+            switch selected {
+            case .lock(let id): manager.manage(id, end: false)
+            case .end(let id):
+                if confirmAction(lanText("结束此会话？", "End this session?"), lanText("将断开此登录，单次码失效。", "Disconnect this login and expire its single-use access.")) {
+                    manager.manage(id, end: true)
+                }
+            case .revoke(let grant):
+                if confirmAction(lanText("撤销临时码？", "Revoke temporary code?"), lanText("同时结束对应会话。", "This also ends the associated session.")) {
+                    // A timed grant outlives the login shown when the list opened.
+                    manager.revokeGrant(grant)
+                }
+            case .invites:
+                if confirmAction(lanText("撤销全部待用邀请？", "Revoke all unused invitations?"), lanText("已登录会话不受影响。", "Existing logins are unaffected.")) {
+                    manager.revokeInvites()
+                }
+            case .lockAll:
+                if confirmAction(lanText("锁定全部直连会话？", "Lock all direct sessions?"),
+                    lanText("暂停传输，撤销待用码和未使用的邀请。", "Pause transfers and revoke pending codes and unused invitations.")) { host.lockDirect() }
+            case .endAll:
+                if confirmAction(lanText("结束全部直连会话？", "End all direct sessions?"),
+                    lanText("固定码保留，所有临时码和未使用的邀请失效。", "Keeps the fixed code and revokes temporary codes and invitations.")) { host.endAllDirect() }
             }
             host.pruneDirect()
             model.refreshLocal()

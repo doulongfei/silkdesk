@@ -184,7 +184,7 @@ final class TSAccessTUNTests: XCTestCase {
         let lang = AppLanguage.shared
         let expectedSubtitle = lang.t("tailscale.tunRequired")
 
-        func makeState(directEnabled: Bool) -> HubState {
+        func makeState(directEnabled: Bool, hasAddress: Bool = false) -> HubState {
             HubState(
                 languageCode: "en",
                 deviceName: "Test Mac",
@@ -208,7 +208,9 @@ final class TSAccessTUNTests: XCTestCase {
                 directEnabled: directEnabled,
                 directPort: 7444,
                 directToken: directEnabled ? "tok123" : "",
-                directInterfaces: [],
+                directInterfaces: hasAddress ? [
+                    DirectNetworkInterface(name: "en0", address: "192.168.1.2", label: "LAN", httpsPort: 7445)
+                ] : [],
                 selectedDirectAddress: "",
                 directError: nil,
                 directCopied: false,
@@ -240,6 +242,8 @@ final class TSAccessTUNTests: XCTestCase {
         XCTAssertTrue(visibleLabels(in: vc.emptyCard).contains(expectedSubtitle))
 
         vc.render(makeState(directEnabled: true), force: true)
+        XCTAssertEqual(vc.statusLabel.stringValue, lang.t("status.offline"))
+        vc.render(makeState(directEnabled: true, hasAddress: true), force: true)
         XCTAssertEqual(vc.statusLabel.stringValue, lang.t("status.ready"))
     }
 }

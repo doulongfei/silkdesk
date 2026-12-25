@@ -4,6 +4,10 @@
 
 **当前实机回归基线为 [SilkDesk v1.10.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.1)。** 标签指向源码提交 [24f4e86](https://github.com/doulongfei/silkdesk/commit/24f4e86033c608f352ea407c1e50a2b843cb82a6)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ffd112168b7ceeec1561eba72deed281da101e6e/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、主窗口布局和尺寸记忆](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+**v1.11.0 媒体回归。** 以 [240c476](https://github.com/doulongfei/silkdesk/commit/240c476232e5f5e069f71e6b021550e0c30ae600) 为起点。[主分支检查](https://github.com/doulongfei/silkdesk/actions/runs/51818403985)覆盖 309 项 macOS 主机测试、206 项 JavaScript 测试、TailRTC 和浏览器回归。另见[后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51818403977)和[双架构构建与签名核验](https://github.com/doulongfei/silkdesk/actions/runs/51818404005)。实际控制和显示效果待[已授权设备验收](Permissions-Upgrade.zh-CN.md#从-v1101-升级后检查画质与控制)。检查局域网与 VPN、文件传输并发、音频和切屏。记录同一工作负载下的采集、编码、排队至发完、缓冲和解码时间。不要把自动化通过当作实测延迟改善。
+
+TailRTC 保留原有入队计数 `frames_sent`。Mac 端诊断使用 `frames_transmitted`，重传不重复计帧。检查 `test_video_backpressure_stats`、`VideoPressureTests` 和 `tests/lan-performance.test.mjs`。遇到发送积压，优先合并尚未编码的运动帧，保留关键帧、最终静止画面和原有续传授权边界。
+
 **v1.10.1 主窗口回归。** 开发起点为 [452f018](https://github.com/doulongfei/silkdesk/commit/452f018a132487bfa16cb1f819673e846c2b83c8)。主窗口以内容区的点数保存尺寸。默认宽 560 pt，宽度范围 500–760 pt。只有手动改变高度后才保存高度，自动布局和屏幕高度限制不得覆盖手动偏好。恢复默认尺寸只清除主窗口尺寸设置。
 
 用 `testWindowSizeRemembersOnlyManualDimensions` 检查尺寸范围、屏幕高度限制和重置。用 `testHubWindowKeepsReadableAddressesAndRestoresAfterResize` 检查实际 AppKit 窗口、连接数、设备名、IPv4 地址、端口和尺寸恢复。验收时按[主窗口检查步骤](Permissions-Upgrade.zh-CN.md#从-v1100-升级后检查主窗口)复核真实设备。

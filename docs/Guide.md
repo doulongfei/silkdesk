@@ -4,7 +4,7 @@
 
 ## 从旧版 SilkDesk 升级
 
-旧正式版和 Beta 版可直接更新到 1.4.1。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.4.1`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+旧正式版和 Beta 版可直接更新到 1.5.0。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.5.0`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
 
 **使用自动 HTTPS 时**，更新前在「LAN / VPN → 网络与安全 → 证书管理」记下原根证书的 SHA-256 指纹。
 
@@ -29,8 +29,8 @@
 
 ```sh
 # 只执行与下载文件对应的命令
-shasum -a 256 SilkDesk-1.4.1-arm64.dmg
-shasum -a 256 SilkDesk-1.4.1-x86_64.dmg
+shasum -a 256 SilkDesk-1.5.0-arm64.dmg
+shasum -a 256 SilkDesk-1.5.0-x86_64.dmg
 codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 ```
 

@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="SilkDesk 轻梭远控。通过浏览器控制 Apple 芯片或 Intel Mac，支持文件断点续传、双向剪贴板、多屏切换、隐私屏和局域网 HTTPS。">
+  <meta name="description" content="SilkDesk 轻梭远控。通过浏览器控制 Apple 芯片或 Intel Mac，支持文件断点续传、双向剪贴板、多屏切换、隐私屏和 LAN / VPN 自动 HTTPS。">
   <link rel="canonical" href="https://silkdesk.doufei.eu.org/">
   <meta property="og:url" content="https://silkdesk.doufei.eu.org/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="SilkDesk 轻梭远控 · 在浏览器里操作你的 Mac">
-  <meta property="og:description" content="单屏笔记本也能用好双屏桌面。支持文件断点续传、双向剪贴板、全屏快捷键、多屏隐私遮挡和一次性邀请，使用 Tailscale 或可信局域网连接。">
+  <meta property="og:description" content="单屏笔记本也能用好双屏桌面。支持文件断点续传、双向剪贴板、全屏快捷键、多屏隐私遮挡和一次性邀请，使用 Tailscale、可信局域网或 NetBird 等 VPN 连接。">
   <link rel="icon" href="./icon.svg">
   <title>SilkDesk 轻梭远控 · 在浏览器里操作你的 Mac</title>
   <style>
@@ -31,11 +31,11 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装</a><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/README.en.md">英文版</a><a href="https://github.com/doulongfei/silkdesk">GitHub ↗</a></nav>
   </header>
   <main class="hero">
-    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.5.0 正式版</div>
+    <section><div class="eyebrow">轻梭远控 &nbsp; / &nbsp; macOS · 1.6.0 正式版</div>
       <h1>打开浏览器，<br>回到你的 Mac。</h1>
       <p class="intro">把文件粘进远程访达，切到另一块屏幕继续工作。网络中断后，回到原页面就能接着传。</p>
-      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
-      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.5.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
+      <div class="actions"><a class="download" id="download" href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-arm64.dmg"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M4 17v4h16v-4"/></svg><span>下载 Apple 芯片版</span></a><a class="download intel" id="download-intel" href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-x86_64.dmg">下载 Intel 版</a><a href="#install">首次安装指南</a></div>
+      <p class="note">macOS 13+ · Apple 芯片或 Intel · 自签名，未经 Apple 公证<br><a href="https://github.com/doulongfei/silkdesk/releases/tag/v1.6.0">版本说明</a> &nbsp; · &nbsp; <a href="#check">核对 SHA-256</a> &nbsp; · &nbsp; <a href="#migration">密钥迁移说明</a></p>
     </section>
     <section class="canvas" aria-label="显示器切换示意，不建立实际远程连接">
       <div class="bar"><span><i class="dot"></i>双屏切换示意</span><span>Mac · Chrome</span></div>
@@ -52,7 +52,7 @@
   <article><span class="num">01 / 键盘</span><h3>用顺手的键位</h3><p>按控制端选择 Mac 或 Windows 预设。可以单独设置左右修饰键、全屏和切屏快捷键。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Chrome-LAN.zh-CN.md">查看键盘设置 ↗</a></article>
   <article><span class="num">02 / 剪贴板与文件</span><h3>大文件也能接着传</h3><p>双向复制文字、富文本和截图。在受信任的 HTTPS 页面上传文件，也能从 Mac 取回文件夹。</p><a href="#transfers">查看断点续传 →</a></article>
   <article><span class="num">03 / 隐私屏</span><h3>逐屏确认遮挡</h3><p>开启隐私屏后，双屏先看是否达到 2/2，再去本机确认。系统级弹窗仍可能出现在遮罩上方。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Privacy-Screen.zh-CN.md">了解断线保护 ↗</a></article>
-  <article><span class="num">04 / 连接</span><h3>选择自己的网络</h3><p>从 Tailscale 或局域网 HTTPS 接入。给访客发送临时码或一次性邀请，让长期授权码留在自己手里。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/LAN-Gateway.zh-CN.md">配置局域网 HTTPS ↗</a></article>
+  <article><span class="num">04 / 连接</span><h3>选择自己的网络</h3><p>局域网和 NetBird 等 VPN 可同时使用 HTTPS。在「管理网络」中勾选被控 Mac 的 VPN 地址，单独指定允许的控制端 IP。也可使用 Tailscale。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/LAN-Gateway.zh-CN.md">配置 LAN / VPN HTTPS ↗</a></article>
 </div></section>
 <div class="wrap">
   <section class="install" id="install"><div><h2>从被控 Mac 开始</h2><p>新用户请在被控 Mac 旁完成首次授权。<br>已安装 SilkDesk？点击窗口左下角的版本号即可检查更新。</p><a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Guide.md">校验下载与排错 ↗</a></div>
@@ -62,10 +62,10 @@
     <details open>
       <summary>怎样核对下载的 DMG？</summary>
       <p>在终端运行 <code>shasum -a 256</code>，留一个空格，把下载好的 DMG 拖进终端再按回车。请逐位比对结果和对应机型的校验值。</p>
-      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-arm64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint"><code>54dafca5218f116cd9f169fa48b32aa220b73511896586b33cab6ee212b77de1</code></p>
-      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.5.0/SilkDesk-1.5.0-x86_64.dmg.sha256">下载校验文件</a></p>
-      <p class="fingerprint intel"><code>171e9b8bd4e480c455199c4c66d3e0f371c70c534838018d6d11e005eeb8a042</code></p>
+      <p>Apple 芯片（arm64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-arm64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint"><code>d1acf8ecf1f146a15ca97a19bbf7c86f74e155b605417ac586c01502b7950c45</code></p>
+      <p>Intel（x86_64） · <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.6.0/SilkDesk-1.6.0-x86_64.dmg.sha256">下载校验文件</a></p>
+      <p class="fingerprint intel"><code>e87a93f60f60af6dc3b67e634c701c6fbcdcccadc219f85b66eb27ac66795765</code></p>
     </details>
     <details open id="clipboard">
       <summary>怎样在本机和远程 Mac 之间复制粘贴？</summary>
@@ -100,7 +100,7 @@
     </details>
     <details>
       <summary>已经安装 SilkDesk，怎样在线升级？</summary>
-      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.5.0 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入，再重新打开原 HTTPS 地址。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
+      <p>旧正式版和 Beta 版均可直接升级。先完成文件传输，保存工作并结束远程会话。在被控 Mac 上点击 SilkDesk 窗口左下角的版本号或向上箭头，确认版本为 1.6.0 后选择「立即更新」。重启后请核对录屏、辅助功能、开机自启和锁屏输入，再重新打开原 HTTPS 地址。<a href="https://github.com/doulongfei/silkdesk/blob/main/docs/Permissions-Upgrade.zh-CN.md">查看权限检查步骤</a></p>
     </details>
     <details>
       <summary>原来的 TailRemote 可以直接升级吗？</summary>

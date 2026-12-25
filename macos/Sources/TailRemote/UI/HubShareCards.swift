@@ -324,7 +324,7 @@ final class TailscaleShareCard {
         set { aiCopyButton.onClick = newValue }
     }
 
-    private let deviceNameLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
+    private let deviceNameLabel = HubTheme.wrappingLabel(size: 15, weight: .semibold)
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
     private let consoleButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("tailscale.openConsole"))
     private let aiCopyButton = ModernButton(variant: .secondary, compact: true, title: AppLanguage.shared.t("ai.copy"))
@@ -365,6 +365,7 @@ final class TailscaleShareCard {
         let httpsRequired = state.networkError?.contains("login.tailscale.com/admin/dns") == true
         let showAI = state.networkError.map { !AITroubleshoot.isSimpleTailscalePrerequisite($0) } ?? false
 
+        deviceNameLabel.toolTip = state.deviceName
         deviceNameLabel.stringValue = state.deviceName
         if let error = state.networkError {
             let tunRequired = error == TSAccess.AccessError.tunRequired.errorDescription
@@ -427,7 +428,7 @@ final class DirectShareCard: NSObject {
         symbolWeight: .medium,
         tone: .accent
     )
-    private let titleLabel = HubTheme.makeLabel("", size: 15, weight: .semibold)
+    private let titleLabel = HubTheme.wrappingLabel(size: 15, weight: .semibold)
     let portPill = HubActionControl()
     private let portLabel = HubTheme.makeLabel("", size: 11, weight: .medium, monospaced: true, color: .secondaryLabelColor)
     private let subtitleLabel = HubTheme.makeLabel("", size: 12.5, color: .secondaryLabelColor)
@@ -487,40 +488,45 @@ final class DirectShareCard: NSObject {
         portPill.hoverFill = (.labelColor, 0.06, 0.11)
         portPill.onClick = { [weak self] in self?.togglePortPopover() }
 
-        let titleRow = HubTheme.makeStack([titleLabel, portPill], orientation: .horizontal, alignment: .centerY, spacing: 6)
-        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let headerTextStack = HubTheme.makeStack([titleRow, subtitleLabel], orientation: .vertical, alignment: .leading, spacing: 2)
-
+        titleLabel.identifier = NSUserInterfaceItemIdentifier("direct.device")
+        subtitleLabel.identifier = NSUserInterfaceItemIdentifier("direct.protocol")
+        subtitleLabel.setContentCompressionResistancePriority(.init(999), for: .horizontal)
+        let protocolRow = HubTheme.makeStack([subtitleLabel, portPill, HubTheme.makeSpacer(priority: .init(1))],
+                                             orientation: .horizontal, alignment: .centerY, spacing: 6)
+        let headerTextStack = HubTheme.makeStack([titleLabel, protocolRow], orientation: .vertical, alignment: .width, spacing: 3)
+        headerTextStack.setContentHuggingPriority(.init(1), for: .horizontal)
         enableSwitch.controlSize = .small
         enableSwitch.translatesAutoresizingMaskIntoConstraints = false
         enableSwitch.target = self
         enableSwitch.action = #selector(switchToggled(_:))
 
         manage.onClick = { [weak self] in self?.onManage?() }
-        let topRow = HubTheme.makeStack([iconBadge.view, headerTextStack, HubTheme.makeSpacer(minWidth: 6), manage, enableSwitch],
+        let topRow = HubTheme.makeStack([iconBadge.view, headerTextStack, manage, enableSwitch],
                                         orientation: .horizontal, alignment: .centerY, spacing: 10)
-        titleLabel.lineBreakMode = .byTruncatingMiddle
+        enableSwitch.setContentCompressionResistancePriority(.required, for: .horizontal)
         codeButton.onClick = { [weak self] in self?.onCode?() }
         temporaryButton.onClick = { [weak self] in self?.onTemporary?() }
         sessionsButton.onClick = { [weak self] in self?.onSessions?() }
         idleButton.onClick = { [weak self] in self?.onIdle?() }
         timerButton.onClick = { [weak self] in if let origin = self?.expandedOrigin { self?.onRenew?(origin) } }
+        qrAddress.setContentCompressionResistancePriority(.init(999), for: .horizontal)
         let qrText = HubTheme.makeStack([qrAddress, qrHint, timerButton], orientation: .vertical, alignment: .leading, spacing: 6)
         qrDetail.addArrangedSubview(qrBadge.view)
         qrDetail.addArrangedSubview(qrText)
         qrDetail.isHidden = true
-        let actions = HubTheme.makeStack([codeButton, HubTheme.makeSpacer(), idleButton], orientation: .horizontal, alignment: .centerY, spacing: 8)
+        func actionPair(_ first: ModernButton, _ second: ModernButton) -> NSStackView {
+            let pair = HubTheme.makeStack([first, second], orientation: .horizontal, alignment: .centerY, spacing: 10)
+            pair.distribution = .fillEqually
+            return pair
+        }
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
         expandedStack.addArrangedSubview(noInterfaceLabel)
         expandedStack.addArrangedSubview(networks)
         expandedStack.addArrangedSubview(issues)
         expandedStack.addArrangedSubview(qrDetail)
         expandedStack.addArrangedSubview(HubTheme.makeDivider())
-        expandedStack.addArrangedSubview(HubTheme.makeStack([temporaryButton, HubTheme.makeSpacer(), sessionsButton],
-                                                           orientation: .horizontal, alignment: .centerY, spacing: 8))
-
-        expandedStack.addArrangedSubview(actions)
+        expandedStack.addArrangedSubview(actionPair(temporaryButton, sessionsButton))
+        expandedStack.addArrangedSubview(actionPair(codeButton, idleButton))
         aiRow.addArrangedSubview(aiCopyButton)
         aiRow.addArrangedSubview(HubTheme.makeSpacer(priority: .init(1)))
         aiRow.isHidden = true
@@ -562,6 +568,7 @@ final class DirectShareCard: NSObject {
             }
         }
 
+        subtitleLabel.toolTip = subtitleLabel.stringValue
         enableSwitch.state = state.directEnabled ? .on : .off
         expandedStack.isHidden = !state.directEnabled
 
@@ -599,13 +606,19 @@ final class DirectShareCard: NSObject {
         let name = HubTheme.makeLabel(label, size: 13, weight: .semibold)
         let bsd = HubTheme.makeLabel(item.name, size: 11, color: .secondaryLabelColor)
         let status = item.httpsPort == nil ? "HTTP" : (tunnel ? (vpnPolicy?(item.address) ?? "HTTPS") : lanText("正常", "Ready"))
-        let title = HubTheme.makeStack([name, bsd, HubTheme.makeDot(size: 6, color: item.httpsPort == nil ? .systemOrange : .systemGreen),
-                                       HubTheme.makeLabel(status, size: 11, color: .secondaryLabelColor)],
+        name.toolTip = label
+        let badge = HubTheme.makeLabel(status, size: 11, color: .secondaryLabelColor)
+        for field in [bsd, badge] { field.setContentCompressionResistancePriority(.init(999), for: .horizontal) }
+        let dot = HubTheme.makeDot(size: 6, color: item.httpsPort == nil ? .systemOrange : .systemGreen)
+        let title = HubTheme.makeStack([name, bsd, dot, badge, HubTheme.makeSpacer(priority: .init(1))],
                                        orientation: .horizontal, alignment: .centerY, spacing: 7)
         let url = HubTheme.makeLabel(origin, size: 12, monospaced: true, color: .secondaryLabelColor)
+        url.identifier = NSUserInterfaceItemIdentifier("address." + item.address)
+        url.setContentCompressionResistancePriority(.required, for: .horizontal)
         url.isSelectable = true
         url.toolTip = origin
-        let info = HubTheme.makeStack([title, url], orientation: .vertical, alignment: .leading, spacing: 3)
+        let info = HubTheme.makeStack([title, url], orientation: .vertical, alignment: .width, spacing: 3)
+        info.setContentHuggingPriority(.init(1), for: .horizontal)
         let copy = action("doc.on.doc", lanText("复制地址", "Copy address"), item.address)
         let qr = action("qrcode", lanText("显示或收起二维码", "Show or hide QR code"), item.address)
         qr.identifier = NSUserInterfaceItemIdentifier("qr." + item.address)
@@ -629,7 +642,8 @@ final class DirectShareCard: NSObject {
         }
         let icon = HubTheme.makeSymbolView(tunnel ? "lock.shield" : (label.lowercased().contains("wi-fi") ? "wifi" : "network"),
                                            size: 16, tint: .systemBlue)
-        return HubTheme.makeStack([icon, info, HubTheme.makeSpacer(minWidth: 2), copy, qr, link],
+        icon.pinSize(width: 18, height: 18)
+        return HubTheme.makeStack([icon, info, copy, qr, link],
                                   orientation: .horizontal, alignment: .centerY, spacing: 7)
     }
 

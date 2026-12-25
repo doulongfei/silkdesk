@@ -2,7 +2,11 @@
 
 ## 仓库与提交
 
-**当前实机回归基线为 [SilkDesk v1.9.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.9.1)。** 标签指向源码提交 [480da6d](https://github.com/doulongfei/silkdesk/commit/480da6d0ac8cf69008b325504f7859798d4a50ee)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ea39a0d3f8348d1392a603c0ebe4d3ced8a9cd38/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和两端界面](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+**当前实机回归基线为 [SilkDesk v1.10.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.0)。** 标签指向源码提交 [8ede857](https://github.com/doulongfei/silkdesk/commit/8ede8573ec37cbfd0e1fd30c005ce9a8133a6a45)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/dc3b0c6986572c4dd8837969f55328cc1419824a/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和两端界面](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+
+v1.10.0 基于 [6d67173](https://github.com/doulongfei/silkdesk/commit/6d671735f1f6814751eaca1f51c39273abf12cee)。验证分支只用于 CI，主分支按相同文件树独立提交。控制端复用现有采样、快捷键路由、切屏和传输队列。新增面板应在关闭时释放订阅，并忽略已关闭面板的异步结果。回归时检查画质与网络职责、键盘四页、工具栏和隐私屏。Mac 测试覆盖七页固定窗口、无地址与部分可用、Tailscale 故障时直连可用、撤销重登访客和对锁定会话暂停传输。
+
+**主窗口布局待改进。** v1.10.0 的 LAN / VPN 主窗口在实机截图中截断了连接数、设备名、HTTPS 端口和访问地址。后续调整时，检查窗口首次显示和刷新后的实际内容宽度，确保常用 IPv4 地址和端口可直接核对。分别测试中英文、长设备名、多个会话以及局域网和 VPN 同时在线的情况。设置窗口继续独立检查七个分类的尺寸与位置。
 
 v1.9.1 基于 v1.9.0 发布后的 [bddb649](https://github.com/doulongfei/silkdesk/commit/bddb649cf1939eb7750699ec72dd03f6eb25d61f)。使用 `testPreferencesKeepFixedGeometryAcrossAllSections` 检查七个分类、地址宽度和设备名换行。发布后核对官网版本说明里的源码链接是否指向打包提交，并按[升级检查](Permissions-Upgrade.zh-CN.md#从-v190-升级后检查两端)单独记录已授权设备的结果。
 
@@ -82,6 +86,18 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
+**2026-12-25，v1.10.0 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留，浏览器控制端与被控 Mac 界面均正常。授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。以下自动化升级在临时账户执行，未预先授予这四项权限。
+
+| v1.10.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51805420819) | Apple 芯片版与 Intel 版均通过原生安装和签名检查，与 v1.9.1 的签名要求兼容。 |
+| [macOS 测试](https://github.com/doulongfei/silkdesk/actions/runs/51805420795/job/160158062575) | 303 项主机测试和 5 项发布流程测试通过。 |
+| [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51805420795/job/160158062663) | 204 项 JavaScript 测试和 Chromium 冒烟测试通过。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51805420832) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51807406283/job/160164838323) | Apple 芯片测试机从 v1.9.1 在线升级，重启后确认运行 v1.10.0。 |
+
+### 历史回归记录
+
 **2026-12-25，v1.9.1 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入均保留，浏览器控制端与被控 Mac 界面均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
 
 | v1.9.1 自动化记录 | 覆盖范围和结果 |
@@ -91,8 +107,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/51799073684/job/160137867889) | 204 项 JavaScript 测试和 Chromium 冒烟测试通过。 |
 | [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51799073709) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51800388821/job/160142292607) | Apple 芯片测试机从 v1.9.0 在线升级到 v1.9.1，重启后再次检查显示已是最新版本。 |
-
-### 历史回归记录
 
 **2026-12-24，[v1.4.0](https://github.com/doulongfei/silkdesk/commit/3351daf1cb08f09af3ed8b50a0dd4ced893b59b4) 通过已授权 Mac 的实机验收。** Apple 芯片 Mac 从 v1.3.1 在线升级到 v1.4.0 后，屏幕录制、辅助功能、开机自启和锁屏输入均保留，未再出现「SilkDesk LAN」钥匙串授权提示，远程复制粘贴正常。详见[实机记录](Permissions-Upgrade.zh-CN.md#实机验证)与[网关密钥说明](#网关密钥的跨版本访问)。
 

@@ -85,6 +85,109 @@ final class StatusBadgeAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testWindowSizeRemembersOnlyManualDimensions() throws {
+        let suite = "SilkDesk.SizeTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var size = HubWindowSize(defaults: defaults)
+        XCTAssertEqual(size.fitted(contentHeight: 450, screenHeight: 900), NSSize(width: 560, height: 450))
+        size.record(from: NSSize(width: 560, height: 450), to: NSSize(width: 645, height: 450), defaults: defaults)
+        size = HubWindowSize(defaults: defaults)
+        XCTAssertNil(size.height)
+        XCTAssertEqual(size.fitted(contentHeight: 610, screenHeight: 900), NSSize(width: 645, height: 610))
+        size.record(from: NSSize(width: 645, height: 610), to: NSSize(width: 950, height: 900), defaults: defaults)
+        size = HubWindowSize(defaults: defaults)
+        XCTAssertEqual(size.fitted(contentHeight: 410, screenHeight: 1100), NSSize(width: 760, height: 820))
+        XCTAssertEqual(size.fitted(contentHeight: 410, screenHeight: 700).height, 652)
+        size.record(from: NSSize(width: 760, height: 820), to: NSSize(width: 320, height: 220), defaults: defaults)
+        XCTAssertEqual(size.fitted(contentHeight: 780, screenHeight: 900), NSSize(width: 500, height: 400))
+        size.reset(defaults: defaults)
+        XCTAssertEqual(HubWindowSize(defaults: defaults).width, 560)
+        XCTAssertNil(HubWindowSize(defaults: defaults).height)
+    }
+
+    @MainActor
+    func testHubWindowKeepsReadableAddressesAndRestoresAfterResize() throws {
+        _ = NSApplication.shared
+        let suite = "SilkDesk.LayoutTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let original = AppLanguage.shared.overrideCode
+        defer {
+            AppLanguage.shared.overrideCode = original
+            defaults.removePersistentDomain(forName: suite)
+        }
+        func create() -> MainWindowController {
+            let model = HubViewModel(host: HostController(), onSyncTailnet: { $0() },
+                                     onOpenPeer: { _ in }, onPeersUpdated: { _ in }, readRecent: { [:] })
+            let controller = MainWindowController(model: model, defaults: defaults)
+            controller.prepareWindow()
+            return controller
+        }
+        let controller = create()
+        let win = try XCTUnwrap(controller.window)
+        defer { win.orderOut(nil) }
+        let vc = try XCTUnwrap(win.contentViewController as? HubViewController)
+        func size() -> NSSize { win.contentRect(forFrameRect: win.frame).size }
+        func drag(to target: NSSize) {
+            NotificationCenter.default.post(name: NSWindow.willStartLiveResizeNotification, object: win)
+            win.setContentSize(target)
+            NotificationCenter.default.post(name: NSWindow.didEndLiveResizeNotification, object: win)
+            win.layoutIfNeeded()
+        }
+        func labels(_ view: NSView) -> [NSTextField] {
+            if let label = view as? NSTextField { return [label] }
+            return view.subviews.flatMap { labels($0) }
+        }
+        func assertReadable(_ label: NSTextField, file: StaticString = #filePath, line: UInt = #line) {
+            let textWidth = (label.stringValue as NSString).size(withAttributes: [.font: label.font!]).width
+            XCTAssertGreaterThanOrEqual(label.bounds.width + 1, textWidth, label.stringValue, file: file, line: line)
+            XCTAssertTrue(vc.rootView.bounds.contains(label.convert(label.bounds, to: vc.rootView).origin),
+                          label.stringValue, file: file, line: line)
+        }
+        let lan = DirectNetworkInterface(name: "en0", address: "192.168.123.234", label: "Ethernet", httpsPort: 65535)
+        let vpn = DirectNetworkInterface(name: "utun100", address: "100.123.123.123", label: "VPN", httpsPort: 65535)
+        win.orderFront(nil)
+        win.layoutIfNeeded()
+        XCTAssertEqual(size().width, 560, accuracy: 1)
+        XCTAssertEqual(win.contentMinSize.width, 500, accuracy: 1)
+        XCTAssertEqual(win.contentMaxSize.width, 760, accuracy: 1)
+        for lang in ["zh-Hans", "en"] {
+            AppLanguage.shared.overrideCode = lang
+            for width: CGFloat in [500, 560, 760] {
+                drag(to: NSSize(width: width, height: size().height))
+                for interfaces in [[lan], [lan, vpn], [vpn]] {
+                    vc.render(makeReadyState(connections: 12, interfaces: interfaces, deviceName: "Studio Mac mini"), force: true)
+                    win.layoutIfNeeded()
+                    XCTAssertEqual(size().width, width, accuracy: 1)
+                    XCTAssertEqual(vc.rootView.bounds.width, width, accuracy: 1)
+                    assertReadable(vc.statusLabel)
+                    let fields = labels(vc.directCard.view)
+                    for id in ["direct.device", "direct.protocol"] + interfaces.map({ "address." + $0.address }) {
+                        let field = try XCTUnwrap(fields.first { $0.identifier?.rawValue == id })
+                        assertReadable(field)
+                    }
+                }
+                vc.render(makeReadyState(connections: 1, interfaces: [lan], deviceName: String(repeating: "MacStudio", count: 8)))
+                win.layoutIfNeeded()
+                let device = try XCTUnwrap(labels(vc.directCard.view).first { $0.identifier?.rawValue == "direct.device" })
+                XCTAssertGreaterThan(device.bounds.height, 25)
+                XCTAssertEqual(size().width, width, accuracy: 1)
+            }
+        }
+        drag(to: NSSize(width: 620, height: 516))
+        vc.render(makeReadyState(connections: 1, interfaces: [lan, vpn]))
+        XCTAssertEqual(size(), NSSize(width: 620, height: 516))
+        win.orderOut(nil)
+        let restored = create()
+        let next = try XCTUnwrap(restored.window)
+        next.layoutIfNeeded()
+        XCTAssertEqual(next.contentRect(forFrameRect: next.frame).size, size())
+        restored.resetWindowSize()
+        XCTAssertEqual(next.contentRect(forFrameRect: next.frame).width, 560, accuracy: 1)
+        XCTAssertNil(HubWindowSize(defaults: defaults).height)
+    }
+
+    @MainActor
     func testDirectStatusRequiresAtLeastOneUsableAddressForPartial() {
         var down = makeReadyState(connections: 1)
         down.gatewayIssues = ["100.90.118.57": "bind"]

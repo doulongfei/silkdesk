@@ -46,9 +46,9 @@ enum UITestHarness {
         return z ^ (z >> 31)
     }
 
-    private static func resize(_ win: HubWindow, height raw: CGFloat) {
+    private static func resize(_ win: HubWindow, width: CGFloat = HubTheme.windowWidth, height raw: CGFloat) {
         let clamped = min(max(raw, HubTheme.minHeight), HubTheme.maxManualHeight)
-        let size = win.frameRect(forContentRect: NSRect(x: 0, y: 0, width: HubTheme.windowWidth, height: clamped)).size
+        let size = win.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: clamped)).size
         var f = win.frame
         f.origin.y += f.size.height - size.height
         f.size = size
@@ -61,7 +61,7 @@ enum UITestHarness {
         check(win.contentView != nil, tag)
         let cs = win.contentRect(forFrameRect: win.frame).size
         let details = "\(tag) content=\(Int(cs.width))x\(Int(cs.height)) frame=\(win.frame)"
-        check(cs.width >= HubTheme.windowWidth - 1 && cs.width <= HubTheme.windowWidth + 1, details)
+        check(cs.width >= HubTheme.minWidth - 1 && cs.width <= HubTheme.maxWidth + 1, details)
         check(cs.height >= HubTheme.minHeight - 1 && cs.height <= HubTheme.maxManualHeight + 1, details)
     }
 
@@ -138,6 +138,12 @@ enum UITestHarness {
             "smoke-main-menu-quit"
         )
 
+        let originalWidth = win.contentRect(forFrameRect: win.frame).width
+        for w in [HubTheme.minWidth, HubTheme.maxWidth, HubTheme.windowWidth, originalWidth] {
+            resize(win, width: w, height: 520)
+            check(abs(win.contentRect(forFrameRect: win.frame).width - w) < 1, "smoke-width")
+            checkInvariants(win, "smoke-width-range")
+        }
         for h: CGFloat in [HubTheme.minHeight, 520, HubTheme.maxManualHeight, 300, 820] {
             resize(win, height: h)
             checkInvariants(win, "smoke-resize")

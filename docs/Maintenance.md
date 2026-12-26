@@ -2,9 +2,9 @@
 
 ## 仓库与提交
 
-**当前实机回归基线为 [SilkDesk v1.10.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.10.1)。** 标签指向源码提交 [24f4e86](https://github.com/doulongfei/silkdesk/commit/24f4e86033c608f352ea407c1e50a2b843cb82a6)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/ffd112168b7ceeec1561eba72deed281da101e6e/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、主窗口布局和尺寸记忆](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+**当前实机回归基线为 [SilkDesk v1.11.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.11.0)。** 标签指向源码提交 [2b624b9](https://github.com/doulongfei/silkdesk/commit/2b624b989506e0bb7fc9c2ada1eb3d3f2f4b7f5c)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/38eefc9cf88167c6128c1da5f24c4bf4aee6ce5b/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
-**v1.11.0 媒体回归。** 以 [240c476](https://github.com/doulongfei/silkdesk/commit/240c476232e5f5e069f71e6b021550e0c30ae600) 为起点。[主分支检查](https://github.com/doulongfei/silkdesk/actions/runs/51818403985)覆盖 309 项 macOS 主机测试、206 项 JavaScript 测试、TailRTC 和浏览器回归。另见[后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51818403977)和[双架构构建与签名核验](https://github.com/doulongfei/silkdesk/actions/runs/51818404005)。实际控制和显示效果待[已授权设备验收](Permissions-Upgrade.zh-CN.md#从-v1101-升级后检查画质与控制)。检查局域网与 VPN、文件传输并发、音频和切屏。记录同一工作负载下的采集、编码、排队至发完、缓冲和解码时间。不要把自动化通过当作实测延迟改善。
+**v1.11.0 媒体回归。** 以 [240c476](https://github.com/doulongfei/silkdesk/commit/240c476232e5f5e069f71e6b021550e0c30ae600) 为起点。已在[实机上确认](Permissions-Upgrade.zh-CN.md#实机验证)远程控制和画面显示正常。后续按[画质与控制检查步骤](Permissions-Upgrade.zh-CN.md#从-v1101-升级后检查画质与控制)复测局域网与 VPN、文件传输并发、音频和切屏。比较延迟时，在相同工作负载下记录采集、编码、排队至发完、缓冲和解码时间。
 
 TailRTC 保留原有入队计数 `frames_sent`。Mac 端诊断使用 `frames_transmitted`，重传不重复计帧。检查 `test_video_backpressure_stats`、`VideoPressureTests` 和 `tests/lan-performance.test.mjs`。遇到发送积压，优先合并尚未编码的运动帧，保留关键帧、最终静止画面和原有续传授权边界。
 
@@ -92,6 +92,17 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
+**2026-12-26，v1.11.0 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。远程控制和画面显示均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
+
+| v1.11.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51818404005) | Apple 芯片版和 Intel 版均通过签名构建和原生验证。 |
+| [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51818403985) | 全部通过，包括 [309 项 macOS 主机测试和 5 项发布流程测试](https://github.com/doulongfei/silkdesk/actions/runs/51818403985/job/160199513826)及 [206 项 JavaScript 测试](https://github.com/doulongfei/silkdesk/actions/runs/51818403985/job/160199513840)。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51818403977) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51826882194) | Apple 芯片测试机分别从 [v1.10.1](https://github.com/doulongfei/silkdesk/actions/runs/51826882194/job/160226878583) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/51826882194/job/160226878637) 在线升级，重启后均确认运行 v1.11.0。两个架构的全新安装测试均通过。 |
+
+### 历史回归记录
+
 **2026-12-26，v1.10.1 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。主窗口布局和尺寸记忆均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
 
 | v1.10.1 自动化记录 | 覆盖范围和结果 |
@@ -100,8 +111,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51812234780) | 全部通过，包括 [305 项 macOS 主机测试和 5 项发布流程测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234780/job/160179837119)及 [204 项 JavaScript 测试](https://github.com/doulongfei/silkdesk/actions/runs/51812234780/job/160179837056)。 |
 | [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51812234703) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51813956017) | Apple 芯片测试机分别从 [v1.10.0](https://github.com/doulongfei/silkdesk/actions/runs/51813956017/job/160185685967) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/51813956017/job/160185685939) 在线升级，重启后均确认运行 v1.10.1。两个架构的全新安装测试均通过。 |
-
-### 历史回归记录
 
 **2026-12-25，v1.10.0 通过实机验收。** 已授权 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留，浏览器控制端与被控 Mac 界面均正常。授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。以下自动化升级在临时账户执行，未预先授予这四项权限。
 

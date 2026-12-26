@@ -581,6 +581,7 @@ final class TailHTTPConnection: @unchecked Sendable {
         } catch { bodyFailed = true; throw error }
     }
     private func send(_ data: Data) async throws {
+        try Task.checkCancellation()
         if timeout > 0 { timer.schedule(deadline: .now() + timeout) }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: data, completion: .contentProcessed { error in
@@ -644,6 +645,7 @@ final class TailHTTPConnection: @unchecked Sendable {
         if let file = response.file {
             var remaining = file.count
             while remaining > 0 {
+                try Task.checkCancellation()
                 let count = min(65536, remaining)
                 let chunk = try await HTTPFileIO.run { try file.handle.read(upToCount: count) }
                 guard let data = chunk, !data.isEmpty else { throw FramingError(status: 500) }
@@ -678,7 +680,13 @@ final class TailHTTPConnection: @unchecked Sendable {
             let close = !bodyComplete || bodyFailed || Self.wantsClose(request)
             let sent: Bool
             do {
-                try await send(response, head: request.method == "HEAD", close: close)
+                try await withTaskCancellationHandler {
+                    try await send(response, head: request.method == "HEAD", close: close)
+                } onCancel: {
+                    // A blocked NWConnection.send doesn't observe Swift task cancellation.
+                    // Abort only this connection so its completion releases the file below.
+                    self.connection.forceCancel()
+                }
                 sent = true
             } catch {
                 sent = false

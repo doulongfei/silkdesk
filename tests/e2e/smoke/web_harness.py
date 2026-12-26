@@ -375,6 +375,10 @@ def run_swap_ctrl_cmd_check(
           window.__swapOrigRemote = RTCPeerConnection.prototype.setRemoteDescription;
           RTCPeerConnection.prototype.setRemoteDescription = async function(desc) {
             await window.__swapOrigRemote.call(this, desc);
+            // The LAN telemetry sample uses a synthetic track with no ICE peer.
+            if (window.__lanStats) Object.defineProperty(this, 'connectionState', {
+              configurable:true, get:()=>this.signalingState === 'closed' ? 'closed' : 'connected',
+            });
             // A mocked open data channel alone must not release the input gate.
             const initial = window.__swapKeyFrames.length;
             const changed = window.__swapPath !== location.pathname;
@@ -1346,7 +1350,16 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         })()''', sid)
         wait_until(lambda: cdp.evaluate("macOffer && macVideoReady && reconnectOffers === 2 && oldInput !== macInput && "
                    "document.getElementById('inputGap').hidden", sid), "Input-only reconnect did not recover")
-        cdp.evaluate("oldInput.dispatchEvent(new Event('close')); macChord('KeyE')", sid)
+        # Some browsers surface error before (or without) closing/close.
+        cdp.evaluate("""(() => {
+          window.oldInput = macInput;
+          window.macOffer = false;
+          oldInput.dispatchEvent(new Event('error'));
+          if (document.getElementById('inputGap').hidden) throw Error('Input error not covered');
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("macOffer && macVideoReady && reconnectOffers === 3 && oldInput !== macInput && "
+                   "document.getElementById('inputGap').hidden", sid), "Input error did not recover")
+        cdp.evaluate("oldInput.dispatchEvent(new Event('error')); oldInput.dispatchEvent(new Event('close')); macChord('KeyE')", sid)
         if cdp.evaluate("macFrames.splice(0)", sid) != [[5,'Escape',0],[6,'Escape',0]]:
             raise RuntimeError("Stale input channel affected the replacement")
         wait_until(lambda: cdp.evaluate("!document.getElementById('leaseWarning').hidden && "

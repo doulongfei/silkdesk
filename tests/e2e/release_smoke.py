@@ -6,7 +6,7 @@ using Headless Chrome over CDP (zero third-party Python dependencies):
 
   1. Page & Assets  - 0 JS console.error / pageerror and 0 HTTP >= 400 responses
   2. Video WebRTC   - inbound-rtp video framesDecoded >= 15,
-                      frameWidth >= min(1280, expected_pixel_width), and
+                      frameWidth within the negotiated display fit (up to 1920px), and
                       /api/status displays has >= 1 display with positive dimensions
   3. Audio 440Hz    - inbound-rtp audio delta packets >= 20, bytes >= 1000,
                       energy > 0.001 (or audioLevel > 0.01), and Web Audio
@@ -15,7 +15,7 @@ using Headless Chrome over CDP (zero third-party Python dependencies):
                       cleanly without DataChannel error or session drop, and
                       keeps the stage cursor visible (embedded or CSS != none)
   4b. Video Cadence - 2.0s 1px 0x01 mouse oscillation while sampling rVFC
-                      presentationTime deltas (presented >= 15, max_gap <= 500ms)
+                      presentationTime deltas (presented >= 40, p95 <= 100ms, max_gap <= 500ms)
   5. CLI 0-JSON     - `silkdesk status` exits 0 with human-readable output
                       (local host or `--cli <path>`)
   6. Virtual /mode  - Phone-aspect virtual display `/mode` request succeeds
@@ -188,6 +188,8 @@ PRELOAD_SCRIPT = r"""
       const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
       if (url.includes('/api/offer') && resp.ok) {
         const body = await resp.clone().json();
+        const { maxWidth, maxHeight } = JSON.parse(args[1]?.body || '{}');
+        window.__smoke.limits = { maxWidth, maxHeight };
         const sid = body?.sessionID || body?.id;
         if (typeof sid === 'string' && sid) {
           window.__smoke.sessionId = sid;
@@ -397,6 +399,8 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
                     displayCount: displays.length,
                     validDisplayCount: validDisplays.length,
                     pixelWidth: active ? (active.pixelWidth || active.width || 0) : 0,
+                    pixelHeight: active ? (active.pixelHeight || active.height || 0) : 0,
+                    ...window.__smoke.limits,
                   };
                 })()""",
                 session_id,
@@ -404,12 +408,16 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
             display_count = int(display_info.get("displayCount") or 0)
             valid_display_count = int(display_info.get("validDisplayCount") or 0)
             pw = int(display_info.get("pixelWidth") or 0)
-            if pw > 0:
-                expected_pixel_width = pw
+            ph = int(display_info.get("pixelHeight") or 0)
+            if pw > 0 and ph > 0:
+                # Keep portrait and scaled desktops proportional to the actual offer.
+                limit_w = int(display_info.get("maxWidth") or pw)
+                limit_h = int(display_info.get("maxHeight") or ph)
+                expected_pixel_width = int(min(pw, limit_w, pw * limit_h / ph)) & ~1
         except Exception:
             pass
 
-        min_width = min(1280, expected_pixel_width)
+        min_width = min(1920, expected_pixel_width)
         frames_decoded = int(video_stats.get("framesDecoded") or 0)
         frame_w = int(video_stats.get("frameWidth") or 0)
         frame_h = int(video_stats.get("frameHeight") or 0)

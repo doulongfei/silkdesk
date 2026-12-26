@@ -64,12 +64,16 @@ export function installSoftKeyboard({
     }
   }
 
-  function cancelSoftKeyboard() {
-    compositionCancelled = true;
+  function clearCompositionTimer() {
     if (compositionTimer) {
       clearTimeout(compositionTimer);
       compositionTimer = 0;
     }
+  }
+
+  function cancelSoftKeyboard() {
+    compositionCancelled = true;
+    clearCompositionTimer();
     if (softKeyboard) resetField();
   }
 
@@ -116,6 +120,13 @@ export function installSoftKeyboard({
     resetField();
   }
 
+  // compositionend may still have a deferred text commit in this turn.
+  function flushCommit() {
+    if (!compositionTimer) return;
+    clearCompositionTimer();
+    if (!compositionCancelled) flushText();
+  }
+
   softKeyboard.addEventListener('beforeinput', (event) => {
     if (event.isComposing) return;
     const special = {
@@ -126,6 +137,7 @@ export function installSoftKeyboard({
     }[event.inputType];
     if (special && event.cancelable) {
       event.preventDefault();
+      if (special === 'Enter') flushCommit();
       keyTap(special);
     }
   });
@@ -133,6 +145,7 @@ export function installSoftKeyboard({
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('compositionstart', () => {
+    flushCommit();
     compositionCancelled = false;
   });
   softKeyboard.addEventListener('input', (event) => {
@@ -144,6 +157,7 @@ export function installSoftKeyboard({
       }
       compositionCancelled = false;
     }
+    clearCompositionTimer();
     flushText();
   });
   softKeyboard.addEventListener('compositionend', () => {
@@ -151,12 +165,8 @@ export function installSoftKeyboard({
       resetField();
       return;
     }
-    if (compositionTimer) clearTimeout(compositionTimer);
-    compositionTimer = setTimeout(() => {
-      compositionTimer = 0;
-      if (compositionCancelled) resetField();
-      else flushText();
-    }, 0);
+    clearCompositionTimer();
+    compositionTimer = setTimeout(flushCommit, 0);
   });
   softKeyboard.addEventListener('blur', cancelSoftKeyboard);
 

@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "根据网络抖动和丢包调整视频缓冲，优化拖动、静止文字补帧和高画质模式。视频排队时文件传输会主动减速。网络与性能面板新增采集等待、发送耗时及切屏首帧确认。请先完成文件传输再更新。官网提供对应版本源码。",
-  "en": "Adaptive video buffering, smoother drag pacing, and sharper still frames. High quality has higher bitrate limits. File transfers yield when video queues build up. Network diagnostics now show capture, send and display-switch timing. Finish transfers before updating. Source is available on the website."
+  "zh-Hans": "改进精细滚动、左右修饰键和输入法回车处理。优化音画同步、编码器启动和桌面静止后的码率恢复。修复端口冲突时本机管理凭据被覆盖的问题，断线时更快释放传输资源。请先完成文件传输再更新。官网提供对应版本源码。",
+  "en": "Improved scrolling, modifier keys and text input. Aligned audio and video clocks, warmed up the encoder during capture startup, and tuned bitrate recovery after idle periods. Fixed local key replacement on port conflicts and cleanup after transfer disconnects. Finish transfers before updating. Source is available on the website."
 }

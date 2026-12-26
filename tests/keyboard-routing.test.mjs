@@ -741,3 +741,59 @@ test('pending view admits a second display shortcut but no remote keys', t => {
   down('KeyB'); up('KeyB');
   assert.equal(sent[0].modifiers,0);
 });
+
+test('Shift without code retains side through mixed releases, shortcut routing and focus loss', t => {
+  const {down,up,take,stage,actions,keys} = setup(t);
+  const right = {key:'Shift', location:2};
+  down('',1,right); down('KeyA',1); up('KeyA',1); up('Unidentified',0,{key:'Shift'});
+  assert.deepEqual(take(), [
+    ['down','ShiftRight',1],['down','KeyA',1],['up','KeyA',1],['up','ShiftRight',0],
+  ]);
+  down('ShiftLeft',1); down('Unidentified',1,right); up('ShiftLeft',1); up('',0,right);
+  assert.deepEqual(take(), [
+    ['down','ShiftLeft',1],['down','ShiftRight',1],['up','ShiftLeft',1],['up','ShiftRight',0],
+  ]);
+  down('',1,{key:'Shift'}); up('ShiftRight');
+  assert.deepEqual(take(), [['down','ShiftLeft',1],['up','ShiftLeft',0]]);
+  down('',1,right); stage.dispatchEvent(new Event('blur')); up('',0,right);
+  assert.deepEqual(take(), [['down','ShiftRight',1],['up','ShiftRight',0]]);
+  keys.prefix = 'Ctrl+Shift';
+  down('ControlLeft',2); down('',3,right); down('Digit2',3);
+  up('Digit2',3); up('',2,right); up('ControlLeft');
+  assert.equal(actions[0]?.display.id, 'b');
+  assert.deepEqual(take(), []);
+});
+
+test('IME fallback keys release the transmitted key and never latch Option', t => {
+  const {down,up,take} = setup(t);
+  for (const [key,code] of [['HanjaMode','Lang2'],['Eisu','Lang2'],['HangulMode','Lang1'],
+       ['Hiragana','KanaMode'],['Convert','Convert'],['NonConvert','NonConvert']]) {
+    down('Unidentified',0,{key}); up('',0,{key});
+    assert.deepEqual(take(),[['down',code,0],['up',code,0]]);
+  }
+  down('AltRight',0,{key:'HangulMode',location:2});
+  up('AltRight',0,{key:'Alt',location:2});
+  down('KeyA'); up('KeyA');
+  assert.deepEqual(take(),[['down','Lang1',0],['up','Lang1',0],['down','KeyA',0],['up','KeyA',0]]);
+});
+
+test('soft IME commits before Enter exactly once and cancels on blur', async t => {
+  const field = new EventTarget();
+  const {sent} = setup(t,{softKeyboard:field});
+  const fire = (type, inputType) => field.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{inputType}));
+  function compose(value) {
+    fire('compositionstart');
+    field.value = '\u200b' + value;
+    fire('compositionend');
+  }
+  for (const type of ['insertLineBreak','insertParagraph']) {
+    compose('你好');
+    assert.equal(fire('beforeinput',type),false);
+    assert.deepEqual(sent.splice(0).map(e => e.text || [e.action,e.code]), ['你好',['down','Enter'],['up','Enter']]);
+    await wait(5);
+    assert.deepEqual(sent,[]);
+  }
+  compose('取消'); fire('blur'); field.value = '取消'; fire('input','insertFromComposition');
+  await wait(5);
+  assert.deepEqual(sent,[]);
+});

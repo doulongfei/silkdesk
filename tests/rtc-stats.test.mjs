@@ -11,8 +11,34 @@ globalThis.document ??= {
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.sessionStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 
-const { summarizeRtcStats, readInboundVideoDiag } = await import('../web/session.js');
+const { summarizeRtcStats, readInboundVideoDiag, initSession } = await import('../web/session.js');
 const { resolveHostCaptureCause } = await import('../web/overlay.js');
+
+test('missing WebRTC is terminal and a network event cannot restart the attempt', async t => {
+  const original = {window, document, BroadcastChannel:globalThis.BroadcastChannel};
+  t.after(() => Object.assign(globalThis, original));
+  globalThis.BroadcastChannel = undefined;
+  globalThis.window = new EventTarget();
+  const screen = Object.assign(new EventTarget(), {srcObject:{}, videoWidth:1920});
+  const nodes = {screen,stage:Object.assign(new EventTarget(),{style:{},classList:{remove(){}}}),
+    sound:{},connection:{hidden:true}};
+  globalThis.document = Object.assign(new EventTarget(), {
+    visibilityState:'visible', getElementById:id => nodes[id] || null,
+  });
+  const prompts = [];
+  const session = initSession({
+    getHost:()=>({}), getDisplay:()=>({id:'test'}), getPrefs:()=>({}),
+    overlay:{showConnection:(message, failed)=>prompts.push([message, failed])},
+  });
+  await session.connect();
+  window.dispatchEvent(new Event('online'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(session.current, null);
+  assert.equal(screen.srcObject, null);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0][0], /WebRTC/);
+  assert.equal(prompts[0][1], true);
+});
 
 test('summarizeRtcStats formats succeeded pair and redacts IP addresses and ports', () => {
   const report = new Map([

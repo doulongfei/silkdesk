@@ -722,8 +722,43 @@ static void test_playout_delay_rtt_wire_extension(void)
     free(cap);
 }
 
+static void test_shared_capture_clock(void)
+{
+    tailrtc_t *rtc = calloc(1, sizeof(*rtc));
+    CHECK(rtc != NULL);
+    tailrtc_mutex_init(&rtc->send_lock);
+    /* The audio RTP clock wraps during this interval. */
+    const uint64_t host_ns = 89478480000000ULL;
+    tailrtc_set_media_clock(rtc, host_ns);
+    uint64_t anchor = rtc->rtp_sender.clock_mono_ms;
+    CHECK(anchor > 0 && anchor == rtc->audio_rtp_sender.clock_mono_ms);
+
+    for (unsigned audio = 0; audio < 2; audio++) {
+        tailrtc_rtp_sender_t *sender = audio ? &rtc->audio_rtp_sender : &rtc->rtp_sender;
+        uint32_t rate = audio ? 48000u : 90000u;
+        uint8_t sr[28];
+        /* Neither a stale last frame nor a jump in wall time changes RTP. */
+        sender->last_rtp_ts = 9000u;
+        sender->last_rtp_mono_ms = anchor;
+        const uint64_t elapsed_ms[] = {0, 20, 5000};
+        for (size_t i = 0; i < 3; i++) {
+            uint64_t delta = elapsed_ms[i];
+            CHECK(tailrtc_rtcp_build_sr_clock(sender, rate, 1700000000000000ULL + i * 60000000ULL,
+                                               anchor + delta, sr, sizeof(sr)) == 28);
+            uint32_t expected = (uint32_t)((host_ns / 1000000ULL + delta) * rate / 1000ULL);
+            CHECK(tailrtc_rd_be32(sr + 16) == expected);
+        }
+        CHECK(tailrtc_rtcp_build_sr_clock(sender, rate, 1700000000000000ULL,
+                                           anchor - 1, sr, sizeof(sr)) == 28);
+        CHECK(tailrtc_rd_be32(sr + 16) == sender->last_rtp_ts);
+    }
+    tailrtc_mutex_destroy(&rtc->send_lock);
+    free(rtc);
+}
+
 int main(void)
 {
+    test_shared_capture_clock();
     test_h264_and_h265_packetization();
     test_exact_packet_count_and_atomic_admission();
     test_oversized_frame_triggers_bitrate_stepdown();

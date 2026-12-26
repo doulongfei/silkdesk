@@ -87,6 +87,7 @@ typedef struct tailrtc_bwe_s {
     int rate_state; /* 0 = INCREASE, 1 = HOLD, 2 = DECREASE */
     int64_t last_rate_update_us;
     int64_t last_overuse_us;
+    int64_t transient_overuse_since_us;
     int64_t last_decrease_us;
     int64_t fb_max_send_us;
     int has_fb_max_send;

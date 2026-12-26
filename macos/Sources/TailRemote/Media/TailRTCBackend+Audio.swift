@@ -14,6 +14,7 @@ final class AudioToolboxOpusEncoder {
     private var converter: AudioConverterRef?
     private var pcmAccum: [Int16]
     private var accumFrames: Int = 0
+    private var packetStart: UInt64?
     private var outputBuf: [UInt8]
 
     private struct FillContext {
@@ -84,13 +85,24 @@ final class AudioToolboxOpusEncoder {
 
     func pushPCM(
         _ interleavedInt16: UnsafeBufferPointer<Int16>,
-        onPacket: (UnsafePointer<UInt8>, Int) -> Void
+        hostTime: UInt64,
+        onPacket: (UnsafePointer<UInt8>, Int, UInt32) -> Void
     ) {
         guard let converter,
               let srcBase = interleavedInt16.baseAddress else { return }
         let totalInFrames = interleavedInt16.count / Self.channels
         guard totalInFrames > 0 else { return }
 
+        // PTS anchors the first sample, not the callback that completes the
+        // packet. Ignore timestamp rounding and callback jitter between packets.
+        let ns = hostTime > 0 ? hostTime : DispatchTime.now().uptimeNanoseconds
+        let captured = (ns / 1_000_000) * 48 + (ns % 1_000_000) * 48 / 1_000_000
+        var start = packetStart ?? captured
+        if hostTime > 0 && captured > start + UInt64(accumFrames + Self.frameCountPerPacket) {
+            // A real gap (e.g. pause/resume) invalidates the partial packet.
+            start = captured
+            accumFrames = 0
+        }
         var inFrameOffset = 0
         while inFrameOffset < totalInFrames {
             let needed = Self.frameCountPerPacket - accumFrames
@@ -104,15 +116,18 @@ final class AudioToolboxOpusEncoder {
             inFrameOffset += copyFrames
 
             if accumFrames == Self.frameCountPerPacket {
-                encodeAccumulatedFrame(converter: converter, onPacket: onPacket)
+                encodeAccumulatedFrame(converter: converter, timestamp: UInt32(truncatingIfNeeded: start), onPacket: onPacket)
+                start += UInt64(Self.frameCountPerPacket)
                 accumFrames = 0
             }
         }
+        packetStart = start
     }
 
     private func encodeAccumulatedFrame(
         converter: AudioConverterRef,
-        onPacket: (UnsafePointer<UInt8>, Int) -> Void
+        timestamp: UInt32,
+        onPacket: (UnsafePointer<UInt8>, Int, UInt32) -> Void
     ) {
         var outPacketCount: UInt32 = 1
         var outPacketDesc = AudioStreamPacketDescription()
@@ -176,7 +191,7 @@ final class AudioToolboxOpusEncoder {
         guard encodedBytes > 0, encodedBytes <= Int(TAILRTC_AUDIO_MAX_PAYLOAD) else { return }
         outputBuf.withUnsafeBufferPointer { buf in
             if let base = buf.baseAddress {
-                onPacket(base, encodedBytes)
+                onPacket(base, encodedBytes, timestamp)
             }
         }
     }
@@ -184,10 +199,10 @@ final class AudioToolboxOpusEncoder {
 
 final class TailRTCSystemAudioOutput: NSObject, SCStreamOutput {
     let queue = DispatchQueue(label: "silkdesk.tailrtc-system-audio", qos: .userInitiated)
-    private let onPCM: (UnsafeBufferPointer<Int16>) -> Void
+    private let onPCM: (UnsafeBufferPointer<Int16>, UInt64) -> Void
     private var scratch: [Int16] = [Int16](repeating: 0, count: 2048)
 
-    init(onPCM: @escaping (UnsafeBufferPointer<Int16>) -> Void) {
+    init(onPCM: @escaping (UnsafeBufferPointer<Int16>, UInt64) -> Void) {
         self.onPCM = onPCM
     }
 
@@ -227,38 +242,28 @@ final class TailRTCSystemAudioOutput: NSObject, SCStreamOutput {
                 }
             }
             scratch.withUnsafeBufferPointer { buf in
-                onPCM(UnsafeBufferPointer(start: buf.baseAddress, count: needed))
+                let pts = CMTimeConvertScale(sampleBuffer.presentationTimeStamp, timescale: 1_000_000_000, method: .default)
+                onPCM(UnsafeBufferPointer(start: buf.baseAddress, count: needed),
+                      pts.isNumeric && pts.value > 0 ? UInt64(pts.value) : 0)
             }
         }
     }
 }
 
 extension TailRTCSession {
-    private static func samples48k(forNanoseconds ns: UInt64) -> UInt32 {
-        let wholeMs = ns / 1_000_000
-        let remNs = ns % 1_000_000
-        let samples = (wholeMs &* 48) &+ ((remNs &* 48) / 1_000_000)
-        return UInt32(truncatingIfNeeded: samples)
-    }
-
     @MainActor
     func enableAudioPipeline() {
-        audioLock.withLock {
+        let source = audioLock.withLock {
             if opusEncoder == nil {
-                if lastAudioHostTimeNs != 0 {
-                    let nowNs = DispatchTime.now().uptimeNanoseconds
-                    if nowNs > lastAudioHostTimeNs {
-                        audioRtpTimestamp &+= Self.samples48k(forNanoseconds: nowNs - lastAudioHostTimeNs)
-                        lastAudioHostTimeNs = nowNs
-                    }
-                }
                 opusEncoder = AudioToolboxOpusEncoder()
             }
+            return opusEncoder
         }
         hasAudio = true
-        guard useSystemAudioCapture, systemAudioCaptureTask == nil else { return }
-        let output = TailRTCSystemAudioOutput { [weak self] pcm in
-            self?.pushAudioPCM(pcm, hostTime: 0)
+        guard useSystemAudioCapture, systemAudioCaptureTask == nil, let source else { return }
+        let output = TailRTCSystemAudioOutput { [weak self, weak source] pcm, hostTime in
+            guard let source else { return }
+            self?.pushAudioPCM(pcm, hostTime: hostTime, source: source)
         }
         systemAudioOutput = output
         systemAudioCaptureTask = Task {
@@ -321,22 +326,14 @@ extension TailRTCSession {
         hasAudio = false
     }
 
-    func pushAudioPCM(_ interleavedInt16: UnsafeBufferPointer<Int16>, hostTime _: UInt64) {
+    func pushAudioPCM(_ interleavedInt16: UnsafeBufferPointer<Int16>, hostTime: UInt64,
+                      source: AudioToolboxOpusEncoder? = nil) {
         audioLock.withLock {
-            guard let activeRTC = audioRTC, let encoder = opusEncoder else { return }
-            let nowNs = DispatchTime.now().uptimeNanoseconds
-            if lastAudioHostTimeNs != 0 && nowNs > lastAudioHostTimeNs {
-                let gapNs = nowNs - lastAudioHostTimeNs
-                if gapNs > 100_000_000 {
-                    audioRtpTimestamp &+= Self.samples48k(forNanoseconds: gapNs)
-                    lastAudioHostTimeNs = nowNs
-                }
-            }
-            encoder.pushPCM(interleavedInt16) { opusPtr, opusLen in
-                let ts = audioRtpTimestamp
-                audioRtpTimestamp &+= UInt32(AudioToolboxOpusEncoder.frameCountPerPacket)
-                lastAudioHostTimeNs = nowNs
-                _ = tailrtc_send_audio_packet(activeRTC, opusPtr, opusLen, ts)
+            // An old SCStream can still be stopping after audio was re-enabled.
+            guard let activeRTC = audioRTC, let encoder = opusEncoder,
+                  source == nil || source === encoder else { return }
+            encoder.pushPCM(interleavedInt16, hostTime: hostTime) { opusPtr, opusLen, timestamp in
+                _ = tailrtc_send_audio_packet(activeRTC, opusPtr, opusLen, timestamp)
             }
         }
     }

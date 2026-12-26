@@ -1215,6 +1215,18 @@ static void test_wan_app_limited_burst_and_lan_ramp(void)
     CHECK(lan.phase2_end_target_bps >= 50000000u);
 }
 
+static void test_low_idle_to_scroll(void)
+{
+    /* Six seconds of a mostly static desktop, then sustained motion. */
+    wan_sim_res_t r;
+    run_two_phase_link_sim(35.0, 45e6, 150.0, 50000000u, 6.0, 400000, 4.0, 45e6, &r);
+    CHECK(r.phase2_end_target_bps >= 30000000u);
+    CHECK(r.phase2_peak_q_ms < 20.0 && r.phase2_lost_pkts == 0);
+    run_two_phase_link_sim(107.0, 22e6, 150.0, 50000000u, 6.0, 400000, 4.0, 45e6, &r);
+    CHECK(r.phase2_end_target_bps >= 12000000u && r.phase2_end_target_bps <= 22000000u);
+    CHECK(r.phase2_peak_q_ms < 30.0 && r.phase2_lost_pkts == 0);
+}
+
 static void test_start_hint(void)
 {
     tailrtc_bwe_t bwe;
@@ -1231,6 +1243,7 @@ static void test_start_hint(void)
 int main(void)
 {
     test_start_hint();
+    test_low_idle_to_scroll();
     test_twcc_malformed_and_truncated();
     test_trendline_overuse_and_recovery();
     test_twcc_status_vector_and_loss();

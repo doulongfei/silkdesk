@@ -162,7 +162,8 @@ extension TailRTCSession {
         isSettle: Bool = false,
         isKeyFrame: Bool = false,
         pixels: Int = 0,
-        lowLatency: Bool
+        lowLatency: Bool,
+        initialHEVCCap: Int? = nil
     ) {
         let effectiveBps: Int
         let (busy, quality, fixed) = stateLock.withLock {
@@ -197,7 +198,10 @@ extension TailRTCSession {
         if !lowLatency {
             let windowSec = 0.5
             let burstMultiplier = isSettle ? 2.0 : 1.50
-            let bytesLimit = max(30_000, Int(Double(clamped) / 8.0 * burstMultiplier * windowSec))
+            // HEVC can retain its initial peak limit even after the target rises.
+            // Give it headroom only within this view's cap, never a global floor.
+            let bytesLimit = Self.videoWindowBytes(rate: initialHEVCCap ?? clamped,
+                                                   multiplier: burstMultiplier, seconds: windowSec)
             let dataRateLimits: [NSNumber] = [NSNumber(value: bytesLimit), NSNumber(value: windowSec)]
             _ = VTSessionSetProperty(
                 vtSession,
@@ -205,6 +209,10 @@ extension TailRTCSession {
                 value: dataRateLimits as CFArray
             )
         }
+    }
+
+    static func videoWindowBytes(rate: Int, multiplier: Double, seconds: Double) -> Int {
+        max(30_000, Int(Double(rate) / 8.0 * multiplier * seconds))
     }
 
     func enqueueTargetBitrate(_ bps: Int) {
@@ -234,6 +242,7 @@ extension TailRTCSession {
         if let vtEncoder, vtWidth == width, vtHeight == height, vtWideGamut == wideGamut {
             return (vtEncoder.session, nil, vtEncoder.isLowLatencyRateControl)
         }
+        videoEncoderGeneration &+= 1
         let oldEncoder = vtEncoder
         vtEncoder = nil
         vtWidth = 0
@@ -331,8 +340,11 @@ extension TailRTCSession {
         for (key, value) in coreProps {
             _ = VTSessionSetProperty(created, key: key, value: value)
         }
-        let (initBps, initFixed) = stateLock.withLock { ($0.targetBitrateBps, $0.fixedBenchmarkBitrateBps != nil) }
-        applyBitrateProperties(created, bps: initBps, isFixed: initFixed, lowLatency: lowLatencyRateControl)
+        let (initBps, initFixed, cap) = stateLock.withLock {
+            ($0.targetBitrateBps, $0.fixedBenchmarkBitrateBps != nil, $0.maxBitrateCapBps)
+        }
+        applyBitrateProperties(created, bps: initBps, isFixed: initFixed, lowLatency: lowLatencyRateControl,
+                               initialHEVCCap: isHEVC && !initFixed ? cap : nil)
 
         let maxDelayCount = (isHEVC && is4K) ? 1 : 0
         let highQuality = stateLock.withLock { $0.highQuality }
@@ -369,6 +381,22 @@ extension TailRTCSession {
             stats.height = Int(height)
         }
         return (created, oldEncoder, lowLatencyRateControl)
+    }
+
+    @discardableResult
+    func advanceVideoEncoderGeneration() -> UInt64 {
+        encodeLock.withLock {
+            videoEncoderGeneration &+= 1
+            return videoEncoderGeneration
+        }
+    }
+
+    func prepareVideoEncoder(width: Int, height: Int, wideGamut: Bool, generation: UInt64) {
+        encodeLock.withLock {
+            // Never evict a live encoder. A real frame may have won the race.
+            guard !isClosed, vtEncoder == nil, videoEncoderGeneration == generation else { return }
+            _ = ensureEncoderLocked(width: Int32(width), height: Int32(height), wideGamut: wideGamut)
+        }
     }
 
     func setPostStopSettle(_ active: Bool) {

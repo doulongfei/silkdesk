@@ -183,10 +183,17 @@ PRELOAD_SCRIPT = r"""
 
   const origFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
+    const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+    const offer = url.includes('/api/offer');
+    // Only this test session composites the pointer. Its tiny movements need
+    // to change captured pixels even when the rest of the desktop is idle.
+    if (offer && typeof args[1]?.body === 'string') {
+      const request = JSON.parse(args[1].body);
+      args[1] = { ...args[1], body: JSON.stringify({ ...request, showCursor: true }) };
+    }
     const resp = await origFetch(...args);
     try {
-      const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-      if (url.includes('/api/offer') && resp.ok) {
+      if (offer && resp.ok) {
         const body = await resp.clone().json();
         const { maxWidth, maxHeight } = JSON.parse(args[1]?.body || '{}');
         window.__smoke.limits = { maxWidth, maxHeight };

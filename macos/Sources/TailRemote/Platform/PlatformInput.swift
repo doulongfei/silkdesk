@@ -684,7 +684,7 @@ final class PlatformInputSession: NSObject {
         ShiftRight,AltRight,ControlRight,Fn,F17,NumpadDecimal,,NumpadMultiply,,NumpadAdd,,NumLock,\
         AudioVolumeUp,AudioVolumeDown,AudioVolumeMute,NumpadDivide,NumpadEnter,,NumpadSubtract,F18,F19,\
         NumpadEqual,Numpad0,Numpad1,Numpad2,Numpad3,Numpad4,Numpad5,Numpad6,Numpad7,F20,Numpad8,Numpad9,\
-        IntlYen,IntlRo,NumpadComma,F5,F6,F7,F3,F8,F9,Lang2,F11,Lang1,F13,F16,F14,,F10,ContextMenu,F12,,F15,\
+        IntlYen,IntlRo,NumpadComma,F5,F6,F7,F3,F8,F9,Lang2|NonConvert,F11,Lang1|KanaMode|Convert,F13,F16,F14,,F10,ContextMenu,F12,,F15,\
         Insert|Help,Home,PageUp,Delete,F4,End,F2,PageDown,F1,ArrowLeft,ArrowRight,ArrowDown,ArrowUp
         """
         var map: [String: CGKeyCode] = [:]

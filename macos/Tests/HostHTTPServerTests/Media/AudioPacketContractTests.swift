@@ -23,8 +23,13 @@ final class AudioPacketContractTests: XCTestCase {
         feed(origin + 20_100_000, frames: 1920) // small jitter must not alter the sample cadence
         XCTAssertEqual(timestamps, [UInt32.max - 255, 704, 1664])
         feed(origin + 60_000_000, frames: 480)
-        feed(origin + 5_000_000_000, frames: 480)
+        feed(origin + 90_000_000, frames: 480) // exactly one missing 20 ms packet
         XCTAssertEqual(timestamps.count, 3)
+        feed(origin + 100_000_000, frames: 480)
+        XCTAssertEqual(timestamps.last, 4064)
+        feed(origin + 110_000_000, frames: 480)
+        feed(origin + 5_000_000_000, frames: 480)
+        XCTAssertEqual(timestamps.count, 4)
         feed(0, frames: 480) // no PTS for the second half
         XCTAssertEqual(timestamps.last, 239744)
     }

@@ -98,7 +98,7 @@ final class AudioToolboxOpusEncoder {
         let ns = hostTime > 0 ? hostTime : DispatchTime.now().uptimeNanoseconds
         let captured = (ns / 1_000_000) * 48 + (ns % 1_000_000) * 48 / 1_000_000
         var start = packetStart ?? captured
-        if hostTime > 0 && captured > start + UInt64(accumFrames + Self.frameCountPerPacket) {
+        if hostTime > 0 && captured >= start + UInt64(accumFrames + Self.frameCountPerPacket) {
             // A real gap (e.g. pause/resume) invalidates the partial packet.
             start = captured
             accumFrames = 0

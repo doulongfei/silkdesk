@@ -601,16 +601,21 @@ final class BinaryInputTests: XCTestCase {
     }
 
     @MainActor
-    func testContextMenuAndIntlHashKeyCodeMapping() {
+    func testContextMenuIntlHashAndIMEKeyCodeMapping() {
         var posted: [CGEvent] = []
         let session = PlatformInputSession(bounds: CGRect(x: 0, y: 0, width: 1001, height: 1001)) {
             posted.append($0)
         }
-        for (code, expected) in [("ContextMenu", Int64(0x6E)), ("IntlHash", Int64(0x2A)), ("Backslash", Int64(0x2A))] {
+        let mappings: [(String, Int64)] = [
+            ("ContextMenu", 0x6E), ("IntlHash", 0x2A), ("Backslash", 0x2A),
+            ("Lang1", 0x68), ("KanaMode", 0x68), ("Convert", 0x68),
+            ("Lang2", 0x66), ("NonConvert", 0x66),
+        ]
+        for (code, expected) in mappings {
             posted.removeAll()
             session.handleDirect(Self.makeKeyFrame(down: true, code: code))
             session.handleDirect(Self.makeKeyFrame(down: false, code: code))
-            XCTAssertEqual(posted.count, 2)
+            guard posted.count == 2 else { return XCTFail("Missing down/up pair for \(code)") }
             XCTAssertEqual(posted[0].type, .keyDown)
             XCTAssertEqual(posted[1].type, .keyUp)
             XCTAssertEqual(posted[0].getIntegerValueField(.keyboardEventKeycode), expected)

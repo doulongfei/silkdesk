@@ -753,6 +753,15 @@ test('Shift without code retains side through mixed releases, shortcut routing a
   assert.deepEqual(take(), [
     ['down','ShiftLeft',1],['down','ShiftRight',1],['up','ShiftLeft',1],['up','ShiftRight',0],
   ]);
+  // Only the second keyup identifies a side after both physical keys were down.
+  for (const [first,last] of [['ShiftLeft','ShiftRight'],['ShiftRight','ShiftLeft']]) {
+    down(first,1); down(last,1); up('',1,{key:'Shift'}); up(last);
+    down('KeyA'); up('KeyA');
+    assert.deepEqual(take(), [
+      ['down',first,1],['down',last,1],['up',last,1],['up',first,0],
+      ['down','KeyA',0],['up','KeyA',0],
+    ]);
+  }
   down('',1,{key:'Shift'}); up('ShiftRight');
   assert.deepEqual(take(), [['down','ShiftLeft',1],['up','ShiftLeft',0]]);
   down('',1,right); stage.dispatchEvent(new Event('blur')); up('',0,right);

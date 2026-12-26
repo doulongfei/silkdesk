@@ -554,8 +554,12 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     if (!prefix) keyboard.flush();
     if (!code) return;
     if (modifierBits[code] === 1 && !event.repeat) {
-      if (down && (!event.code || event.code === 'Unidentified') && !event.location) inferredShift = code;
-      else if (code === inferredShift) inferredShift = undefined;
+      const ambiguous = (!event.code || event.code === 'Unidentified') && !event.location;
+      if (down && ambiguous) inferredShift = code;
+      else if (!down && ambiguous && held.has('ShiftLeft') && held.has('ShiftRight')) {
+        // Releasing one unidentified side leaves the other side uncertain too.
+        inferredShift = code === 'ShiftLeft' ? 'ShiftRight' : 'ShiftLeft';
+      } else if (code === inferredShift) inferredShift = undefined;
     }
     if (down) {
       if (prev && prev !== code) {

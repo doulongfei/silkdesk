@@ -4,6 +4,20 @@
 
 **当前实机回归基线为 [SilkDesk v1.11.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.11.0)。** 标签指向源码提交 [2b624b9](https://github.com/doulongfei/silkdesk/commit/2b624b989506e0bb7fc9c2ada1eb3d3f2f4b7f5c)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/38eefc9cf88167c6128c1da5f24c4bf4aee6ce5b/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+**v1.12.0 选择性移植。** 以 [9d9b6bb](https://github.com/doulongfei/silkdesk/commit/9d9b6bb665c2302bb679161a8f57ccb6a557e836) 为起点，按 [Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 评审 [TailRemote 至 1ee59df 的差异](https://github.com/LewisOrton/tailremote/compare/f35f2523b973c085f096e1505306072e11428e99...1ee59df171ee3bb47fc11d02872c69a93b304280)。以下短哈希均指上游。后续同步按实际差异去重，不能把整个上游分支标记为已合并。
+
+| 范围 | 上游提交 | SilkDesk 回归重点 |
+| --- | --- | --- |
+| 输入与连接 | 8283338、70270bd、033b56a、f1f1583、0ae0731、2d5a133、ccd3e86 | 保留按键映射、切屏序号、锁定和授权租约。检查断线后旧通道事件。 |
+| 监听和传输 | f9a9526、4e3c673 | 端口冲突不得覆盖本机密钥。单连接取消不得删除已确认分块。 |
+| 数据通道与带宽 | 524a712、62beed9、c670f89、485451f、5bdfc58 | 仅交互通道及时确认。保留起始码率、排队降载和弱网回归。 |
+| 音视频和采集 | 94b95cf、1d443e2、092f195、c014751、407adfc | 共用时钟，保留动态缓冲与每 32 包音频优先。预热不能替换正在工作的编码器，峰值窗口按本会话上限初始化。 |
+| 端到端检查 | d9a6ca5、4b57387 | 真实浏览器检查帧间隔、分辨率及音频补偿采样。按[实机步骤](Permissions-Upgrade.zh-CN.md#从-v1110-升级后检查输入与传输)另行验证。 |
+
+保留现有发布工作流、签名身份、更新通道、界面和编码器选择。未引入上游 HDR、运行中调整分辨率或改变最大刷新率协商。以 [663ba61](https://github.com/doulongfei/silkdesk/commit/663ba61a3c1ee2b87b7809f75b3965e6549a21ff) 为准，下载断线回归同时覆盖等待网络发送和限速等待，不延长原测试超时。
+
+模拟对照仅用于回归。单个鼠标事件的 SCTP 确认不再等待 20 ms 定时器。每秒 125 个独立移动包时，回传确认从每秒 1,764 字节增至 3,500 字节，不含下层封装。往返 35 ms、带宽 45 Mbps 的无丢包模拟中，静止 6 秒后恢复运动，第 4 秒目标码率由 25.56 升至 34.33 Mbps，队列峰值由 5.5 增至 8.8 ms。这些数值不能直接推算真实输入延迟或画质。
+
 **v1.11.0 媒体回归。** 以 [240c476](https://github.com/doulongfei/silkdesk/commit/240c476232e5f5e069f71e6b021550e0c30ae600) 为起点。已在[实机上确认](Permissions-Upgrade.zh-CN.md#实机验证)远程控制和画面显示正常。后续按[画质与控制检查步骤](Permissions-Upgrade.zh-CN.md#从-v1101-升级后检查画质与控制)复测局域网与 VPN、文件传输并发、音频和切屏。比较延迟时，在相同工作负载下记录采集、编码、排队至发完、缓冲和解码时间。
 
 TailRTC 保留原有入队计数 `frames_sent`。Mac 端诊断使用 `frames_transmitted`，重传不重复计帧。检查 `test_video_backpressure_stats`、`VideoPressureTests` 和 `tests/lan-performance.test.mjs`。遇到发送积压，优先合并尚未编码的运动帧，保留关键帧、最终静止画面和原有续传授权边界。

@@ -79,16 +79,26 @@ extension HostHTTPServerTests {
         try payload(128 * 1024).write(to: file)
         var identity = stat()
         XCTAssertEqual(stat(file.path, &identity), 0)
-        let pacer = HTTPTransferPacer()
+        let paceEntered = OSAllocatedUnfairLock(initialState: false)
+        let pacer = HTTPTransferPacer(nowNs: {
+            paceEntered.withLock { $0 = true }
+            return DispatchTime.now().uptimeNanoseconds
+        })
         pacer.sessionStarted()
         defer { pacer.sessionEnded() }
         pacer.noteCongestion()
         XCTAssertGreaterThan(pacer.reserveDelayNs(bytes: 32 * 1024 * 1024), 4_000_000_000)
+        paceEntered.withLock { $0 = false }
         try await withServer(downloadLookup: { _ in (file, "reset-paced.bin") }, pacer: pacer) { server, port in
             let header = "Host: 127.0.0.1:\(port)\r\n\(LocalKeyStore.headerName): \(server.localKey)\r\n\r\n"
             let client = try TCPClient(port: port)
             try client.write("GET /api/files/download?token=known HTTP/1.1\r\n" + header)
             XCTAssertEqual(try client.response(head: true).status, 200)
+            for _ in 0..<200 {
+                if paceEntered.withLock({ $0 }) { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertTrue(paceEntered.withLock { $0 })
             XCTAssertEqual(try transferDescriptors(matching: identity).count, 1)
             client.close(reset: true)
             for _ in 0..<100 {

@@ -128,7 +128,7 @@ actor HostHTTPServer {
     private var directTask: Task<Void, Never>?
     private let directAdvertiser = DirectNetworkAdvertiser()
     var directConfig = DirectNetworkConfig()
-    private var directBoundPort: UInt16 = 0
+    private(set) var directBoundPort: UInt16 = 0
     private(set) var directGeneration: UInt64 = 0
     var checkingPasscode = false
     var passcodeFailures = 0

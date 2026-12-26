@@ -298,6 +298,8 @@ typedef struct tailrtc_rtp_sender_s {
     uint32_t octets_sent;
     uint32_t last_rtp_ts;
     uint64_t last_rtp_mono_ms;
+    uint64_t clock_mono_ms;
+    uint32_t clock_rtp_ts;
 } tailrtc_rtp_sender_t;
 
 void tailrtc_rtp_sender_init(tailrtc_rtp_sender_t *sender,

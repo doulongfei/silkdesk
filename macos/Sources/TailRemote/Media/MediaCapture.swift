@@ -212,6 +212,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     @MainActor
     func detachStream() -> SCStream? {
+        transport.advanceVideoEncoderGeneration()
         let current = stream
         stream = nil
         config = nil
@@ -222,6 +223,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func resetFrameStateForRestart() {
+        transport.advanceVideoEncoderGeneration()
         queue.sync {
             self.disarmSettleTimerLocked()
             self.cancelDropRetryTimerLocked()
@@ -367,6 +369,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func prepare(displayID: CGDirectDisplayID, fps: Int, limits: CaptureLimits,
                  maxSize: (width: Int, height: Int)? = nil, showCursor: Bool = false) async throws {
+        let generation = transport.advanceVideoEncoderGeneration()
         self.fps = fps
         queue.sync {
             self.queueFps = max(1, fps)
@@ -414,6 +417,12 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         self.config = config
         self.stream = stream
+        // Overlap VideoToolbox setup with SCStream.startCapture(), off the capture queue.
+        let width = config.width, height = config.height
+        DispatchQueue.global(qos: .userInitiated).async { [weak transport = self.transport] in
+            transport?.prepareVideoEncoder(width: width, height: height, wideGamut: wideGamut,
+                                           generation: generation)
+        }
     }
 
     static func isWideGamutDisplay(_ displayID: CGDirectDisplayID) -> Bool {
@@ -523,6 +532,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let prevColorSpaceName = config.colorSpaceName
         let prevWideGamut = prevColorSpaceName == CGColorSpace.displayP3
         let gamutChanged = wideGamut != prevWideGamut
+        transport.advanceVideoEncoderGeneration()
         let previousSize = nativePixelSize
         nativePixelSize = (pixelWidth, pixelHeight)
         applyFittedSize(to: config)
@@ -571,6 +581,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let prevColorSpaceName = config.colorSpaceName
         let prevWideGamut = prevColorSpaceName == CGColorSpace.displayP3
         let gamutChanged = wideGamut != prevWideGamut
+        transport.advanceVideoEncoderGeneration()
         self.displayID = newDisplayID
         self.nativePixelSize = (pixelWidth, pixelHeight)
         if let fps {
@@ -646,6 +657,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let previousFPS = self.fps
         let previousCursor = self.showCursor
         if let fps {
+            transport.advanceVideoEncoderGeneration()
             self.fps = fps
             applyFittedSize(to: config)
             config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)

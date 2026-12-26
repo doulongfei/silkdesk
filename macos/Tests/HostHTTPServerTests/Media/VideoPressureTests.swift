@@ -38,6 +38,28 @@ final class VideoPressureTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testStaleAndClosedPrewarmCannotCreateEncoder() throws {
+        let session = try TailRTCSession(useSystemAudioCapture: false)
+        let stale = session.advanceVideoEncoderGeneration()
+        let current = session.advanceVideoEncoderGeneration()
+        session.prepareVideoEncoder(width: 640, height: 480, wideGamut: false, generation: stale)
+        XCTAssertNil(session.vtEncoder)
+        XCTAssertEqual(session.videoEncoderGeneration, current)
+        session.close()
+        session.prepareVideoEncoder(width: 640, height: 480, wideGamut: false, generation: current)
+        XCTAssertNil(session.vtEncoder)
+        XCTAssertEqual(session.videoEncoderGeneration, current)
+    }
+
+    func testPeakWindowRespectsLowAndHighCaps() {
+        for mbps in [3, 10, 25, 35, 50, 65] {
+            XCTAssertEqual(TailRTCSession.videoWindowBytes(rate: mbps * 1_000_000,
+                                                          multiplier: 1.5, seconds: 0.5),
+                           mbps * 93_750)
+        }
+    }
+
     func testQueuePressureNeedsSustainedRecovery() {
         var load = VideoPressure()
         load.update(ageMs: 34, now: 0)

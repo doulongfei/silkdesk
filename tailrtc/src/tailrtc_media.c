@@ -2,6 +2,26 @@
 
 #include <errno.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <time.h>
+#endif
+
+void tailrtc_set_media_clock(tailrtc_t *rtc, uint64_t host_time_ns)
+{
+    if (!rtc || !host_time_ns) return;
+#if defined(__APPLE__)
+    uint64_t anchor_ms = host_time_ns / 1000000ULL;
+#else
+    uint64_t anchor_ms = tailrtc_now_ms();
+#endif
+    uint64_t seconds = host_time_ns / 1000000000ULL;
+    uint64_t ns = host_time_ns % 1000000000ULL;
+    tailrtc_mutex_lock(&rtc->send_lock);
+    rtc->rtp_sender.clock_mono_ms = rtc->audio_rtp_sender.clock_mono_ms = anchor_ms;
+    rtc->rtp_sender.clock_rtp_ts = (uint32_t)(seconds * 90000ULL + ns * 90000ULL / 1000000000ULL);
+    rtc->audio_rtp_sender.clock_rtp_ts = (uint32_t)(seconds * 48000ULL + ns * 48000ULL / 1000000000ULL);
+    tailrtc_mutex_unlock(&rtc->send_lock);
+}
 
 int tailrtc_maybe_send_rtcp_sr(tailrtc_t *rtc)
 {
@@ -16,15 +36,26 @@ int tailrtc_maybe_send_rtcp_sr(tailrtc_t *rtc)
 
     int sent_count = 0;
     _Alignas(4) uint8_t sr_buf[128];
-    int sr_len = 0;
+    _Alignas(4) uint8_t asr_buf[128];
+    int sr_len = 0, asr_len = 0;
 
+    /* Sample both clocks once. An idle screen or a delayed packet must not
+     * shift the RTP/NTP mapping of either track relative to the other. */
     tailrtc_mutex_lock(&rtc->send_lock);
+    uint64_t unix_us = tailrtc_now_unix_us();
+    uint64_t mono_ms = tailrtc_now_ms();
+#if defined(__APPLE__)
+    if (rtc->rtp_sender.clock_mono_ms) {
+        mono_ms = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000ULL;
+    }
+#endif
     if (rtc->rtp_sender.packets_sent > 0) {
-        sr_len = tailrtc_rtcp_build_sr(&rtc->rtp_sender,
-                                       tailrtc_now_unix_us(),
-                                       tailrtc_now_ms(),
-                                       sr_buf,
-                                       sizeof(sr_buf));
+        sr_len = tailrtc_rtcp_build_sr(&rtc->rtp_sender, unix_us, mono_ms, sr_buf, sizeof(sr_buf));
+    }
+    if (rtc->audio_rtp_sender.packets_sent > 0 &&
+        atomic_load_explicit(&rtc->audio_enabled, memory_order_acquire)) {
+        asr_len = tailrtc_rtcp_build_sr_clock(&rtc->audio_rtp_sender, 48000u, unix_us, mono_ms,
+                                               asr_buf, sizeof(asr_buf));
     }
     tailrtc_mutex_unlock(&rtc->send_lock);
 
@@ -42,24 +73,15 @@ int tailrtc_maybe_send_rtcp_sr(tailrtc_t *rtc)
     }
 
     /* Emit audio RTCP SR (48 kHz clock) independently when audio is active */
-    if (rtc->audio_rtp_sender.packets_sent > 0) {
-        _Alignas(4) uint8_t asr_buf[128];
-        int asr_len = tailrtc_rtcp_build_sr_clock(&rtc->audio_rtp_sender,
-                                                  48000u,
-                                                  tailrtc_now_unix_us(),
-                                                  tailrtc_now_ms(),
-                                                  asr_buf,
-                                                  sizeof(asr_buf));
-        if (asr_len > 0 &&
-            tailrtc_srtp_protect_rtcp(srtp, asr_buf, &asr_len, (int)sizeof(asr_buf)) == 0) {
-            (void)tailrtc_sendto(rtc->sock, asr_buf, (size_t)asr_len, 0,
-                         (const struct sockaddr *)&rtc->remote_addr,
-                         rtc->remote_addr_len);
-            tailrtc_mutex_lock(&rtc->stats_lock);
-            rtc->rtcp_sr_sent++;
-            tailrtc_mutex_unlock(&rtc->stats_lock);
-            sent_count++;
-        }
+    if (asr_len > 0 &&
+        tailrtc_srtp_protect_rtcp(srtp, asr_buf, &asr_len, (int)sizeof(asr_buf)) == 0) {
+        (void)tailrtc_sendto(rtc->sock, asr_buf, (size_t)asr_len, 0,
+                     (const struct sockaddr *)&rtc->remote_addr,
+                     rtc->remote_addr_len);
+        tailrtc_mutex_lock(&rtc->stats_lock);
+        rtc->rtcp_sr_sent++;
+        tailrtc_mutex_unlock(&rtc->stats_lock);
+        sent_count++;
     }
 
     return sent_count;

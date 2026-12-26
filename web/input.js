@@ -493,18 +493,37 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
 
   const hangulDegradedKeys = new Set(['', 'HangulMode', 'Process', 'Unidentified', 'Alt', 'AltGraph']);
   const hangulDegradedKeyCodes = new Set([21, 18, 229]);
+  const imeCodes = new Map([
+    ['HangulMode','Lang1'], ['HanjaMode','Lang2'], ['Eisu','Lang2'], ['Alphanumeric','Lang2'],
+    ['KanaMode','KanaMode'], ['Hiragana','KanaMode'], ['Katakana','KanaMode'],
+    ['HiraganaKatakana','KanaMode'], ['Convert','Convert'], ['NonConvert','NonConvert'],
+  ]);
+  // Resolve missing Shift codes before routing so shortcut suspension, repeats
+  // and releases use the same physical key as the original press.
+  let inferredShift;
   function rawKeyCode(event) {
-    if (event.code && event.code !== 'Unidentified') return event.code;
+    const raw = event.code && event.code !== 'Unidentified' ? event.code : '';
+    if (modifierBits[raw] === 1 || (!raw && event.key === 'Shift')) {
+      const side = raw || (event.location === 2 ? 'ShiftRight' : event.location === 1 ? 'ShiftLeft' : '');
+      if (event.type === 'keyup' || event.repeat) {
+        // A location-less press can acquire a side again on release.
+        if (side) return !held.has(side) && held.has(inferredShift) ? inferredShift : side;
+        return [...held].reverse().find(code => modifierBits[code] === 1) || 'ShiftLeft';
+      }
+      if (side && side === inferredShift && held.has(side)) return side === 'ShiftLeft' ? 'ShiftRight' : 'ShiftLeft';
+      return side || (held.has('ShiftLeft') ? 'ShiftRight' : 'ShiftLeft');
+    }
+    if (raw) return raw;
     return event.key === 'Escape' || event.key === 'Esc' ? 'Escape' : '';
   }
-  function resolveKeyCode(event) {
-    const raw = rawKeyCode(event);
-    if (getHost?.()?.platform === 'windows' && event.key === 'HangulMode') return 'Lang1';
-    return raw;
+  function resolveKeyCode(event, raw) {
+    if (event.key === 'HangulMode') return 'Lang1';
+    return raw || imeCodes.get(event.key) || '';
   }
   function matchesResolvedEntry(raw, event, entry) {
     if (!entry) return false;
     if (raw) return true;
+    if (imeCodes.has(event.key)) return imeCodes.get(event.key) === entry.code;
     if (!hangulDegradedKeys.has(event.key || '')) return false;
     const kc = event.keyCode || 0;
     if (kc && kc !== entry.keyCode && !hangulDegradedKeyCodes.has(kc)) return false;
@@ -512,9 +531,9 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     return true;
   }
   function hasResolvedKey(event) {
-    if (resolveKeyCode(event)) return true;
-    if (event.type !== 'keyup' && !event.repeat) return false;
     const raw = rawKeyCode(event);
+    if (resolveKeyCode(event, raw)) return true;
+    if (event.type !== 'keyup' && !event.repeat) return false;
     return matchesResolvedEntry(raw, event, resolvedCodes.get(raw));
   }
   function hardwareKey(event) {
@@ -524,16 +543,25 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (switchingView()) router.switchOnly(event, raw, down);
       return;
     }
-    const prefix = router.route(event, raw, down);
+    const entry = resolvedCodes.get(raw);
+    const prev = matchesResolvedEntry(raw, event, entry) ? entry.code : undefined;
+    // A Hangul key can be reported as AltRight on release. It must not
+    // start the application switcher or be discarded as an orphan Alt.
+    const code = (!down || event.repeat) && prev ? prev : resolveKeyCode(event, raw);
+    const prefix = router.route(event, code, down);
     if (prefix === 'handled') return;
-    if (!down && modifierBits[raw] && useDesktopKeys() && !held.has(raw)) return;
+    if (!down && modifierBits[code] && useDesktopKeys() && !held.has(code)) return;
     if (!prefix) keyboard.flush();
-    let code;
+    if (!code) return;
+    if (modifierBits[code] === 1 && !event.repeat) {
+      const ambiguous = (!event.code || event.code === 'Unidentified') && !event.location;
+      if (down && ambiguous) inferredShift = code;
+      else if (!down && ambiguous && held.has('ShiftLeft') && held.has('ShiftRight')) {
+        // Releasing one unidentified side leaves the other side uncertain too.
+        inferredShift = code === 'ShiftLeft' ? 'ShiftRight' : 'ShiftLeft';
+      } else if (code === inferredShift) inferredShift = undefined;
+    }
     if (down) {
-      const entry = resolvedCodes.get(raw);
-      const prev = matchesResolvedEntry(raw, event, entry) ? entry.code : undefined;
-      code = event.repeat && prev ? prev : resolveKeyCode(event);
-      if (!code) return;
       if (prev && prev !== code) {
         resolvedCodes.delete(raw);
         if (held.delete(prev)) {
@@ -545,16 +573,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       if (code !== raw && !(event.repeat && prev)) {
         resolvedCodes.set(raw, { code, keyCode: event.keyCode || 0, location: event.location || 0 });
       }
-    } else {
-      const entry = resolvedCodes.get(raw);
-      if (matchesResolvedEntry(raw, event, entry)) {
-        code = entry.code;
-        resolvedCodes.delete(raw);
-      } else {
-        code = resolveKeyCode(event);
-      }
-      if (!code) return;
-    }
+    } else if (prev) resolvedCodes.delete(raw);
     const oneShot = down ? keyboard.beginControl(code) : keyboard.controlActive();
     const mods = eventModifiers(event) | (oneShot ? 2 : 0);
     if (down && getHost?.()?.platform === 'windows' &&
@@ -720,6 +739,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     // Meta is suspended, its physical keyup can no longer perform this fix.
     flushMetaChordKeys(0);
     keyboard.clearModifiers();
+    inferredShift = undefined;
     router.reset();
     clearLatched();
     // Keep ordering with a paste in progress. Never release a drag here.
@@ -735,6 +755,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
       for (const code of [...wireHeld]) emitKey('up', code, 0);
     }
     keyboard.clear();
+    inferredShift = undefined;
     resolvedCodes.clear();
     metaChordKeys.clear();
     latched.clear();

@@ -162,6 +162,11 @@ int tailrtc_send_datachannel_binary(tailrtc_t *rtc, const uint8_t *data, size_t 
 
 #define TAILRTC_AUDIO_MAX_PAYLOAD 1200u
 
+/* After initial negotiation and before the first frame, anchor both RTP
+ * timelines to the current capture time (macOS host uptime in nanoseconds).
+ * Omit for senders using independent or arbitrary RTP timestamp origins. */
+void tailrtc_set_media_clock(tailrtc_t *rtc, uint64_t host_time_ns);
+
 /*
  * Enqueues an encoded Opus audio packet into the priority audio ring (zero malloc,
  * bypasses video pacer) for immediate SRTP transmission on the I/O thread. Thread-safe.

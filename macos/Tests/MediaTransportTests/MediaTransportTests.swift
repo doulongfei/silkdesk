@@ -205,7 +205,7 @@ final class MediaTransportTests: XCTestCase {
             var nextTick = DispatchTime.now().uptimeNanoseconds
             while !Task.isCancelled {
                 generator.fill10msChunk(into: &pcm)
-                let hostTime = CMClockConvertHostTimeToSystemUnits(CMClockGetTime(CMClockGetHostTimeClock()))
+                let hostTime = DispatchTime.now().uptimeNanoseconds
                 pcm.withUnsafeBufferPointer { buf in
                     session.pushAudioPCM(buf, hostTime: hostTime)
                 }

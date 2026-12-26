@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 import XCTest
 @testable import TailRemote
@@ -16,31 +15,6 @@ final class DirectSameDeviceTests: XCTestCase {
         if let root { try? FileManager.default.removeItem(at: root) }
         root = nil
         try await super.tearDown()
-    }
-
-    private func unusedPort() throws -> UInt16 {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        XCTAssertGreaterThanOrEqual(fd, 0)
-        defer { Darwin.close(fd) }
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        addr.sin_port = 0
-        let bound = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        XCTAssertEqual(bound, 0)
-        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let got = withUnsafeMutablePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                getsockname(fd, $0, &len)
-            }
-        }
-        XCTAssertEqual(got, 0)
-        return UInt16(bigEndian: addr.sin_port)
     }
 
     private func request(
@@ -162,13 +136,8 @@ final class DirectSameDeviceTests: XCTestCase {
         try Data("<!doctype html><html><head></head><body><script></script></body></html>".utf8)
             .write(to: webRoot.appendingPathComponent("index.html"))
 
-        let directPort = try unusedPort()
         let token = "A3K9M7"
-        let host = await MainActor.run { () -> HostController in
-            let controller = HostController()
-            controller.directConfig = DirectNetworkConfig(enabled: true, port: directPort, token: token)
-            return controller
-        }
+        let host = await MainActor.run { HostController() }
 
         let srv = HostHTTPServer(
             webRoot: webRoot,
@@ -183,7 +152,15 @@ final class DirectSameDeviceTests: XCTestCase {
         try await srv.waitUntilListening()
         let boundPort = await srv.listeningPort
         let localPort = try XCTUnwrap(boundPort)
-        try await srv.configureDirect(DirectNetworkConfig(enabled: true, port: directPort, token: token))
+        // Allocate at bind time. Probing and closing a socket before the local
+        // listener starts can let it claim the very same ephemeral port.
+        try await srv.configureDirect(DirectNetworkConfig(enabled: true, port: 0, token: token))
+        let directPort = await srv.directBoundPort
+        XCTAssertNotEqual(directPort, 0)
+        XCTAssertNotEqual(directPort, localPort)
+        await MainActor.run {
+            host.directConfig = DirectNetworkConfig(enabled: true, port: directPort, token: token)
+        }
 
         // Exercise directPort over loopback TCP with both direct and forwarded Host/Origin authorities.
         for forwardedHost in ["127.0.0.1:\(directPort)", "127.0.0.1:19999"] {

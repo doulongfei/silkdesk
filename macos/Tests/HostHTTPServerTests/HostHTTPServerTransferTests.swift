@@ -1,9 +1,133 @@
+import Darwin
 import Foundation
 import os
 import XCTest
 @testable import TailRemote
 
 extension HostHTTPServerTests {
+    func testTCPResetBetweenUploadReadsCleansFileAndDescriptor() async throws {
+        let armed = OSAllocatedUnfairLock(initialState: false)
+        let paceEntered = OSAllocatedUnfairLock(initialState: false)
+        let pacer = HTTPTransferPacer(nowNs: {
+            if armed.withLock({ $0 }) { paceEntered.withLock { $0 = true } }
+            return DispatchTime.now().uptimeNanoseconds
+        })
+        try await withServer(pacer: pacer) { server, port in
+            let client = try TCPClient(port: port)
+            defer { client.close() }
+            let name = "reset-between-reads.bin"
+            let file = uploads.appendingPathComponent(name)
+            let origin = "http://127.0.0.1:\(port)"
+            try client.write("POST /api/files/upload HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nOrigin: \(origin)\r\n\(LocalKeyStore.headerName): \(server.localKey)\r\nX-Filename: \(name)\r\nContent-Length: 4194304\r\n\r\n")
+            try client.write(payload(128 * 1024))
+            for _ in 0..<100 {
+                let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+                if size >= 64 * 1024 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            var identity = stat()
+            XCTAssertEqual(stat(file.path, &identity), 0)
+            XCTAssertGreaterThanOrEqual(identity.st_size, 64 * 1024)
+            XCTAssertFalse(try transferDescriptors(matching: identity).isEmpty)
+
+            do {
+                pacer.sessionStarted()
+                defer { pacer.sessionEnded() }
+                pacer.noteCongestion()
+                _ = pacer.reserveDelayNs(bytes: 32 * 1024 * 1024)
+                armed.withLock { $0 = true }
+                try client.write(payload(128 * 1024))
+                for _ in 0..<200 {
+                    if paceEntered.withLock({ $0 }) { break }
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                XCTAssertTrue(paceEntered.withLock { $0 })
+                client.close(reset: true)
+
+                for _ in 0..<200 {
+                    if try FileManager.default.contentsOfDirectory(atPath: uploads.path).isEmpty && transferDescriptors(matching: identity).isEmpty { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: uploads.path), [])
+                XCTAssertEqual(try transferDescriptors(matching: identity), [])
+            }
+            let body = payload(256 * 1024)
+            pacer.sessionStarted()
+            defer { pacer.sessionEnded() }
+            for halfClose in [false, true] {
+                pacer.noteCongestion()
+                _ = pacer.reserveDelayNs(bytes: 512 * 1024)
+                let completed = try TCPClient(port: port)
+                defer { completed.close() }
+                let name = "after-reset-\(halfClose).bin"
+                try completed.write("POST /api/files/upload HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nOrigin: \(origin)\r\n\(LocalKeyStore.headerName): \(server.localKey)\r\nX-Filename: \(name)\r\nContent-Length: \(body.count)\r\n\r\n")
+                try completed.write(body)
+                if halfClose { try completed.finishSending() }
+                XCTAssertEqual(try completed.response().status, 200)
+                if !halfClose {
+                    try completed.write("GET / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\(LocalKeyStore.headerName): \(server.localKey)\r\n\r\n")
+                    XCTAssertEqual(try completed.response().status, 200)
+                }
+                completed.close(reset: true)
+                XCTAssertEqual(try Data(contentsOf: uploads.appendingPathComponent(name)), body)
+            }
+        }
+    }
+
+    func testTCPResetDuringPacedDownloadReleasesOnlyThisFile() async throws {
+        let file = root.appendingPathComponent("reset-paced.bin")
+        try payload(128 * 1024).write(to: file)
+        var identity = stat()
+        XCTAssertEqual(stat(file.path, &identity), 0)
+        let paceEntered = OSAllocatedUnfairLock(initialState: false)
+        let pacer = HTTPTransferPacer(nowNs: {
+            paceEntered.withLock { $0 = true }
+            return DispatchTime.now().uptimeNanoseconds
+        })
+        pacer.sessionStarted()
+        defer { pacer.sessionEnded() }
+        pacer.noteCongestion()
+        XCTAssertGreaterThan(pacer.reserveDelayNs(bytes: 32 * 1024 * 1024), 4_000_000_000)
+        paceEntered.withLock { $0 = false }
+        try await withServer(downloadLookup: { _ in (file, "reset-paced.bin") }, pacer: pacer) { server, port in
+            let header = "Host: 127.0.0.1:\(port)\r\n\(LocalKeyStore.headerName): \(server.localKey)\r\n\r\n"
+            let client = try TCPClient(port: port)
+            try client.write("GET /api/files/download?token=known HTTP/1.1\r\n" + header)
+            XCTAssertEqual(try client.response(head: true).status, 200)
+            for _ in 0..<200 {
+                if paceEntered.withLock({ $0 }) { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertTrue(paceEntered.withLock { $0 })
+            XCTAssertEqual(try transferDescriptors(matching: identity).count, 1)
+            client.close(reset: true)
+            for _ in 0..<100 {
+                if try transferDescriptors(matching: identity).isEmpty { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(try transferDescriptors(matching: identity), [])
+            let next = try TCPClient(port: port)
+            try next.write("GET / HTTP/1.1\r\n" + header)
+            XCTAssertEqual(try next.response().status, 200)
+        }
+    }
+
+    private func transferDescriptors(matching identity: stat) throws -> [Int32] {
+        let size = proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { throw SocketFailure("proc_pidinfo size") }
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / MemoryLayout<proc_fdinfo>.stride + 16)
+        let bytes = descriptors.withUnsafeMutableBytes {
+            proc_pidinfo(getpid(), PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
+        }
+        guard bytes > 0 else { throw SocketFailure("proc_pidinfo") }
+        return descriptors.prefix(Int(bytes) / MemoryLayout<proc_fdinfo>.stride).compactMap { descriptor in
+            var info = stat()
+            guard fstat(descriptor.proc_fd, &info) == 0,
+                  info.st_dev == identity.st_dev, info.st_ino == identity.st_ino else { return nil }
+            return descriptor.proc_fd
+        }
+    }
+
     func testHTTPTransferPacerStateMachine() {
         let clock = OSAllocatedUnfairLock<UInt64>(initialState: 10_000_000_000)
         let pacer = HTTPTransferPacer(nowNs: { clock.withLock { $0 } })

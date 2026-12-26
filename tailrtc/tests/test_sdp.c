@@ -403,8 +403,11 @@ int main(void)
     CHECK(tailrtc_sdp_generate_answer(&ap, answer, sizeof(answer)) == 0);
     CHECK(strstr(answer, "o=- 4219847261 3 IN IP4 127.0.0.1\r\n") != NULL);
     CHECK(strstr(answer, "a=group:BUNDLE 0 1 2\r\n") != NULL);
-    CHECK(strstr(answer, "a=msid-semantic: WMS desktop-video desktop-audio\r\n") != NULL);
-    CHECK(strstr(answer, "a=msid:desktop-video ") != NULL && strstr(answer, "a=msid:desktop-audio ") != NULL);
+    CHECK(strstr(answer, "a=msid-semantic: WMS desktop-video\r\n") != NULL);
+    CHECK(strstr(answer, "a=msid:desktop-video screen\r\n") != NULL &&
+          strstr(answer, "a=msid:desktop-video system-audio\r\n") != NULL);
+    CHECK(strstr(answer, "a=ssrc:1431660134 msid:desktop-video system-audio\r\n") != NULL);
+    CHECK(strstr(answer, "desktop-audio") == NULL);
     CHECK(strstr(answer, "m=application 40123 UDP/DTLS/SCTP webrtc-datachannel\r\n") != NULL);
     CHECK(strstr(answer, "a=sctp-port:5000\r\n") != NULL);
     CHECK(strstr(answer, "a=max-message-size:262144\r\n") != NULL);
@@ -448,6 +451,7 @@ int main(void)
     CHECK(tailrtc_sdp_generate_answer(&ap, answer, sizeof(answer)) == 0);
     CHECK(strstr(answer, "a=group:BUNDLE 0 1\r\n") != NULL);
     CHECK(strstr(answer, "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n") != NULL);
+    CHECK(strstr(answer, "system-audio") == NULL);
     {
         const char *audio_sec = strstr(answer, "m=audio 9 ");
         CHECK(audio_sec != NULL);

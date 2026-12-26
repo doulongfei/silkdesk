@@ -15,17 +15,9 @@
 #define BWE_MAX_THRESH_MS      600.0
 #define BWE_MAX_THRESH_DT_MS   100.0
 #define BWE_OVERUSE_TIME_MS    85.0
-#define BWE_ACK_WINDOW_US      350000LL
-#define BWE_FAST_ACK_WINDOW_US 120000LL
-#define BWE_SENT_BUCKET_US     20000LL
 #define BWE_OWD_WIN_US         10000000LL
 
-static uint32_t clamp_u32(double v, uint32_t lo, uint32_t hi)
-{
-    if (v < (double)lo) return lo;
-    if (v > (double)hi) return hi;
-    return (uint32_t)v;
-}
+#include "bwe/rate.h"
 
 void tailrtc_bwe_init(tailrtc_bwe_t *bwe, uint32_t min_bps, uint32_t max_bps)
 {
@@ -111,88 +103,6 @@ int tailrtc_bwe_on_initial_rtt(tailrtc_bwe_t *bwe, double rtt_ms, uint32_t *out_
     bwe->last_notified_bps = bwe->target_bps;
     if (out_new_target_bps) *out_new_target_bps = bwe->target_bps;
     return 1;
-}
-
-static void rate_window_estimate(const tailrtc_bwe_ack_sample_t *ring,
-                                 size_t count,
-                                 int64_t now_us,
-                                 int64_t window_us,
-                                 int use_ema,
-                                 double *io_bps)
-{
-    int64_t win_start_us = now_us;
-    int64_t fallback_start_us = 0;
-    int has_fallback = 0;
-    for (size_t i = 0; i < count; i++) {
-        int64_t t = ring[i].time_us;
-        if (now_us > t) {
-            int64_t age = now_us - t;
-            if (age <= window_us) {
-                if (t < win_start_us) win_start_us = t;
-            } else if (age <= 1000000LL) {
-                if (!has_fallback || t > fallback_start_us) {
-                    fallback_start_us = t;
-                    has_fallback = 1;
-                }
-            }
-        }
-    }
-    if (win_start_us == now_us && has_fallback) win_start_us = fallback_start_us;
-    if (now_us <= win_start_us) return;
-
-    int64_t span_us = now_us - win_start_us;
-    if (span_us < 40000LL) return;
-
-    uint64_t sum_bytes = 0;
-    for (size_t i = 0; i < count; i++) {
-        int64_t t = ring[i].time_us;
-        if (t > win_start_us && t <= now_us) sum_bytes += ring[i].bytes;
-    }
-    if (sum_bytes > 0u) {
-        double inst_bps = ((double)sum_bytes * 8.0 * 1e6) / (double)span_us;
-        if (!use_ema || *io_bps <= 0.0) {
-            *io_bps = inst_bps;
-        } else {
-            double alpha = (inst_bps < *io_bps) ? 0.55 : 0.35;
-            *io_bps = (1.0 - alpha) * (*io_bps) + alpha * inst_bps;
-        }
-    }
-}
-
-static void sent_estimator_update(tailrtc_bwe_t *bwe, int64_t send_time_us, uint32_t sent_bytes)
-{
-    if (sent_bytes == 0u) return;
-    if (bwe->sent_rate_count > 0u &&
-        send_time_us >= bwe->sent_bucket_start_us &&
-        (send_time_us - bwe->sent_bucket_start_us) < BWE_SENT_BUCKET_US) {
-        size_t last = (bwe->sent_rate_head + TAILRTC_BWE_ACK_WINDOW - 1u) % TAILRTC_BWE_ACK_WINDOW;
-        bwe->sent_rate_ring[last].bytes += sent_bytes;
-        bwe->sent_rate_ring[last].time_us = send_time_us;
-        return;
-    }
-    bwe->sent_rate_ring[bwe->sent_rate_head].time_us = send_time_us;
-    bwe->sent_rate_ring[bwe->sent_rate_head].bytes = sent_bytes;
-    bwe->sent_rate_head = (bwe->sent_rate_head + 1u) % TAILRTC_BWE_ACK_WINDOW;
-    if (bwe->sent_rate_count < TAILRTC_BWE_ACK_WINDOW) bwe->sent_rate_count++;
-    bwe->sent_bucket_start_us = send_time_us;
-    rate_window_estimate(bwe->sent_rate_ring, bwe->sent_rate_count, send_time_us,
-                         BWE_ACK_WINDOW_US, 1, &bwe->sent_bps);
-}
-
-static int bwe_is_idle_alr(const tailrtc_bwe_t *bwe)
-{
-    return (bwe->sent_bps > 0.0 && bwe->sent_bps < 500000.0 &&
-            bwe->sent_bps < 0.5 * (double)bwe->delay_target_bps &&
-            bwe->sent_bps < 0.5 * (double)bwe->target_bps);
-}
-
-static int bwe_is_semi_idle_healthy(const tailrtc_bwe_t *bwe)
-{
-    return (bwe->sent_bps > 0.0 &&
-            bwe->sent_bps < 2500000.0 &&
-            bwe->sent_bps < 0.20 * (double)bwe->delay_target_bps &&
-            bwe->acked_bps >= 0.50 * bwe->sent_bps &&
-            bwe->last_loss_rate < 0.02);
 }
 
 static int fb_bitmap_test(const tailrtc_bwe_t *bwe, uint16_t seq)
@@ -391,19 +301,6 @@ static void burst_add_packet(tailrtc_bwe_t *bwe, int64_t send_us, int64_t recv_u
     bwe->cur_burst.last_recv_us = recv_us;
 }
 
-static void ack_estimator_update(tailrtc_bwe_t *bwe, int64_t now_us, uint32_t acked_bytes)
-{
-    if (acked_bytes == 0u) return;
-    bwe->ack_ring[bwe->ack_head].time_us = now_us;
-    bwe->ack_ring[bwe->ack_head].bytes = acked_bytes;
-    bwe->ack_head = (bwe->ack_head + 1u) % TAILRTC_BWE_ACK_WINDOW;
-    if (bwe->ack_count < TAILRTC_BWE_ACK_WINDOW) bwe->ack_count++;
-    rate_window_estimate(bwe->ack_ring, bwe->ack_count, now_us,
-                         BWE_ACK_WINDOW_US, 1, &bwe->acked_bps);
-    rate_window_estimate(bwe->ack_ring, bwe->ack_count, now_us,
-                         BWE_FAST_ACK_WINDOW_US, 0, &bwe->fast_acked_bps);
-}
-
 static void owd_update(tailrtc_bwe_t *bwe, int64_t now_us, int64_t fb_min_owd_us)
 {
     if (!bwe->has_owd) {
@@ -445,23 +342,6 @@ static void owd_update(tailrtc_bwe_t *bwe, int64_t now_us, int64_t fb_min_owd_us
     bwe->qdelay_ms = new_q;
 }
 
-static int bwe_is_severe_mismatch(const tailrtc_bwe_t *bwe)
-{
-    return bwe->qdelay_ms > 75.0 &&
-           bwe->fast_acked_bps > 0.0 &&
-           bwe->sent_bps >= 2500000.0 &&
-           bwe->fast_acked_bps < 0.55 * bwe->sent_bps &&
-           (bwe->acked_bps <= 0.0 || bwe->acked_bps < 0.72 * bwe->sent_bps);
-}
-
-static double bwe_wan_factor(const tailrtc_bwe_t *bwe)
-{
-    double rtt_ms = (bwe->min_rtt_ms > 0.0) ? bwe->min_rtt_ms : bwe->rtt_ms;
-    if (rtt_ms <= 20.0) return 0.0;
-    if (rtt_ms >= 80.0) return 1.0;
-    return (rtt_ms - 20.0) / 60.0;
-}
-
 static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
 {
     if (bwe->last_rate_update_us == 0) {
@@ -473,38 +353,50 @@ static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
     double wan_t = bwe_wan_factor(bwe);
 
     int idle_alr = bwe_is_idle_alr(bwe);
-    if (idle_alr) {
+    if (bwe_is_low_idle(bwe)) {
         bwe->was_idle_alr = 1;
         bwe->burst_ramp_until_us = 0;
-    } else if (bwe->was_idle_alr && bwe->sent_bps >= 0.40 * (double)bwe->delay_target_bps) {
+    } else if (bwe->was_idle_alr &&
+               (bwe->sent_bps >= 1000000.0 || bwe->sent_bps >= 0.40 * (double)bwe->delay_target_bps)) {
         bwe->was_idle_alr = 0;
         bwe->idle_exit_us = now_us;
         if (!bwe->had_overuse && bwe->last_loss_rate == 0.0 && bwe->qdelay_ms < 20.0 && wan_t < 0.35) {
-            bwe->burst_ramp_until_us = now_us + 1000000LL;
+            bwe->burst_ramp_until_us = now_us + 2000000LL;
         }
     }
-    int recent_idle = (bwe->idle_exit_us > 0 &&
-                       (now_us - bwe->idle_exit_us) < 250000LL &&
-                       bwe->qdelay_ms <= 135.0);
+    int64_t idle_age_us = (bwe->idle_exit_us > 0) ? (now_us - bwe->idle_exit_us) : -1LL;
+    int recent_idle = (idle_age_us >= 0 && idle_age_us < 750000LL &&
+                       bwe->qdelay_ms <= 135.0 && bwe->last_loss_rate < 0.05);
+    int mismatch_grace = (idle_age_us >= 0 && idle_age_us < 250000LL && bwe->qdelay_ms <= 135.0);
     int owd_active = (bwe->has_owd && (now_us - bwe->last_owd_change_us) < 500000LL);
     int sustained_qdelay = (owd_active && bwe->qdelay_high_since_us > 0 &&
                             (now_us - bwe->qdelay_high_since_us) >= 1000000LL);
     int semi_idle = bwe_is_semi_idle_healthy(bwe) && !sustained_qdelay;
-    int rate_mismatch = owd_active && !recent_idle && bwe_is_severe_mismatch(bwe);
+    int rate_mismatch = owd_active && !mismatch_grace && bwe_is_severe_mismatch(bwe);
     if (bwe->bw_state != TAILRTC_BW_OVERUSE && !idle_alr && owd_active &&
         ((!semi_idle && bwe->qdelay_ms > 95.0) || rate_mismatch)) {
         bwe->bw_state = TAILRTC_BW_OVERUSE;
     }
 
+    int isolated_overuse = (bwe->last_overuse_us == 0 || now_us - bwe->last_overuse_us >= 1000000LL);
+    if (bwe->bw_state == TAILRTC_BW_OVERUSE) {
+        if (bwe->last_overuse_us == 0 || now_us - bwe->last_overuse_us > 200000LL)
+            bwe->transient_overuse_since_us = now_us;
+        bwe->last_overuse_us = now_us;
+    }
+    if (bwe->bw_state == TAILRTC_BW_OVERUSE && bwe->qdelay_ms > 75.0 && !rate_mismatch &&
+        bwe->has_owd && bwe->last_loss_rate < 0.05 &&
+        bwe->sent_bps > 0.0 && bwe->sent_bps < 0.70 * (double)bwe->delay_target_bps &&
+        bwe->acked_bps >= 0.50 * bwe->sent_bps &&
+        now_us - bwe->transient_overuse_since_us < (int64_t)(BWE_OVERUSE_TIME_MS * 1000.0)) {
+        bwe->bw_state = TAILRTC_BW_NORMAL;
+    }
     if (bwe->bw_state == TAILRTC_BW_OVERUSE) {
         bwe->bw_state = TAILRTC_BW_NORMAL;
         if (idle_alr) {
             bwe->last_rate_update_us = now_us;
             return;
         }
-        int isolated_overuse = (bwe->last_overuse_us == 0 ||
-                                (now_us - bwe->last_overuse_us) >= 1000000LL);
-        bwe->last_overuse_us = now_us;
         if (isolated_overuse && semi_idle) {
             bwe->last_rate_update_us = now_us;
             return;
@@ -547,14 +439,12 @@ static void aimd_update(tailrtc_bwe_t *bwe, int64_t now_us)
                 candidate = 0.80 * (double)bwe->delay_target_bps;
             } else {
                 candidate = 0.80 * ref_bps;
-                if (!rate_mismatch && bwe->qdelay_ms <= 95.0 && bwe->last_loss_rate < 0.05 &&
-                    (recent_idle || (bwe->sent_bps > 0.0 && bwe->acked_bps < 0.35 * bwe->sent_bps))) {
-                    double step_floor = 0.75 * (double)bwe->delay_target_bps;
-                    if (candidate < step_floor) candidate = step_floor;
-                }
-                if (bwe->target_bps < bwe->delay_target_bps && !rate_mismatch) {
-                    double step_floor = 0.75 * (double)bwe->delay_target_bps;
-                    if (candidate < step_floor) candidate = step_floor;
+                int floor_ok = (!rate_mismatch && bwe->last_loss_rate < 0.05 &&
+                                (recent_idle || (bwe->qdelay_ms <= 95.0 && bwe->sent_bps > 0.0 &&
+                                                 bwe->acked_bps < 0.35 * bwe->sent_bps))) ||
+                               (bwe->target_bps < bwe->delay_target_bps && !rate_mismatch && !sustained_qdelay);
+                if (floor_ok && candidate < 0.75 * (double)bwe->delay_target_bps) {
+                    candidate = 0.75 * (double)bwe->delay_target_bps;
                 }
                 if (candidate > 0.80 * (double)bwe->delay_target_bps) {
                     candidate = 0.80 * (double)bwe->delay_target_bps;

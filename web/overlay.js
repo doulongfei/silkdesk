@@ -412,7 +412,8 @@ export function initOverlay({
       try {
         const inspect = getPrefs()?.hud || [...statsListeners.values()].some(Boolean);
         const nowMs = Date.now();
-        const sampleHost = curSession.id && (inspect || hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000);
+        const sampleHost = curSession.id && curSession.pc.connectionState === 'connected'
+          && (inspect || hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000);
         const [report, sender] = await Promise.all([
           curSession.pc.getStats(),
           sampleHost ? api('/api/sessions/' + encodeURIComponent(curSession.id) + '/stats',

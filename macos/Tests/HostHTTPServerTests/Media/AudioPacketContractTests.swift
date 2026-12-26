@@ -4,13 +4,43 @@ import XCTest
 @testable import TailRemote
 
 final class AudioPacketContractTests: XCTestCase {
+    func testCaptureClockAcrossWrapAndDiscontinuity() throws {
+        let encoder = try XCTUnwrap(AudioToolboxOpusEncoder())
+        let pcm = [Int16](repeating: 0, count: 3840)
+        var timestamps = [UInt32]()
+        func feed(_ ns: UInt64, frames: Int) {
+            pcm.withUnsafeBufferPointer { buffer in
+                let chunk = UnsafeBufferPointer(start: buffer.baseAddress, count: frames * 2)
+                encoder.pushPCM(chunk, hostTime: ns) { _, _, ts in timestamps.append(ts) }
+            }
+        }
+        let origin: UInt64 = 89_478_480_000_000 // 256 samples before RTP wraps
+        feed(origin - 20_000_000, frames: 960)
+        timestamps.removeAll()
+        feed(origin, frames: 480)
+        XCTAssertTrue(timestamps.isEmpty)
+        feed(origin + 10_000_000, frames: 480)
+        feed(origin + 20_100_000, frames: 1920) // small jitter must not alter the sample cadence
+        XCTAssertEqual(timestamps, [UInt32.max - 255, 704, 1664])
+        feed(origin + 60_000_000, frames: 480)
+        feed(origin + 90_000_000, frames: 480) // exactly one missing 20 ms packet
+        XCTAssertEqual(timestamps.count, 3)
+        feed(origin + 100_000_000, frames: 480)
+        XCTAssertEqual(timestamps.last, 4064)
+        feed(origin + 110_000_000, frames: 480)
+        feed(origin + 5_000_000_000, frames: 480)
+        XCTAssertEqual(timestamps.count, 4)
+        feed(0, frames: 480) // no PTS for the second half
+        XCTAssertEqual(timestamps.last, 239744)
+    }
+
     func testStereoEncoderPacketContinuity() throws {
         let encoder = try XCTUnwrap(AudioToolboxOpusEncoder())
         var config = tailrtc_config_t()
         let rtc = try XCTUnwrap(tailrtc_create(&config))
         defer { tailrtc_destroy(rtc) }
         var pcm = [Int16](repeating: 0, count: 1920)
-        pcm.withUnsafeBufferPointer { encoder.pushPCM($0) { _, _ in } }
+        pcm.withUnsafeBufferPointer { encoder.pushPCM($0, hostTime: 1_000_000_000) { _, _, _ in } }
         var random: UInt64 = 0x7620_408e_1234_abcd
         var count = 0
         var failures = 0
@@ -43,10 +73,12 @@ final class AudioPacketContractTests: XCTestCase {
                 }
             }
             pcm.withUnsafeBufferPointer { samples in
-                encoder.pushPCM(samples) { packet, bytes in
+                let pts = 1_020_000_000 + UInt64(frame) * 20_000_000
+                encoder.pushPCM(samples, hostTime: pts) { packet, bytes, timestamp in
+                    XCTAssertEqual(timestamp, UInt32(48_960 + frame * 960))
                     count += 1
                     largest = max(largest, bytes)
-                    if bytes > Int(TAILRTC_AUDIO_MAX_PAYLOAD) || tailrtc_send_audio_packet(rtc, packet, bytes, UInt32(count) * 960) != 0 {
+                    if bytes > Int(TAILRTC_AUDIO_MAX_PAYLOAD) || tailrtc_send_audio_packet(rtc, packet, bytes, timestamp) != 0 {
                         failures += 1
                     }
                 }

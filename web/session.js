@@ -393,6 +393,14 @@ export function initSession({
     const display = getDisplay();
     const prefs = getPrefs();
     if (!display || !prefs) return;
+    if (typeof window.RTCPeerConnection !== 'function') {
+      suppressAutoReconnect = true;
+      clearAutoReconnect(true);
+      ownership.clear();
+      video.srcObject = null;
+      ov()?.showConnection(t('conn.noWebRTC'), true);
+      return;
+    }
     const login = getLoginID();
     ownership.select(display.id, login);
     if (hadPicture) {
@@ -407,7 +415,6 @@ export function initSession({
       ov()?.showConnection(t('conn.connectingTo', { name: host.name }));
     }
     try {
-      if (!window.RTCPeerConnection) throw new Error(t('conn.noWebRTC'));
       const pc = new RTCPeerConnection({ iceServers: [] });
       const channel = pc.createDataChannel('input');
       channel.binaryType = 'arraybuffer';
@@ -443,9 +450,10 @@ export function initSession({
         current = null;
         resetRemoteCursor();
       };
-      for (const type of ['closing','close']) channel.addEventListener(type, inputLost);
+      const lossEvents = ['error','closing','close'];
+      for (const type of lossEvents) channel.addEventListener(type, inputLost);
       session.detachInputLoss = () => {
-        for (const type of ['closing','close']) channel.removeEventListener(type, inputLost);
+        for (const type of lossEvents) channel.removeEventListener(type, inputLost);
       };
       ov()?.startSlowConnectDiag(session);
       const onDisplayConfigChanged = session.refreshDisplays = onDisplayChange(session);

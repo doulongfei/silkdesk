@@ -106,12 +106,21 @@ export async function readLocalClipboard() {
     for (const item of items) {
       if (item.types.includes('text/uri-list') &&
           /^file:\/\//im.test(await (await item.getType('text/uri-list')).text())) return { kind: 'unavailable-files' };
-      if (item.types.includes('image/png')) return { kind: 'image', blob: await item.getType('image/png') };
+    }
+    // Safari may put the plain representation in a separate item. Check all
+    // file URLs first, and keep an image or a complete rich item intact.
+    let html = '';
+    for (const item of items) {
+      if (!html && item.types.includes('image/png')) return { kind: 'image', blob: await item.getType('image/png') };
       const readText = async type => item.types.includes(type) ? (await item.getType(type)).text() : '';
       const text = await readText('text/plain');
-      const html = await readText('text/html');
-      if (html || text) return { kind: html ? 'html' : 'text', text, html };
+      if (text) {
+        const rich = await readText('text/html').catch(() => '');
+        return { kind: rich ? 'html' : 'text', text, html: rich };
+      }
+      if (!html) html = await readText('text/html').catch(() => '');
     }
+    if (html) return { kind: 'html', text: '', html };
   }
   const text = await cb?.readText?.();
   return text ? { kind: 'text', text } : { kind: 'empty' };

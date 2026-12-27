@@ -44,8 +44,89 @@ static void peer_sctp_msg_cb(void *vctx, uint16_t stream_id, uint32_t ppid,
     p->msg_count++;
 }
 
+/* Drive the real SRTP sender one turn at a time so scheduler jitter cannot
+ * decide whether audio gets its turn. No I/O thread races this fixture. */
+static void test_audio_video_burst(void)
+{
+    tailrtc_t *rtc = calloc(1, sizeof(*rtc));
+    CHECK(rtc);
+    tailrtc_mutex_init(&rtc->stats_lock);
+    tailrtc_slab_init(&rtc->tx_slab);
+    uint16_t port;
+    rtc->sock = make_loopback_udp_sock(&port);
+    tailrtc_sock_t peer = make_loopback_udp_sock(&port);
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(port);
+    memcpy(&rtc->remote_addr, &addr, sizeof(addr));
+    rtc->remote_addr_len = sizeof(addr);
+    rtc->has_remote_addr = 1;
+    rtc->io_rtt_ms = 3.0;
+    rtc->bwe.target_bps = 20000000;
+    rtc->video_ssrc = 1;
+    rtc->audio_ssrc = 2;
+    rtc->rtx_ssrc = 3;
+    rtc->offer.rtx_pt = 105;
+    atomic_store(&rtc->connected, 1);
+    atomic_store(&rtc->audio_enabled, 1);
+    atomic_store(&rtc->audio_pt, 111);
+    tailrtc_srtp_keys_t keys = {0};
+    keys.local_key_len = keys.remote_key_len = 30;
+    tailrtc_srtp_t *sender = tailrtc_srtp_create(&keys);
+    tailrtc_srtp_t *receiver = tailrtc_srtp_create(&keys);
+    CHECK(sender && receiver);
+    atomic_store(&rtc->srtp, sender);
+
+    for (unsigned i = 0; i < 72; ++i) {
+        uint32_t idx;
+        uint8_t *pkt = tailrtc_slab_acquire_write(&rtc->tx_slab, &idx);
+        CHECK(pkt);
+        memset(pkt, 0, 1000);
+        pkt[0] = 0x80;
+        pkt[1] = 104 | (i == 71 ? 128 : 0);
+        pkt[3] = (uint8_t)i;
+        pkt[11] = 1;
+        tailrtc_slab_commit_write(&rtc->tx_slab, idx, 1000, tailrtc_now_ms());
+    }
+    rtc->audio_rtp_sender.last_rtp_mono_ms = tailrtc_now_ms();
+    CHECK(tailrtc_drain_tx_slab(rtc) == 3);
+    CHECK(rtc->pacer_next_wait_us == 50 && rtc->packets_sent == 32);
+    CHECK(rtc->frames_transmitted == 0 && rtc->tx_mid_frame);
+    uint8_t rx[1500];
+    for (int i = 0; i < 32; i++) {
+        CHECK(test_poll_read(peer, 1000));
+        CHECK(tailrtc_recvfrom(peer, rx, sizeof(rx), 0, NULL, NULL) > 0);
+        CHECK(rx[1] == 104 && rx[3] == i);
+    }
+
+    rtc->audio_ring[0].len = 3;
+    rtc->audio_ring[0].rtp_ts = 960;
+    atomic_store(&rtc->audio_head, 1);
+    uint8_t nack[64] = {0x81, 205, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 1};
+    int len = 16;
+    CHECK(tailrtc_srtp_protect_rtcp(receiver, nack, &len, sizeof(nack)) == 0);
+    tailrtc_handle_rtcp_packet(rtc, nack, (size_t)len);
+    for (int i = 0; i < 2; ++i) {
+        CHECK(test_poll_read(peer, 1000));
+        CHECK(tailrtc_recvfrom(peer, rx, sizeof(rx), 0, NULL, NULL) > 0);
+        CHECK((rx[1] & 127) == (i == 0 ? 111 : 105));
+    }
+    CHECK(rtc->retransmitted_packets_sent == 1 && rtc->audio_packets_sent == 1);
+    atomic_store(&rtc->audio_enabled, 0);
+    CHECK(tailrtc_drain_tx_slab(rtc) == 0);
+    CHECK(rtc->frames_transmitted == 1 && rtc->frames_discarded == 0);
+    tailrtc_sock_close(peer);
+    tailrtc_sock_close(rtc->sock);
+    tailrtc_srtp_destroy(receiver);
+    tailrtc_srtp_destroy(sender);
+    tailrtc_mutex_destroy(&rtc->stats_lock);
+    free(rtc);
+}
+
 void run_m3_audio_renegotiation_and_dc_scenario(void)
 {
+    test_audio_video_burst();
     session_cb_state_t cb_state;
     memset(&cb_state, 0, sizeof(cb_state));
     atomic_init(&cb_state.connected_count, 0);

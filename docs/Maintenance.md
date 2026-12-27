@@ -2,7 +2,31 @@
 
 ## 仓库与提交
 
-**当前实机回归基线为 [SilkDesk v1.11.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.11.0)。** 标签指向源码提交 [2b624b9](https://github.com/doulongfei/silkdesk/commit/2b624b989506e0bb7fc9c2ada1eb3d3f2f4b7f5c)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/38eefc9cf88167c6128c1da5f24c4bf4aee6ce5b/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+**当前实机回归基线为 [SilkDesk v1.12.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.12.0)。** 标签指向源码提交 [663ba61](https://github.com/doulongfei/silkdesk/commit/663ba61a3c1ee2b87b7809f75b3965e6549a21ff)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/6ab146726bac4e73c9aeb395ee58ed06ef09beda/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+
+**v1.13.0 增量审查。** [Issue #2](https://github.com/doulongfei/silkdesk/issues/2) 覆盖 [f26fd49 之后至 aeb64bb 的 29 个提交](https://github.com/LewisOrton/tailremote/compare/f26fd495fafb93035d0df947ee6b66746742189a...aeb64bb4d9c464598ba08d858b5579ca5a609117)。保留原签名、更新、网络授权、界面和采集同步边界。上游审查截止点仅表示已逐项决策。
+
+| 来源 | 采用范围 | 验证 |
+| --- | --- | --- |
+| 207b2a3、9b6e46e、7337215 | SCTP 位图跟踪与有序数据分开，按包合并确认并按定时器唤醒。保留输入通道和批量通道的区分。 | `test_sctp` 覆盖乱序、回绕、窗口恢复、分片、跳过丢包与重复确认。 |
+| d445749 | 视频每 8 包检查音频，重传前优先处理音频。仅在低延迟、无拥塞且最近 100 ms 发过音频时限制单轮视频突发。 | `test_session` 用本地 UDP 检查分批发送、音频先于重传、静音恢复与帧计数。保留弱网码率控制。 |
+| 6214f30、8e0b6d2 | 增加浏览器禁用存储回归与分项剪贴板读取。 | `tests/web_smoke.py` 验证启动，`tests/clipboard-sync.test.mjs` 检查文本和文件。对已授权测试主机另用 `tests/e2e/release_smoke.py --block-storage` 验证解码。 |
+
+实机复测请对比 v1.12.0。分别在 LAN 和 NetBird 中播放音频、快速切屏、拖动并同步传输文件，观察按键释放、首帧时间、音频断续和断点续传。模拟测试无法证明真实设备延迟或四项权限继承。
+
+**v1.12.0 选择性移植。** 以 [9d9b6bb](https://github.com/doulongfei/silkdesk/commit/9d9b6bb665c2302bb679161a8f57ccb6a557e836) 为起点，按 [Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 评审 [TailRemote 至 1ee59df 的差异](https://github.com/LewisOrton/tailremote/compare/f35f2523b973c085f096e1505306072e11428e99...1ee59df171ee3bb47fc11d02872c69a93b304280)。以下短哈希均指上游。后续同步按实际差异去重，不能把整个上游分支标记为已合并。
+
+| 范围 | 上游提交 | SilkDesk 回归重点 |
+| --- | --- | --- |
+| 输入与连接 | 8283338、70270bd、033b56a、f1f1583、0ae0731、2d5a133、ccd3e86 | 保留按键映射、切屏序号、锁定和授权租约。检查断线后旧通道事件。 |
+| 监听和传输 | f9a9526、4e3c673 | 端口冲突不得覆盖本机密钥。单连接取消不得删除已确认分块。 |
+| 数据通道与带宽 | 524a712、62beed9、c670f89、485451f、5bdfc58 | 仅交互通道及时确认。保留起始码率、排队降载和弱网回归。 |
+| 音视频和采集 | 94b95cf、1d443e2、092f195、c014751、407adfc | 共用时钟，保留动态缓冲与每 32 包音频优先。预热不能替换正在工作的编码器，峰值窗口按本会话上限初始化。 |
+| 端到端检查 | d9a6ca5、4b57387 | 真实浏览器检查帧间隔、分辨率及音频补偿采样。后续回归按[输入与传输检查步骤](Permissions-Upgrade.zh-CN.md#从-v1110-升级后检查输入与传输)复测。 |
+
+保留现有发布工作流、签名身份、更新通道、界面和编码器选择。未引入上游 HDR、运行中调整分辨率或改变最大刷新率协商。以 [663ba61](https://github.com/doulongfei/silkdesk/commit/663ba61a3c1ee2b87b7809f75b3965e6549a21ff) 为准，下载断线回归同时覆盖等待网络发送和限速等待，不延长原测试超时。
+
+模拟对照仅用于回归。单个鼠标事件的 SCTP 确认不再等待 20 ms 定时器。每秒 125 个独立移动包时，回传确认从每秒 1,764 字节增至 3,500 字节，不含下层封装。往返 35 ms、带宽 45 Mbps 的无丢包模拟中，静止 6 秒后恢复运动，第 4 秒目标码率由 25.56 升至 34.33 Mbps，队列峰值由 5.5 增至 8.8 ms。这些数值不能直接推算真实输入延迟或画质。
 
 **v1.11.0 媒体回归。** 以 [240c476](https://github.com/doulongfei/silkdesk/commit/240c476232e5f5e069f71e6b021550e0c30ae600) 为起点。已在[实机上确认](Permissions-Upgrade.zh-CN.md#实机验证)远程控制和画面显示正常。后续按[画质与控制检查步骤](Permissions-Upgrade.zh-CN.md#从-v1101-升级后检查画质与控制)复测局域网与 VPN、文件传输并发、音频和切屏。比较延迟时，在相同工作负载下记录采集、编码、排队至发完、缓冲和解码时间。
 
@@ -22,7 +46,7 @@ v1.8.0 的开发起点是 [v1.7.1](https://github.com/doulongfei/silkdesk/commit
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
-上游追踪每天 01:17 UTC 运行，支持手动触发。检查 LewisOrton/tailremote 的 main。当共同祖先已是上游最新提交时直接退出。存在新提交则在单独分支尝试合并，冲突或上游改动 GitHub 工作流时提交 Issue。干净合并创建草稿 PR，不自动批准或合入。使用合并提交保留上游 ancestry。拒绝未审查的工作流和发布配置。使用只读测试作业验证 PR，发布任务只接受本仓库 main。
+[上游追踪](../.github/workflows/upstream-sync.yml)每天 01:17 UTC（北京时间 09:17）检查 TailRemote 的 main，也可手动运行。以[审查进度](../maintenance/upstream.json)中的 `reviewedThrough` 为起点，只报告此后尚未审查的提交。主分支上的机制或进度变更仅触发测试和预览。工作流只读仓库内容，不执行上游代码，不创建分支、PR 或合并提交。详见[人工审核步骤](#上游变更的人工审核)。
 
 在带完整历史的本地工作区执行以下检查。
 
@@ -92,6 +116,17 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
+**2026-12-26，v1.12.0 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。远程控制和画面显示均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。自动化升级使用的临时账户未预先获得这四项授权。
+
+| v1.12.0 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/51909001607) | Apple 芯片版和 Intel 版均通过签名构建和原生验证。 |
+| [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51909001618) | 全部通过，包括 [318 项 macOS 主机测试和 5 项发布流程测试](https://github.com/doulongfei/silkdesk/actions/runs/51909001618/job/160489732060)及 [210 项 JavaScript 测试](https://github.com/doulongfei/silkdesk/actions/runs/51909001618/job/160489732094)。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51909001639) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51915273833) | Apple 芯片测试机分别从 [v1.11.0](https://github.com/doulongfei/silkdesk/actions/runs/51915273833/job/160509913787) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/51915273833/job/160509913750) 在线升级，重启后均确认运行 v1.12.0。两个架构的全新安装测试均通过。 |
+
+### 历史回归记录
+
 **2026-12-26，v1.11.0 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。远程控制和画面显示均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
 
 | v1.11.0 自动化记录 | 覆盖范围和结果 |
@@ -100,8 +135,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/51818403985) | 全部通过，包括 [309 项 macOS 主机测试和 5 项发布流程测试](https://github.com/doulongfei/silkdesk/actions/runs/51818403985/job/160199513826)及 [206 项 JavaScript 测试](https://github.com/doulongfei/silkdesk/actions/runs/51818403985/job/160199513840)。 |
 | [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/51818403977) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/51826882194) | Apple 芯片测试机分别从 [v1.10.1](https://github.com/doulongfei/silkdesk/actions/runs/51826882194/job/160226878583) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/51826882194/job/160226878637) 在线升级，重启后均确认运行 v1.11.0。两个架构的全新安装测试均通过。 |
-
-### 历史回归记录
 
 **2026-12-26，v1.10.1 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。主窗口布局和尺寸记忆均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。公开包升级测试使用的临时账户未预先获得这四项授权。
 
@@ -203,7 +236,14 @@ v1.2.0 已验证四项授权继承。该版本升级时另有登录钥匙串提�
 
 ## 上游变更的人工审核
 
-每日检查相当于北京时间 09:17，GitHub 的任务队列可能延后运行。如果 PR 未触发自动测试，先对合并结果执行测试并检查输出。审查时尤其注意上游应用标识、下载域名、用户授权和签名相关脚本。同步工作流只创建草稿，不调用批准、自动合并或发布操作。冲突或工作流变动会保留对照链接供维护者处理。
+[Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 涵盖的 105 个提交已审查，v1.12.0 选择性移植其中 21 个提交的相关改动。之后的 [f26fd49](https://github.com/LewisOrton/tailremote/commit/f26fd495fafb93035d0df947ee6b66746742189a) 只补充 Linux X11 文档，已审查并跳过。首次增量比较从该提交之后开始，见 [Issue #2](https://github.com/doulongfei/silkdesk/issues/2)。审查进度独立于 SilkDesk 发布版本及 Git 共同祖先。
+
+1. 运行 `bash scripts/sync-upstream.sh --check` 预览，或查看机器人维护的「上游更新」Issue。无新增时不写 Issue。报告按文件路径统计模块，跨模块提交会分别计数。提交与文件各最多列 100 条，超出时查看完整比较链接。
+2. 在评论中记录移植、已有等效实现或跳过的理由。需延期的功能单列待办并引用上游 SHA。对工作流、签名、下载域名和授权逻辑单独核对。需要移植时按功能修改并运行相关测试。
+3. 确认连续一段提交均已处理后，手动更新 `maintenance/upstream.json` 的完整 40 位 `reviewedThrough`、审查日期 `reviewedAt` 和对应的 `silkdeskVersion`。只推进到实际审完的提交。即使整批跳过，也应提交进度，无需发布新版。
+4. 进度进入主分支后再次预览。仍有新增时保留原 Issue，手动运行或等待下次定时任务刷新。全部处理完再关闭。关闭不会推进进度，同一起点误关后会重新打开。自动区域之外的备注和评论会保留。
+
+若找不到截止提交，或该提交已不是上游最新提交的祖先，工作流会提示核对并停止。先核查上游历史和已审清单，再人工修正进度。禁止直接跳到最新提交。
 
 ## 官网与兼容入口
 

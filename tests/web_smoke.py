@@ -89,33 +89,46 @@ def main() -> int:
             cdp.call("Runtime.enable", session_id=session_id)
             cdp.call("Network.enable", session_id=session_id)
 
-            cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"}, session_id=session_id)
+            # Boot once with throwing storage getters, then exercise normal persistence.
+            script = cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+              window.__blockedStorage = true;
+              for (const key of ['localStorage', 'sessionStorage']) {
+                Object.defineProperty(window, key, {
+                  get() { throw new DOMException('blocked', 'SecurityError'); }
+                });
+              }
+            """}, session_id=session_id)
+            for blocked in (True, False):
+                if not blocked:
+                    cdp.call("Page.removeScriptToEvaluateOnNewDocument", script, session_id=session_id)
+                cdp.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/"}, session_id=session_id)
 
-            # Wait for app.js to boot, fetch /api/status, and render the no-display state
-            deadline = time.monotonic() + 10.0
-            booted = False
-            while time.monotonic() < deadline:
-                state = cdp.evaluate(
-                    """(() => {
-                      const viewer = document.getElementById('viewer');
-                      const addBtn = document.getElementById('addVirtualButton');
-                      const title = document.getElementById('connectionTitle');
-                      return {
-                        ready: document.readyState === 'complete',
-                        viewerVisible: Boolean(viewer && !viewer.hidden),
-                        addBtnVisible: Boolean(addBtn && !addBtn.hidden),
-                        titleText: title ? title.textContent.trim() : '',
-                      };
-                    })()""",
-                    session_id,
-                )
-                if state and state["ready"] and state["viewerVisible"] and state["addBtnVisible"] and state["titleText"]:
-                    booted = True
-                    break
-                time.sleep(0.05)
+                # Wait for app.js to boot, fetch /api/status, and render the no-display state
+                deadline = time.monotonic() + 10.0
+                booted = False
+                while time.monotonic() < deadline:
+                    state = cdp.evaluate(
+                        """(() => {
+                          const viewer = document.getElementById('viewer');
+                          const addBtn = document.getElementById('addVirtualButton');
+                          const title = document.getElementById('connectionTitle');
+                          return {
+                            blocked: Boolean(window.__blockedStorage),
+                            ready: document.readyState === 'complete',
+                            viewerVisible: Boolean(viewer && !viewer.hidden),
+                            addBtnVisible: Boolean(addBtn && !addBtn.hidden),
+                            titleText: title ? title.textContent.trim() : '',
+                          };
+                        })()""",
+                        session_id,
+                    )
+                    if state and state["blocked"] == blocked and state["ready"] and state["viewerVisible"] and state["addBtnVisible"] and state["titleText"]:
+                        booted = True
+                        break
+                    time.sleep(0.05)
 
-            if not booted:
-                raise RuntimeError("Timed out waiting for minified web app to boot and process /api/status")
+                if not booted:
+                    raise RuntimeError("Timed out waiting for minified web app to boot and process /api/status")
 
             # Exercise toolbar pin toggle and reveal button, plus stage key/pointer/wheel events
             ui_ok = cdp.evaluate(

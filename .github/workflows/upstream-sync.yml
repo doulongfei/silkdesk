@@ -5,7 +5,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/upstream-sync.yml', 'scripts/sync-upstream.sh', 'tests/maintenance/test_upstream_sync.py']
+    paths:
+      - '.github/workflows/upstream-sync.yml'
+      - 'maintenance/upstream.json'
+      - 'scripts/sync-upstream.*'
+      - 'tests/maintenance/test_upstream_sync.py'
 permissions:
   contents: read
 concurrency:
@@ -18,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Test draft and conflict handling in isolated repositories
+      - name: Test incremental review and issue lifecycle in isolated repositories
         run: python3 tests/maintenance/test_upstream_sync.py
   detect:
     needs: policy-tests
@@ -26,19 +30,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
-      contents: write
+      contents: read
       issues: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
-      - name: Compare upstream main and create a draft for human review
+          persist-credentials: false
+      - name: Preview pending changes without updating issues
+        if: github.event_name == 'push'
+        run: bash scripts/sync-upstream.sh --check
+      - name: Report pending upstream changes
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            bash scripts/sync-upstream.sh --check
-          else
-            bash scripts/sync-upstream.sh
-          fi
+        run: bash scripts/sync-upstream.sh

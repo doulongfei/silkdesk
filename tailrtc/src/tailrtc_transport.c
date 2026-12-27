@@ -439,34 +439,46 @@ static void mark_ice_connected(tailrtc_t *rtc, int refresh_consent)
     if (!was_connected) atomic_store_explicit(&rtc->ice_connected, 1, memory_order_release);
 }
 
+static uint64_t compute_io_wait_us(const tailrtc_t *rtc, int tx_backpressure)
+{
+    uint64_t wait_us = 15000ULL;
+    if (tx_backpressure == 3) {
+        wait_us = (rtc->pacer_next_wait_us > 0ULL) ? rtc->pacer_next_wait_us : 200ULL;
+        if (wait_us > 15000ULL) wait_us = 15000ULL;
+    } else if (tx_backpressure == 2) {
+        wait_us = 2000ULL;
+    }
+    if (rtc->sctp && atomic_load_explicit(&rtc->dtls_connected, memory_order_relaxed)) {
+        uint64_t sctp_ms = tailrtc_sctp_next_timeout_ms(rtc->sctp, tailrtc_now_ms());
+        if (sctp_ms == 0ULL) return 0ULL;
+        if (sctp_ms < 15ULL && sctp_ms * 1000ULL < wait_us) wait_us = sctp_ms * 1000ULL;
+    }
+    return wait_us;
+}
+
 static int io_wait_events(tailrtc_t *rtc, int tx_backpressure, int *sock_readable)
 {
     *sock_readable = 0;
+    uint64_t wait_us = compute_io_wait_us(rtc, tx_backpressure);
+    int poll_timeout_ms = (int)((wait_us + 999ULL) / 1000ULL);
 #if defined(_WIN32)
     WSAPOLLFD fds[2] = {
         { rtc->sock, (SHORT)(POLLRDNORM | (tx_backpressure == 1 ? POLLWRNORM : 0)), 0 },
         { rtc->wake_sock, POLLRDNORM, 0 }
     };
-    int poll_timeout_ms = (tx_backpressure == 2) ? 2 : 15;
-    if (tx_backpressure == 3) {
-        uint64_t w = rtc->pacer_next_wait_us;
-        poll_timeout_ms = (w > 0ULL) ? (int)((w + 999ULL) / 1000ULL) : 1;
-        if (poll_timeout_ms < 1) poll_timeout_ms = 1;
-        if (poll_timeout_ms > 15) poll_timeout_ms = 15;
-    }
     if (WSAPoll(fds, 2, poll_timeout_ms) == SOCKET_ERROR && WSAGetLastError() != WSAEINTR) return -1;
     if (fds[1].revents & POLLRDNORM) drain_wake_fd(rtc);
     *sock_readable = (fds[0].revents & POLLRDNORM) != 0;
     return 0;
 #else
-    if (tx_backpressure == 3 && rtc->pacer_next_wait_us > 0ULL && rtc->pacer_next_wait_us < 15000ULL &&
+    if (tx_backpressure == 3 && wait_us < 15000ULL &&
         rtc->sock >= 0 && rtc->sock < FD_SETSIZE && rtc->wake_pipe[0] >= 0 && rtc->wake_pipe[0] < FD_SETSIZE) {
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(rtc->sock, &rfds);
         FD_SET(rtc->wake_pipe[0], &rfds);
         int max_fd = (rtc->sock > rtc->wake_pipe[0]) ? rtc->sock : rtc->wake_pipe[0];
-        struct timeval tv = { 0, (suseconds_t)rtc->pacer_next_wait_us };
+        struct timeval tv = { 0, (suseconds_t)wait_us };
         int sr = select(max_fd + 1, &rfds, NULL, NULL, &tv);
         if (sr < 0 && errno != EINTR) return -1;
         if (sr > 0) {
@@ -479,7 +491,6 @@ static int io_wait_events(tailrtc_t *rtc, int tx_backpressure, int *sock_readabl
         { rtc->sock, (short)(POLLIN | (tx_backpressure == 1 ? POLLOUT : 0)), 0 },
         { rtc->wake_pipe[0], POLLIN, 0 }
     };
-    int poll_timeout_ms = (tx_backpressure == 3) ? 1 : ((tx_backpressure == 2) ? 2 : 15);
     if (poll(fds, 2, poll_timeout_ms) < 0 && errno != EINTR) return -1;
     if (fds[1].revents & POLLIN) drain_wake_fd(rtc);
     *sock_readable = (fds[0].revents & POLLIN) != 0;

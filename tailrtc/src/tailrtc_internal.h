@@ -447,6 +447,7 @@ tailrtc_sctp_t *tailrtc_sctp_create(const tailrtc_sctp_config_t *cfg);
 void tailrtc_sctp_destroy(tailrtc_sctp_t *sctp);
 void tailrtc_sctp_start(tailrtc_sctp_t *sctp, uint64_t now_ms);
 int tailrtc_sctp_feed_packet(tailrtc_sctp_t *sctp, const uint8_t *pkt, size_t len, uint64_t now_ms);
+uint64_t tailrtc_sctp_next_timeout_ms(const tailrtc_sctp_t *sctp, uint64_t now_ms);
 void tailrtc_sctp_tick(tailrtc_sctp_t *sctp, uint64_t now_ms);
 
 /* Thread-safe enqueue for user DataChannel messages (drains on I/O thread). */

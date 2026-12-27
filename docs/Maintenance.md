@@ -4,6 +4,16 @@
 
 **当前实机回归基线为 [SilkDesk v1.12.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.12.0)。** 标签指向源码提交 [663ba61](https://github.com/doulongfei/silkdesk/commit/663ba61a3c1ee2b87b7809f75b3965e6549a21ff)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/6ab146726bac4e73c9aeb395ee58ed06ef09beda/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+**v1.13.0 增量审查。** [Issue #2](https://github.com/doulongfei/silkdesk/issues/2) 覆盖 [f26fd49 之后至 aeb64bb 的 29 个提交](https://github.com/LewisOrton/tailremote/compare/f26fd495fafb93035d0df947ee6b66746742189a...aeb64bb4d9c464598ba08d858b5579ca5a609117)。保留原签名、更新、网络授权、界面和采集同步边界。上游审查截止点仅表示已逐项决策。
+
+| 来源 | 采用范围 | 验证 |
+| --- | --- | --- |
+| 207b2a3、9b6e46e、7337215 | SCTP 位图跟踪与有序数据分开，按包合并确认并按定时器唤醒。保留输入通道和批量通道的区分。 | `test_sctp` 覆盖乱序、回绕、窗口恢复、分片、跳过丢包与重复确认。 |
+| d445749 | 视频每 8 包检查音频，重传前优先处理音频。仅在低延迟、无拥塞且最近 100 ms 发过音频时限制单轮视频突发。 | `test_session` 用本地 UDP 检查分批发送、音频先于重传、静音恢复与帧计数。保留弱网码率控制。 |
+| 6214f30、8e0b6d2 | 增加浏览器禁用存储回归与分项剪贴板读取。 | `tests/web_smoke.py` 验证启动，`tests/clipboard-sync.test.mjs` 检查文本和文件。对已授权测试主机另用 `tests/e2e/release_smoke.py --block-storage` 验证解码。 |
+
+实机复测请对比 v1.12.0。分别在 LAN 和 NetBird 中播放音频、快速切屏、拖动并同步传输文件，观察按键释放、首帧时间、音频断续和断点续传。模拟测试无法证明真实设备延迟或四项权限继承。
+
 **v1.12.0 选择性移植。** 以 [9d9b6bb](https://github.com/doulongfei/silkdesk/commit/9d9b6bb665c2302bb679161a8f57ccb6a557e836) 为起点，按 [Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 评审 [TailRemote 至 1ee59df 的差异](https://github.com/LewisOrton/tailremote/compare/f35f2523b973c085f096e1505306072e11428e99...1ee59df171ee3bb47fc11d02872c69a93b304280)。以下短哈希均指上游。后续同步按实际差异去重，不能把整个上游分支标记为已合并。
 
 | 范围 | 上游提交 | SilkDesk 回归重点 |

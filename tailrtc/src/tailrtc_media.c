@@ -324,6 +324,7 @@ static void handle_nack_retransmissions(tailrtc_t *rtc,
             }
             entry->last_rtx_ms = now_ms;
             rtx_pkts++;
+            if ((rtx_pkts & 7u) == 0u) tailrtc_drain_audio_ring(rtc);
             rtx_bytes += (uint64_t)sent;
             if (rtx_pkts >= rtx_max_pkts) {
                 break;
@@ -382,7 +383,9 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
                 update_pd = 1;
             }
         }
-        if (ev.got_nack && ev.nack_seq_count > 0) {
+        /* Feedback runs before the I/O loop's consent check. */
+        if (ev.got_nack && ev.nack_seq_count > 0 && !tailrtc_consent_expired(rtc, now_us / 1000u)) {
+            tailrtc_drain_audio_ring(rtc);
             handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
         }
         if (ev.got_twcc && ev.twcc_pkt && ev.twcc_len >= 20u) {
@@ -570,6 +573,13 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     }
     int clean_lan = is_clean_lan_path(rtc, now_us);
 
+    /* Only split a clean, measured LAN burst while Opus is actually flowing.
+     * Five missed 20 ms packets return a silent session to normal pacing. */
+    uint64_t last_audio = rtc->audio_rtp_sender.last_rtp_mono_ms;
+    int audio_burst = clean_lan && rtc->io_rtt_ms > 0.0 && rtc->io_rtt_ms < 15.0 &&
+                      atomic_load_explicit(&rtc->audio_enabled, memory_order_acquire) &&
+                      last_audio && now_us / 1000u - last_audio < 100u;
+
     uint64_t completed = 0, discarded = 0, delay_ms = 0;
     int backpressure = 0;
     int request_keyframe = 0;
@@ -577,6 +587,12 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
     uint64_t sent_bytes = 0;
 
     while ((slot = tailrtc_slab_peek_slot(&rtc->tx_slab, &idx)) != NULL) {
+        /* Yield before protecting the next packet so RTX and TWCC stay in wire order. */
+        if (audio_burst && sent_bytes + slot->len > 32768u) {
+            rtc->pacer_next_wait_us = 50u;
+            backpressure = 3;
+            break;
+        }
         if (rtc->pacer_tokens_bytes < 0.0) {
             if (rtc->tx_mid_frame &&
                 (slot->len < 12u || rtp_header_ts(slot->data) != rtc->tx_mid_frame_ts)) {
@@ -753,7 +769,7 @@ int tailrtc_drain_tx_slab(tailrtc_t *rtc)
         sent_bytes += (uint64_t)sent;
         tailrtc_slab_release_read(&rtc->tx_slab, idx);
         /* Long keyframe bursts must not starve newly arrived Opus packets. */
-        if ((sent_pkts & 31u) == 0u) tailrtc_drain_audio_ring(rtc);
+        if ((sent_pkts & 7u) == 0u) tailrtc_drain_audio_ring(rtc);
     }
 
     atomic_store_explicit(&rtc->blocked_head_ms, slot ? slot->enqueue_ms : 0, memory_order_relaxed);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installClipboard } from '../web/transfer-clipboard.js';
 import { decodeHostMessage } from '../web/input-sender.js';
-import { extractClipboardData } from '../web/clipboard-data.js';
+import { extractClipboardData, readLocalClipboard } from '../web/clipboard-data.js';
 
 const noop = () => {};
 const tick = (ms = 0) => new Promise(r => setTimeout(r, ms));
@@ -401,4 +401,28 @@ test('a rich representation of bare filenames must not silently turn into text',
     assert.equal(await clip.syncClipboardBeforePaste({kind:'html',text:filename,html:'<b>'+filename+'</b>'}),false);
   }
   assert.equal(requests.length,0);
+});
+
+test('clipboard.read handles split text without readText, preserving complete rich items and file guards', async t => {
+  const { cb } = setup(t);
+  const item = data => ({
+    types: Object.keys(data),
+    getType: async type => new Blob([data[type]], { type }),
+  });
+  const plain = item({ 'text/plain': '你好' });
+  const html = item({ 'text/html': '<b>你好</b>' });
+  delete cb.readText;
+  cb.read = async () => [html, plain];
+  assert.deepEqual(await readLocalClipboard(), { kind: 'text', text: '你好', html: '' });
+  cb.read = async () => [item({ 'text/plain': '你好', 'text/html': '<b>你好</b>' })];
+  assert.deepEqual(await readLocalClipboard(), { kind: 'html', text: '你好', html: '<b>你好</b>' });
+  const badPlain = { types: ['text/plain'], getType: async () => { throw Error('NotFoundError'); } };
+  cb.read = async () => [html, badPlain];
+  assert.deepEqual(await readLocalClipboard(), { kind: 'html', text: '', html: '<b>你好</b>' });
+  cb.read = async () => [badPlain, plain];
+  assert.equal((await readLocalClipboard()).text, '你好');
+  cb.read = async () => [plain, item({ 'text/uri-list': 'file:///Users/demo/a.pdf' })];
+  assert.equal((await readLocalClipboard()).kind, 'unavailable-files');
+  cb.read = async () => [item({ 'image/png': 'png' }), plain];
+  assert.equal((await readLocalClipboard()).kind, 'image');
 });

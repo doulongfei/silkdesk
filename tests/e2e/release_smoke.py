@@ -170,6 +170,14 @@ def resolve_viewer_target(url: str) -> tuple[str, Callable[[], None]]:
 # Preload instrumentation injected before page scripts run
 # ---------------------------------------------------------------------------
 
+BLOCK_STORAGE = r"""
+for (const key of ['localStorage', 'sessionStorage']) {
+  Object.defineProperty(window, key, {
+    get() { throw new DOMException('blocked', 'SecurityError'); }
+  });
+}
+"""
+
 PRELOAD_SCRIPT = r"""
 (() => {
   window.__smoke = {
@@ -309,7 +317,7 @@ def run_smoke(args: argparse.Namespace) -> list[CheckResult]:
         cdp.call("Page.enable", session_id=session_id)
         cdp.call("Runtime.enable", session_id=session_id)
         cdp.call("Network.enable", session_id=session_id)
-        cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": PRELOAD_SCRIPT}, session_id=session_id)
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": (BLOCK_STORAGE if args.block_storage else "") + PRELOAD_SCRIPT}, session_id=session_id)
 
         load_event = threading.Event()
 
@@ -688,6 +696,7 @@ def main() -> int:
     parser.add_argument("--cli", default=None, help="Explicit path to silkdesk CLI binary for Check 5")
     parser.add_argument("--chrome", default=None, help="Explicit path to Chrome/Chromium executable")
     parser.add_argument("--timeout", type=float, default=20.0, help="Connection/page timeout in seconds (default: 20)")
+    parser.add_argument("--block-storage", action="store_true", help="Deny both browser storage APIs during playback")
     parser.add_argument("--headed", action="store_true", help="Run Chrome with a visible window for debugging")
     args = parser.parse_args()
 

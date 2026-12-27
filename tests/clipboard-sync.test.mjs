@@ -416,6 +416,11 @@ test('clipboard.read handles split text without readText, preserving complete ri
   assert.deepEqual(await readLocalClipboard(), { kind: 'text', text: '你好', html: '' });
   cb.read = async () => [item({ 'text/plain': '你好', 'text/html': '<b>你好</b>' })];
   assert.deepEqual(await readLocalClipboard(), { kind: 'html', text: '你好', html: '<b>你好</b>' });
+  const badPlain = { types: ['text/plain'], getType: async () => { throw Error('NotFoundError'); } };
+  cb.read = async () => [html, badPlain];
+  assert.deepEqual(await readLocalClipboard(), { kind: 'html', text: '', html: '<b>你好</b>' });
+  cb.read = async () => [badPlain, plain];
+  assert.equal((await readLocalClipboard()).text, '你好');
   cb.read = async () => [plain, item({ 'text/uri-list': 'file:///Users/demo/a.pdf' })];
   assert.equal((await readLocalClipboard()).kind, 'unavailable-files');
   cb.read = async () => [item({ 'image/png': 'png' }), plain];

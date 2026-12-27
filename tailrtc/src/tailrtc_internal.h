@@ -650,6 +650,12 @@ int tailrtc_hmac_sha256(const uint8_t *key, size_t key_len,
 void tailrtc_free_resources(tailrtc_t *rtc);
 
 /* Transport & I/O loop (tailrtc_transport.c) */
+static inline int tailrtc_consent_expired(const tailrtc_t *rtc, uint64_t now_ms)
+{
+    return rtc->last_consent_ms && now_ms > rtc->last_consent_ms &&
+           now_ms - rtc->last_consent_ms > 30000ULL;
+}
+
 int tailrtc_is_tailscale_sockaddr(const struct sockaddr_storage *ss);
 int tailrtc_normalize_peer_addr(const tailrtc_t *rtc,
                                 const struct sockaddr_storage *in,

@@ -55,6 +55,8 @@ static void test_audio_video_burst(void)
     uint16_t port;
     rtc->sock = make_loopback_udp_sock(&port);
     tailrtc_sock_t peer = make_loopback_udp_sock(&port);
+    int buffer = 128 * 1024;
+    CHECK(tailrtc_setsockopt(peer, SOL_SOCKET, SO_RCVBUF, &buffer, sizeof(buffer)) == 0);
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -116,6 +118,20 @@ static void test_audio_video_burst(void)
     atomic_store(&rtc->audio_enabled, 0);
     CHECK(tailrtc_drain_tx_slab(rtc) == 0);
     CHECK(rtc->frames_transmitted == 1 && rtc->frames_discarded == 0);
+    /* Expired consent must not let NACK trigger either audio or RTX. */
+    uint64_t now = tailrtc_now_ms();
+    if (now > 30001) {
+        rtc->last_consent_ms = now - 30001;
+        atomic_store(&rtc->audio_enabled, 1);
+        rtc->audio_ring[1].len = 3;
+        atomic_store(&rtc->audio_head, 2);
+        uint8_t expired[64] = {0x81, 205, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 2};
+        len = 16;
+        CHECK(tailrtc_srtp_protect_rtcp(receiver, expired, &len, sizeof(expired)) == 0);
+        tailrtc_handle_rtcp_packet(rtc, expired, (size_t)len);
+        CHECK(rtc->nack_count == 2 && atomic_load(&rtc->audio_tail) == 1);
+        CHECK(rtc->retransmitted_packets_sent == 1);
+    }
     tailrtc_sock_close(peer);
     tailrtc_sock_close(rtc->sock);
     tailrtc_srtp_destroy(receiver);

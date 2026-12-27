@@ -691,9 +691,7 @@ static void *io_thread_main(void *arg)
 
         /* RFC 7675 §5.1: 30-second STUN consent freshness — enforce BEFORE draining TX slab */
         if (atomic_load_explicit(&rtc->connected, memory_order_relaxed) &&
-            rtc->last_consent_ms > 0 &&
-            now > rtc->last_consent_ms &&
-            (now - rtc->last_consent_ms) > 30000ULL) {
+            tailrtc_consent_expired(rtc, now)) {
             notify_disconnected_once(rtc);
             if (atomic_load_explicit(&rtc->stop_flag, memory_order_acquire)) {
                 break;

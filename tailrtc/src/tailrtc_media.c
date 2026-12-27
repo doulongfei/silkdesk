@@ -383,7 +383,8 @@ void tailrtc_handle_rtcp_packet(tailrtc_t *rtc, uint8_t *rx_buf, size_t len)
                 update_pd = 1;
             }
         }
-        if (ev.got_nack && ev.nack_seq_count > 0) {
+        /* Feedback runs before the I/O loop's consent check. */
+        if (ev.got_nack && ev.nack_seq_count > 0 && !tailrtc_consent_expired(rtc, now_us / 1000u)) {
             tailrtc_drain_audio_ring(rtc);
             handle_nack_retransmissions(rtc, ev.nack_seqs, ev.nack_seq_count);
         }

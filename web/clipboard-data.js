@@ -113,7 +113,7 @@ export async function readLocalClipboard() {
     for (const item of items) {
       if (!html && item.types.includes('image/png')) return { kind: 'image', blob: await item.getType('image/png') };
       const readText = async type => item.types.includes(type) ? (await item.getType(type)).text() : '';
-      const text = await readText('text/plain');
+      const text = await readText('text/plain').catch(() => '');
       if (text) {
         const rich = await readText('text/html').catch(() => '');
         return { kind: rich ? 'html' : 'text', text, html: rich };

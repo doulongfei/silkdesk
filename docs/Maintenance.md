@@ -36,7 +36,7 @@ v1.8.0 的开发起点是 [v1.7.1](https://github.com/doulongfei/silkdesk/commit
 
 日常开发只使用 [doulongfei/silkdesk](https://github.com/doulongfei/silkdesk)。[原 fork](https://github.com/doulongfei/tailremote) 的提交 245e217c 是独立维护时的起点，包含原作者 f35f2523 及后续 44 次提交，保留其历史用于比对。产品名称、Bundle ID、渠道、版本和更新验证公钥见 [brand/product.json](../brand/product.json)。内部 Swift Target、TailRTC、TailHTTP 及网关握手协议使用既有标识，减少上游合并范围。
 
-上游追踪每天 01:17 UTC 运行，支持手动触发。检查 LewisOrton/tailremote 的 main。当共同祖先已是上游最新提交时直接退出。存在新提交则在单独分支尝试合并，冲突或上游改动 GitHub 工作流时提交 Issue。干净合并创建草稿 PR，不自动批准或合入。使用合并提交保留上游 ancestry。拒绝未审查的工作流和发布配置。使用只读测试作业验证 PR，发布任务只接受本仓库 main。
+[上游追踪](../.github/workflows/upstream-sync.yml)每天 01:17 UTC（北京时间 09:17）检查 TailRemote 的 main，也可手动运行。以[审查进度](../maintenance/upstream.json)中的 `reviewedThrough` 为起点，只报告此后尚未审查的提交。主分支上的机制或进度变更仅触发测试和预览。工作流只读仓库内容，不执行上游代码，不创建分支、PR 或合并提交。详见[人工审核步骤](#上游变更的人工审核)。
 
 在带完整历史的本地工作区执行以下检查。
 
@@ -226,7 +226,14 @@ v1.2.0 已验证四项授权继承。该版本升级时另有登录钥匙串提�
 
 ## 上游变更的人工审核
 
-每日检查相当于北京时间 09:17，GitHub 的任务队列可能延后运行。如果 PR 未触发自动测试，先对合并结果执行测试并检查输出。审查时尤其注意上游应用标识、下载域名、用户授权和签名相关脚本。同步工作流只创建草稿，不调用批准、自动合并或发布操作。冲突或工作流变动会保留对照链接供维护者处理。
+[Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 涵盖的 105 个提交已审查，v1.12.0 选择性移植其中 21 个提交的相关改动。之后的 [f26fd49](https://github.com/LewisOrton/tailremote/commit/f26fd495fafb93035d0df947ee6b66746742189a) 只补充 Linux X11 文档，已审查并跳过。首次增量比较从该提交之后开始，见 [Issue #2](https://github.com/doulongfei/silkdesk/issues/2)。审查进度独立于 SilkDesk 发布版本及 Git 共同祖先。
+
+1. 运行 `bash scripts/sync-upstream.sh --check` 预览，或查看机器人维护的「上游更新」Issue。无新增时不写 Issue。报告按文件路径统计模块，跨模块提交会分别计数。提交与文件各最多列 100 条，超出时查看完整比较链接。
+2. 在评论中记录移植、已有等效实现或跳过的理由。需延期的功能单列待办并引用上游 SHA。对工作流、签名、下载域名和授权逻辑单独核对。需要移植时按功能修改并运行相关测试。
+3. 确认连续一段提交均已处理后，手动更新 `maintenance/upstream.json` 的完整 40 位 `reviewedThrough`、审查日期 `reviewedAt` 和对应的 `silkdeskVersion`。只推进到实际审完的提交。即使整批跳过，也应提交进度，无需发布新版。
+4. 进度进入主分支后再次预览。仍有新增时保留原 Issue，手动运行或等待下次定时任务刷新。全部处理完再关闭。关闭不会推进进度，同一起点误关后会重新打开。自动区域之外的备注和评论会保留。
+
+若找不到截止提交，或该提交已不是上游最新提交的祖先，工作流会提示核对并停止。先核查上游历史和已审清单，再人工修正进度。禁止直接跳到最新提交。
 
 ## 官网与兼容入口
 

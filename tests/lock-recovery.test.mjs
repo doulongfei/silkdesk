@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { installLock } from '../web/direct-lock.js';
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
-const fail = (status, detail) => { throw Object.assign(new Error(), { status, detail }); };
+const fail = (status, code) => { throw Object.assign(new Error(), { status, code }); };
 
 async function fixture(t, kind = 'fixed') {
   const events = {}, nodes = {}, timeouts = new Map();
@@ -52,6 +52,7 @@ async function fixture(t, kind = 'fixed') {
         case '/api/session-lease': return { id: 'old', seconds: 600, absolute: 86400 };
         case '/api/session-state': return f.state(loginID);
         case '/api/status': assert.equal(loginID, 'new'); return f.status();
+        case '/api/session-logout': f.logoutID = loginID; return fail(401, 'direct-ended');
         case '/api/auth':
           assert.equal(loginID, 'old');
           assert.match(body.unlockAttempt, /^[0-9a-f]{32}$/);
@@ -77,6 +78,7 @@ test('lost unlock and status responses use bounded state probes, never replay cr
   };
   await f.submit();
   assert.equal(f.nodes.lockCode.value, '');
+  assert.equal(f.nodes.lockLeave.disabled, true);
   for (const delay of [1, 2, 4, 8, 15, 15]) await f.advance(delay);
   assert.equal(f.nodes.lockHint.textContent, 'lock.offline');
   assert.equal(f.nodes.lockForm.hidden, true);
@@ -85,6 +87,8 @@ test('lost unlock and status responses use bounded state probes, never replay cr
   f.status = () => fail(502);
   await f.events.online();
   assert.equal(f.nodes.lockedScreen.open, true);
+  assert.equal(f.nodes.lockLeave.disabled, false);
+  f.state = id => { assert.equal(id, 'new'); return f.rotated; };
   f.status = status;
   await f.events.pageshow();
   assert.deepEqual(f.connected, status());
@@ -127,7 +131,7 @@ test('temporary code, wrong code, rate limit, uncertain failure and confirmed ex
   const f = await fixture(t, 'temporary');
   assert.equal(f.nodes.lockHint.textContent, 'lock.temp');
   for (const [code, hint] of [[401, 'lock.wrong'], [429, 'lock.rate'], [503, 'lock.again']]) {
-    f.auth = () => fail(code, 'Incorrect passcode.');
+    f.auth = () => fail(code, 'direct-wrong');
     await f.submit();
     assert.equal(f.nodes.lockError.textContent, hint);
     assert.equal(f.nodes.lockForm.hidden, false);
@@ -141,4 +145,19 @@ test('temporary code, wrong code, rate limit, uncertain failure and confirmed ex
   assert.equal(f.message, 'lock.expired');
   assert.equal(f.nodes.lockedScreen.open, false);
   assert.equal(f.posts, 3);
+});
+
+test('logout after rotation targets the verified login and never reloads a replacement', async t => {
+  const f = await fixture(t);
+  f.auth = attempt => {
+    f.state = () => ({ id: 'new', locked: false, unlockAttempt: attempt });
+    f.status = () => fail(503);
+  };
+  await f.submit();
+  await f.nodes.lockLeave.onclick();
+  assert.equal(f.logoutID, 'new');
+  assert.equal(f.nodes.lockedScreen.open, true);
+  assert.equal(f.nodes.lockHint.textContent, 'lock.ended');
+  assert.equal(f.terminated, 1);
+  assert.equal(f.connected, undefined);
 });

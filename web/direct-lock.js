@@ -45,7 +45,9 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {},
       warning = lease.warn === true;
       warn(warning && lease.seconds <= 30 ? lease.seconds : 0);
     } catch (error) {
-      if (id === generation && [401, 403].includes(error.status)) expire();
+      if (id !== generation) return;
+      if ([401, 403].includes(error.status)) expire();
+      else if (now() >= verifyBy || (deadline && now() >= deadline)) cover(true, true);
     } finally {
       if (id === generation) busy = false;
     }
@@ -76,7 +78,8 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
       prompt.hidden = !seconds;
       if (seconds) prompt.textContent = t('lock.warn', { seconds });
     },
-    cover(on) {
+    cover(on, offline = false) {
+      if (on && (!guard.open || offline)) el('leaseHint').textContent = t(offline ? 'lock.offline' : 'lock.check');
       if (on === guard.open) return;
       privacy(on);
       if (on) guard.showModal();
@@ -100,6 +103,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     failures = retryUntil = 0;
     check.hidden = reload.hidden = true;
   }
+  function awaitingRotation() { return !!attempt && attempt.prior === loginID; }
   function unreachable() {
     const now = Date.now();
     if (!failures) retryUntil = now + 30000;
@@ -107,7 +111,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     input.value = error.textContent = '';
     form.hidden = retry.hidden = true;
     check.hidden = reload.hidden = false;
-    leave.disabled = !loginID;
+    leave.disabled = !loginID || awaitingRotation();
     hint.textContent = t(now < retryUntil ? 'lock.recovering' : 'lock.offline');
     schedule(now < retryUntil ? Math.min(delay, retryUntil - now) : 15000);
   }
@@ -148,11 +152,14 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
       // Only the response to this unlock can have rotated the cookie. An unrelated
       // login in another tab must never inherit this page's pending transfers.
       const state = await api('/api/session-state', 'POST', {}, {
-        loginID: attempt ? undefined : loginID, signal: AbortSignal.timeout(5000),
+        loginID: awaitingRotation() ? undefined : loginID, signal: AbortSignal.timeout(5000),
       });
       if (generationAtStart !== generation) return;
       if (!state?.id || typeof state.locked !== 'boolean') return unreachable();
-      if (attempt && !state.locked && state.id !== loginID && state.unlockAttempt === attempt) {
+      if (attempt && !state.locked && state.id !== attempt.prior && state.unlockAttempt === attempt.key &&
+          (awaitingRotation() || state.id === loginID)) {
+        loginID = state.id;
+        leave.disabled = false;
         window.__trInitialStatus = window.__trStatusFetch = null;
         const status = await api('/api/status', 'GET', undefined, {
           loginID: state.id, signal: AbortSignal.timeout(5000),
@@ -218,7 +225,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     await inspect();
   }
   async function signOut() {
-    if (leaving || submitting) return;
+    if (leaving || submitting || awaitingRotation()) return;
     if (ended && ended !== 'lock.invite') {
       const message = t(ended);
       closeLock();
@@ -236,7 +243,10 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
       location.replace(location.pathname);
     } catch (e) {
       leaving = false;
-      if (e.code === 'direct-ended') { location.replace(location.pathname); return; }
+      if (e.code === 'direct-ended') {
+        if (!locked) show(true);
+        return finish();
+      }
       if (!locked) return window.alert(t('lock.logoutFailed'));
       error.textContent = t('lock.logoutFailed');
       if (!ended) schedule(10000);
@@ -250,13 +260,14 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     error.textContent = '';
     const token = input.value;
     input.value = '';
-    attempt = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    attempt = { key, prior: loginID };
     try {
-      await api('/api/auth', 'POST', { token, unlock: true, unlockAttempt: attempt },
+      await api('/api/auth', 'POST', { token, unlock: true, unlockAttempt: key },
         { loginID, signal: AbortSignal.timeout(12000) });
     } catch (e) {
       if (e.code === 'direct-ended' || e.status === 403 ||
-          (e.status === 401 && e.detail !== 'Incorrect passcode.')) return finish();
+          (e.status === 401 && e.code !== 'direct-wrong')) return finish();
       if (e.status && e.status < 500 && e.status !== 408) {
         attempt = undefined;
         error.textContent = e.status === 429 ? t('lock.rate') : e.status === 401 ? t('lock.wrong') : e.message;
@@ -265,7 +276,10 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
         return;
       }
       // A timeout or lost response can still rotate the cookie. Check status only.
-    } finally { submitting = submit.disabled = leave.disabled = false; }
+    } finally {
+      submitting = submit.disabled = false;
+      leave.disabled = awaitingRotation();
+    }
     form.hidden = true;
     hint.textContent = t('lock.check');
     await inspect();

@@ -447,7 +447,7 @@ extension HostHTTPServer {
                 }
             }
             recordAuthFailure(peerIP)
-            return .error("Incorrect passcode.", status: 401, authRequired: true)
+            return .error("Incorrect passcode.", status: 401, code: "direct-wrong", authRequired: true)
         }
         if !unlock, let prior { directSessions.revoke(prior.id) }
         if gateway { passcodeFailures = 0 }

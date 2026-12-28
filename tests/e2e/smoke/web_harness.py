@@ -1067,7 +1067,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             }
             if (path === '/api/auth') {
               window.unlockOnly = JSON.parse(options.body).unlock === true;
-              return Promise.resolve(Response.json({error:'Invalid'},{status:401}));
+              return Promise.resolve(Response.json({error:'Incorrect passcode.',code:'direct-wrong'},{status:401}));
             }
             return origFetch(path,options);
           };
@@ -1368,6 +1368,12 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("!!window.lockSent && document.getElementById('lockedScreen').open && "
                    "document.getElementById('screen').srcObject === null && document.activeElement.id === 'lockCode'", sid),
                    "Manual lock did not clear video or focus passcode")
+        if not cdp.evaluate("""(() => {
+            const r = document.getElementById('lockedScreen').getBoundingClientRect();
+            return Math.abs(r.x + r.width / 2 - innerWidth / 2) < 2 &&
+                   Math.abs(r.y + r.height / 2 - innerHeight / 2) < 2;
+        })()""", sid):
+            raise RuntimeError("Lock dialog was not centered")
         cdp.evaluate("document.getElementById('lockCode').value = '0000'; document.getElementById('lockForm').requestSubmit()", sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('lockedScreen').open && "
                    "!document.getElementById('lockCode').value && !!document.getElementById('lockError').textContent", sid),

@@ -1,15 +1,15 @@
 {
-  "intelDmgSHA256": "06cd71fa1bed0087fcdb1b7e6ee4686a3832d91e495ef2b799234116c83c711f",
-  "version": "1.13.0",
-  "commit": "08f7afed8866c7612bed087753d96a7b038f787d",
-  "buildRun": 52086971422,
-  "dmgSHA256": "a86fc6c37bd84160561605ee1c7124499da5cf4537fd12d03ea637cb30560c74",
+  "intelDmgSHA256": "3fb91202f14d28905960e5725a507e0174c2d1adc6dba1802138a6f4c55bbba8",
+  "version": "1.13.1",
+  "commit": "9667b843d167c3ae1055655855aa0a69ad00806a",
+  "buildRun": 52267117683,
+  "dmgSHA256": "5c6e0a77853dfb9a364b433326d49d5a0abe31f7370012a3d92b07b70b902987",
   "feedSHA256": {
-    "stable.json": "956baf6c2e9d6459ba177cd597338fe99de1e35a18f88be64e0e7905987ab7de",
-    "beta.json": "e5b1e71e7097b12729a620ff8f2506bc0dec3a4a017521019f37fec498d3585e"
+    "stable.json": "5fa83ebd2cd6c285740c95dbeec968758260d9e597c54abb29c3c783fc2b811a",
+    "beta.json": "bbaef4ba3853257d13274b89f2226bbc17678f807da08e2a9769241414a82ef4"
   },
   "previous": {
-    "version": "1.12.0",
-    "dmgSHA256": "6b82719cc899c1f59c17ffe6e05ac0c53b35305e6ba1fcaa9bec3ef39f9c1a1b"
+    "version": "1.13.0",
+    "dmgSHA256": "a86fc6c37bd84160561605ee1c7124499da5cf4537fd12d03ea637cb30560c74"
   }
 }

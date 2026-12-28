@@ -72,6 +72,7 @@ struct LoginState: Sendable {
     let id: UUID
     let kind: LoginKind
     let locked: Bool
+    let unlockAttempt: String?
 }
 
 struct TemporarySummary: Sendable {

@@ -90,6 +90,7 @@ test('two simultaneous claims have one winner, no claim before ready', () => {
 });
 
 test('manual lock shields before host reply, then reconciles a lost response', async t => {
+  t.mock.method(globalThis, 'setTimeout', noop);
   let rejectLock, hostLocked = false, closeCount = 0;
   const lock = installLock({ api(url,method,body,options) {
     if (url.endsWith('lease')) return Promise.resolve({id:'id',seconds:600,recovery:120});
@@ -164,11 +165,12 @@ for (const lost of [false, true]) {
     const old = globalThis.setInterval;
     globalThis.setInterval = noop;
     t.after(() => { globalThis.setInterval = old; });
-    let submits = 0, reconnects = 0;
-    const lock = installLock({ async api(path) {
+    let submits = 0, reconnects = 0, unlockAttempt;
+    const lock = installLock({ async api(path, method, body) {
       if (path.endsWith('lease')) return { id:'old', seconds:60 };
-      if (path.endsWith('state')) return submits ? { id:'new', locked:false } : { id:'old', locked:true };
-      if (path.endsWith('auth')) { submits++; if (lost) throw Error('dropped'); return {}; }
+      if (path.endsWith('state')) return submits ? { id:'new', locked:false, unlockAttempt } : { id:'old', locked:true };
+      if (path.endsWith('status')) return { directLoginID:'new' };
+      if (path.endsWith('auth')) { unlockAttempt = body.unlockAttempt; submits++; if (lost) throw Error('dropped'); return {}; }
     }, t:v=>v, shutdown:noop, privacy:noop, verified:noop, reconnect() { reconnects++; } });
     lock.sync(true, 'old');
     lock.show();

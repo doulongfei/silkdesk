@@ -4,6 +4,8 @@
 
 **当前实机回归基线为 [SilkDesk v1.12.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.12.0)。** 标签指向源码提交 [663ba61](https://github.com/doulongfei/silkdesk/commit/663ba61a3c1ee2b87b7809f75b3965e6549a21ff)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/6ab146726bac4e73c9aeb395ee58ed06ef09beda/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、远程控制和画面显示](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+**v1.13.1 锁定恢复。** 基于 v1.13.0。锁定页每 10 秒检查状态。请求失败后按 1、2、4、8 秒退避，约 30 秒后提示排查网络与证书，继续每 15 秒尝试。状态查询限时 5 秒，手动解锁限时 12 秒。每次解锁生成独立标记，仅在已验证的 Cookie 和访问范围内核对结果，不能用该标记登录。原登录结束时取消旧任务。回归检查覆盖模拟时钟、断网、响应丢失、标签页切换登录和文件续传。升级、长期锁定及真实 VPN 断连恢复待实机验证。
+
 **v1.13.0 增量审查。** [Issue #2](https://github.com/doulongfei/silkdesk/issues/2) 覆盖 [f26fd49 之后至 aeb64bb 的 29 个提交](https://github.com/LewisOrton/tailremote/compare/f26fd495fafb93035d0df947ee6b66746742189a...aeb64bb4d9c464598ba08d858b5579ca5a609117)。保留原签名、更新、网络授权、界面和采集同步边界。上游审查截止点仅表示已逐项决策。
 
 | 来源 | 采用范围 | 验证 |

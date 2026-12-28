@@ -118,6 +118,30 @@ final class TemporaryLoginTests: XCTestCase {
         XCTAssertTrue(m.summaries().isEmpty)
     }
 
+    func testLongLockRecoveryIsBoundToLoginAndNeverExtendsExpiry() throws {
+        let clock = Clock()
+        let m = DirectSessionManager(clock: { clock.now })
+        m.configure(IdlePolicy(minutes: 10, warn: true))
+        let key = try XCTUnwrap(m.create(access: access, peer: peer))
+        let old = try XCTUnwrap(m.state(key, access: access, peer: peer))
+        clock.step(600)
+        XCTAssertTrue(try XCTUnwrap(m.state(key, access: access, peer: peer, heartbeat: true)).locked)
+        clock.step(12 * 3600)
+        let attempt = String(repeating: "a", count: 32)
+        let next = try XCTUnwrap(m.unlock(key, access: access, peer: peer, candidate: "", fixedVerified: true, attempt: attempt))
+        XCTAssertNil(m.state(key, access: access, peer: peer))
+        XCTAssertNil(m.state(next, access: access, peer: "other"))
+        let active = try XCTUnwrap(m.state(next, access: access, peer: peer))
+        XCTAssertNotEqual(active.id, old.id)
+        XCTAssertEqual(active.unlockAttempt, attempt)
+        m.lockLogin(active.id)
+        let relocked = try XCTUnwrap(m.state(next, access: access, peer: peer))
+        XCTAssertTrue(relocked.locked)
+        XCTAssertNil(relocked.unlockAttempt)
+        clock.step(12 * 3600 - 600)
+        XCTAssertNil(m.state(next, access: access, peer: peer, heartbeat: true))
+    }
+
     func testInvitationLockAndFixedHardLimit() throws {
         let clock = Clock()
         let m = DirectSessionManager(clock: { clock.now })

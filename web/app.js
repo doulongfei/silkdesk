@@ -382,7 +382,11 @@ function startViewer() {
   refreshPin();
 
   let previousVolume = 1;
-  const directLock = installLock({ api, t, reconnect: load, terminate: () => transfer?.cancelTransfers(), release: () => input?.releaseAll(), verified: () => session?.resumeVerified(), privacy(on) {
+  const directLock = installLock({
+    api, t, reconnect: status => load({ resumeStatus: status }),
+    signIn: message => overlay.showAuth(message),
+    terminate: () => transfer?.cancelTransfers(), release: () => input?.releaseAll(),
+    verified: () => session?.resumeVerified(), privacy(on) {
     if (on) {
       previousVolume = video.volume;
       video.volume = 0;
@@ -408,7 +412,7 @@ function startViewer() {
     video.load();
     display = prefs = null;
   } });
-  async function load() {
+  async function load({ resumeStatus } = {}) {
     if (directLock.locked) return;
     const generation = beginSelection();
     panels?.closePanel();
@@ -419,7 +423,7 @@ function startViewer() {
     prefs = null;
     session.setSuppressAutoReconnect(true);
     try {
-      const status = await api('/api/status');
+      const status = resumeStatus ?? await api('/api/status');
       if (!isSelectionCurrent(generation)) return;
       updateHost(status);
       directLock.sync(status.directLock === true, status.directLoginID);

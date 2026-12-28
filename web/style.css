@@ -1928,7 +1928,7 @@ body.touch-mode #viewer:has(#mouseDock:not([hidden]):not(.dock-hidden)) #transfe
 }
 body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important; }
 #lockedScreen:not([open]), #lockDirect[hidden], #logoutDirect[hidden] { display: none !important; }
-#leaseGuard { margin: auto; background: #182538; border: 0; color: white; border-radius: 12px; padding: 20px; }
+#leaseGuard { margin: auto; text-align: center; background: #182538; border: 0; color: white; border-radius: 12px; padding: 20px; }
 #leaseGuard::backdrop, #lockedScreen::backdrop { background: linear-gradient(145deg,#20334c,#111824); }
 #lockedScreen {
   margin: auto; width: min(400px, 92vw); padding: 30px; border-radius: 18px;
@@ -1945,7 +1945,11 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #lockForm input:focus { outline: 2px solid #4c9dff; }
 #lockSubmit { margin-top: 14px; background: #107bfa; font-size: 14px; font-weight: 600; cursor: pointer; }
 #lockError { color: #ffac91; margin-top: 10px; }
-#lockLeave { background: transparent; color: #70baff; margin-top: 8px; border: 0; cursor: pointer; }
+#lockReconnect:not([hidden]), #leaseRetry {
+  display: block; width: 100%; background: #107bfa; border: 0; border-radius: 9px;
+  padding: 11px; margin-top: 14px; cursor: pointer; color: white; font-weight: 600;
+}
+#lockReload, #leaseReload, #lockLeave { background: transparent; color: #70baff; margin-top: 8px; border: 0; cursor: pointer; }
 
 /* Host privacy is independent of browser keyboard capture and the login lock. */
 #toolbar #privacyButton { padding-inline: 8px; gap: 3px; }

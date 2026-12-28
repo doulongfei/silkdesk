@@ -53,71 +53,19 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {},
   return { tick, stop, start() { stop(); active = true; warning = false; verifyBy = now() + VERIFY_MS; return tick(true); } };
 }
 
-export function installLock({ api, t, shutdown, privacy, verified, reconnect, terminate, release = () => {} }) {
-  let recoverBy = 0, expiresAt = 0;
+export function installLock({ api, t, shutdown, privacy, verified, reconnect, signIn, terminate, release = () => {} }) {
   const el = id => document.getElementById(id);
-  const screen = el('lockedScreen'), prompt = el('leaseWarning'), button = el('lockDirect');
-  const guard = el('leaseGuard');
-  guard.oncancel = event => event.preventDefault();
-  const logout = el('logoutDirect'), leave = el('lockLeave'), form = el('lockForm');
-  const retry = el('lockRetry');
-  let pending = false, submitting = false, unlocking = false;
-  let loginID, invitation = false, locked = false, timer, ended = false, leaving = false, inspecting = false;
-  // The lock heartbeat never authorizes control, clipboard or new transfers.
-  let pauseTransfers = false;
-  // This heartbeat is distinct from input and never extends the idle deadline.
-  function finish(message) {
-    clearInterval(timer);
-    ended = retry.hidden = true;
-    terminate?.();
-    form.hidden = true;
-    el('lockHint').textContent = t(message);
-    leave.textContent = t('lock.signIn');
-    leave.focus();
-  }
-  async function inspect() {
-    if (!locked || ended || leaving || inspecting || submitting || unlocking) return;
-    inspecting = true;
-    try {
-      const state = await api('/api/session-state', 'POST', {}, { loginID, signal: AbortSignal.timeout(4500) });
-      if (!locked || ended || leaving || submitting || unlocking) return;
-      if (pending && !state.locked && state.id === loginID) return;
-      loginID ??= state.id;
-      if (!state.locked || state.id !== loginID) { finish('lock.ended'); return; }
-      if (pending) {
-        pending = form.hidden = false;
-        retry.hidden = true;
-        el('lockCode').focus();
-      }
-      if (state.kind === 'invitation') { invitation = true; finish('lock.invite'); return; }
-      el('lockHint').textContent = t(state.kind === 'temporary' ? 'lock.temp' : 'lock.hint');
-    } catch (e) {
-      if (locked && !unlocking && (e.status === 401 || e.status === 403)) finish(expiresAt && Date.now() >= expiresAt ? 'lock.expired' : 'lock.ended');
-    } finally { inspecting = false; }
-  }
-  async function signOut() {
-    if (ended && !invitation) { location.replace(location.pathname); return; }
-    if (leaving || (!locked && !window.confirm(t('lock.endConfirm')))) return;
-    leaving = true;
-    try {
-      await api('/api/session-logout', 'POST', {}, { loginID, signal: AbortSignal.timeout(8000) });
-      clearInterval(timer);
-      terminate?.();
-      if (!locked) shutdown();
-      location.replace(location.pathname);
-    } catch (e) {
-      leaving = false;
-      if (e.code === 'direct-ended') { location.replace(location.pathname); return; }
-      if (locked) el('lockError').textContent = t('lock.logoutFailed');
-      else window.alert(t('lock.logoutFailed'));
-    }
-  }
-  logout.onclick = signOut;
+  const screen = el('lockedScreen'), guard = el('leaseGuard'), prompt = el('leaseWarning');
+  const button = el('lockDirect'), logout = el('logoutDirect'), leave = el('lockLeave');
+  const form = el('lockForm'), input = el('lockCode'), submit = el('lockSubmit');
+  const retry = el('lockRetry'), check = el('lockReconnect'), reload = el('lockReload');
+  const hint = el('lockHint'), error = el('lockError');
+  let recoverBy = 0, expiresAt = 0, timer, leaseTimer, loginID;
+  let locked = false, pending = false, pauseTransfers = false, leaving = false, submitting = false;
+  let ended = '', attempt, inspecting = false, generation = 0, failures = 0, retryUntil = 0;
+
   const watch = watchLease({
-    read: async () => {
-      const lease = await api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(4500), loginID });
-      return lease;
-    },
+    read: () => api('/api/session-lease', 'GET', undefined, { signal: AbortSignal.timeout(5000), loginID }),
     accept(lease, at) {
       loginID ??= lease.id;
       recoverBy = retryDeadline(lease, at);
@@ -136,7 +84,112 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, te
     },
     lock: () => show(),
   });
-  function stop() { clearInterval(timer); watch.stop(); button.hidden = logout.hidden = true; }
+
+  // A submit, logout or new lock invalidates even a late rejection from an older probe.
+  function invalidate() {
+    clearTimeout(timer);
+    inspecting = check.disabled = false;
+    return ++generation;
+  }
+  function stop() { invalidate(); clearInterval(leaseTimer); watch.stop(); button.hidden = logout.hidden = true; }
+  function schedule(delay) {
+    clearTimeout(timer);
+    timer = setTimeout(inspect, delay);
+  }
+  function resetRecovery() {
+    failures = retryUntil = 0;
+    check.hidden = reload.hidden = true;
+  }
+  function unreachable() {
+    const now = Date.now();
+    if (!failures) retryUntil = now + 30000;
+    const delay = [1000, 2000, 4000, 8000][failures++] ?? 15000;
+    input.value = error.textContent = '';
+    form.hidden = retry.hidden = true;
+    check.hidden = reload.hidden = false;
+    leave.disabled = !loginID;
+    hint.textContent = t(now < retryUntil ? 'lock.recovering' : 'lock.offline');
+    schedule(now < retryUntil ? Math.min(delay, retryUntil - now) : 15000);
+  }
+  function finish(message = expiresAt && Date.now() >= expiresAt ? 'lock.expired' : 'lock.ended') {
+    invalidate();
+    resetRecovery();
+    ended = message;
+    attempt = undefined;
+    terminate?.();
+    input.value = error.textContent = '';
+    form.hidden = retry.hidden = true;
+    hint.textContent = t(message);
+    leave.disabled = false;
+    leave.textContent = t('lock.signIn');
+    leave.focus();
+  }
+  function closeLock() {
+    invalidate();
+    resetRecovery();
+    loginID = attempt = undefined;
+    recoverBy = expiresAt = 0;
+    pending = locked = submitting = pauseTransfers = leaving = false;
+    ended = input.value = error.textContent = '';
+    submit.disabled = leave.disabled = false;
+    leave.textContent = t('lock.logout');
+    screen.close();
+    document.body.classList.remove('direct-locked');
+    window.__trInitialStatus = window.__trStatusFetch = null;
+  }
+
+  // Heartbeats never submit a credential or extend the host's idle deadline.
+  async function inspect() {
+    if (!locked || ended || leaving || inspecting || submitting) return;
+    const generationAtStart = generation;
+    inspecting = check.disabled = true;
+    clearTimeout(timer);
+    try {
+      // Only the response to this unlock can have rotated the cookie. An unrelated
+      // login in another tab must never inherit this page's pending transfers.
+      const state = await api('/api/session-state', 'POST', {}, {
+        loginID: attempt ? undefined : loginID, signal: AbortSignal.timeout(5000),
+      });
+      if (generationAtStart !== generation) return;
+      if (!state?.id || typeof state.locked !== 'boolean') return unreachable();
+      if (attempt && !state.locked && state.id !== loginID && state.unlockAttempt === attempt) {
+        window.__trInitialStatus = window.__trStatusFetch = null;
+        const status = await api('/api/status', 'GET', undefined, {
+          loginID: state.id, signal: AbortSignal.timeout(5000),
+        });
+        if (generationAtStart !== generation) return;
+        if (status.directLoginID !== state.id) return finish('lock.ended');
+        closeLock();
+        void reconnect(status);
+        return;
+      }
+      loginID ??= state.id;
+      leave.disabled = false;
+      if (state.id !== loginID) return finish('lock.ended');
+      const focus = form.hidden;
+      resetRecovery();
+      if (pending && !state.locked) {
+        hint.textContent = t('lock.unconfirmed');
+        retry.hidden = false;
+      } else {
+        if (!state.locked) return finish('lock.ended');
+        if (state.kind === 'invitation') return finish('lock.invite');
+        pending = form.hidden = false;
+        retry.hidden = true;
+        hint.textContent = t(state.kind === 'temporary' ? 'lock.temp' : 'lock.hint');
+        if (attempt) error.textContent = t('lock.again');
+        attempt = undefined;
+        if (focus) input.focus();
+      }
+      schedule(10000);
+    } catch (e) {
+      if (generationAtStart !== generation) return;
+      if (e.status === 401 || e.status === 403) finish();
+      else unreachable();
+    } finally {
+      if (generationAtStart === generation) inspecting = check.disabled = false;
+    }
+  }
   function show(manual = false) {
     if (locked) return;
     try { release(); } catch {} // A congested channel must never delay the local shield.
@@ -146,76 +199,91 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, te
     document.body.classList.add('direct-locked');
     screen.showModal();
     shutdown(manual && pauseTransfers);
-    form.hidden = manual;
-    if (!manual) el('lockCode').focus();
-    timer = setInterval(inspect, 10000);
+    form.hidden = retry.hidden = true;
+    hint.textContent = t('lock.check');
     if (!manual) void inspect();
   }
   async function requestLock() {
     if (submitting || ended || leaving) return;
     if (!locked) show(true);
     if (!pending) return;
-    submitting = retry.hidden = true;
-    el('lockHint').textContent = t('lock.check');
+    invalidate();
+    submitting = retry.hidden = leave.disabled = true;
+    hint.textContent = t('lock.check');
     try {
       await api('/api/session-lock' + (pauseTransfers ? '?pauseTransfers=1' : ''), 'POST', {}, { loginID, signal: AbortSignal.timeout(5000) });
-    } catch (error) {
-      if (error.code === 'direct-ended') finish('lock.ended');
-    } finally { submitting = false; }
+    } catch (e) {
+      if (e.code === 'direct-ended') finish();
+    } finally { submitting = leave.disabled = false; }
     await inspect();
-    if (pending && !ended && !leaving) {
-      el('lockHint').textContent = t('lock.unconfirmed');
-      retry.hidden = false;
+  }
+  async function signOut() {
+    if (leaving || submitting) return;
+    if (ended && ended !== 'lock.invite') {
+      const message = t(ended);
+      closeLock();
+      signIn(message);
+      return;
+    }
+    if (!locked && !window.confirm(t('lock.endConfirm'))) return;
+    leaving = true;
+    if (locked) invalidate();
+    try {
+      await api('/api/session-logout', 'POST', {}, { loginID, signal: AbortSignal.timeout(8000) });
+      stop();
+      terminate?.();
+      if (!locked) shutdown();
+      location.replace(location.pathname);
+    } catch (e) {
+      leaving = false;
+      if (e.code === 'direct-ended') { location.replace(location.pathname); return; }
+      if (!locked) return window.alert(t('lock.logoutFailed'));
+      error.textContent = t('lock.logoutFailed');
+      if (!ended) schedule(10000);
     }
   }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!locked || form.hidden || !loginID || ended || leaving || submitting || !input.value) return;
+    invalidate();
+    submitting = submit.disabled = leave.disabled = true;
+    error.textContent = '';
+    const token = input.value;
+    input.value = '';
+    attempt = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    try {
+      await api('/api/auth', 'POST', { token, unlock: true, unlockAttempt: attempt },
+        { loginID, signal: AbortSignal.timeout(12000) });
+    } catch (e) {
+      if (e.code === 'direct-ended' || e.status === 403 ||
+          (e.status === 401 && e.detail !== 'Incorrect passcode.')) return finish();
+      if (e.status && e.status < 500 && e.status !== 408) {
+        attempt = undefined;
+        error.textContent = e.status === 429 ? t('lock.rate') : e.status === 401 ? t('lock.wrong') : e.message;
+        input.focus();
+        schedule(10000);
+        return;
+      }
+      // A timeout or lost response can still rotate the cookie. Check status only.
+    } finally { submitting = submit.disabled = leave.disabled = false; }
+    form.hidden = true;
+    hint.textContent = t('lock.check');
+    await inspect();
+  };
+  const wake = () => locked ? inspect() : watch.tick(true);
+  screen.oncancel = guard.oncancel = event => event.preventDefault();
   button.onclick = () => { pauseTransfers = false; return requestLock(); };
   const pause = el('lockPause');
   if (pause) pause.onclick = () => { pauseTransfers = true; return requestLock(); };
   retry.onclick = requestLock;
-  function restored() {
-    if (leaving || ended || !locked) return;
-    clearInterval(timer);
-    loginID = undefined;
-    recoverBy = expiresAt = 0;
-    pending = locked = unlocking = submitting = pauseTransfers = false;
-    el('lockError').textContent = '';
-    el('lockSubmit').disabled = false;
-    screen.close();
-    document.body.classList.remove('direct-locked');
-    window.__trInitialStatus = window.__trStatusFetch = null;
-    // load() requests a fresh login and lease. It never recreates the
-    // viewer or discards a File / FileSystemWritableFileStream.
-    void reconnect();
-  }
-  screen.oncancel = event => event.preventDefault();
-  leave.onclick = signOut;
-  el('lockForm').onsubmit = async event => {
-    event.preventDefault();
-    const input = el('lockCode'), submit = el('lockSubmit');
-    if (pending || ended || leaving || !input.value || submit.disabled) return;
-    unlocking = submit.disabled = true;
-    try {
-      await api('/api/auth', 'POST', { token: input.value, unlock: true }, { loginID, signal: AbortSignal.timeout(8000) });
-      input.value = '';
-      restored();
-    } catch (error) {
-      input.value = '';
-      if (error.code === 'direct-ended') { finish('lock.ended'); return; }
-      if (!error.status) {
-        // A lost response can still rotate the cookie. Never repeat an unlock automatically.
-        try {
-          const state = await api('/api/session-state', 'POST', {}, { signal: AbortSignal.timeout(4500) });
-          if (!state.locked && state.id && state.id !== loginID) { restored(); return; }
-        } catch {}
-      }
-      el('lockError').textContent = error.status === 429 ? t('lock.rate') : error.message;
-      input.focus();
-      unlocking = submit.disabled = false;
-    }
+  logout.onclick = leave.onclick = signOut;
+  check.onclick = el('leaseRetry').onclick = wake;
+  reload.onclick = el('leaseReload').onclick = () => {
+    if (window.confirm(t('lock.reloadWarning'))) location.replace(location.pathname);
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (locked) void inspect(); else void watch.tick(true); } });
-  window.addEventListener('online', () => { if (locked) void inspect(); else void watch.tick(true); });
-  window.addEventListener('pageshow', () => void watch.tick(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void wake(); });
+  window.addEventListener('online', wake);
+  window.addEventListener('pageshow', wake);
   window.addEventListener('silkdesk:locked', () => show());
   return {
     get locked() { return locked; },
@@ -231,7 +299,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, te
       if (!enabled) return;
       button.hidden = logout.hidden = false;
       void watch.start();
-      timer = setInterval(() => void watch.tick(), 1000);
+      leaseTimer = setInterval(() => void watch.tick(), 1000);
     },
   };
 }

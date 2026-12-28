@@ -1067,7 +1067,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             }
             if (path === '/api/auth') {
               window.unlockOnly = JSON.parse(options.body).unlock === true;
-              return Promise.resolve(Response.json({error:'Invalid'},{status:401}));
+              return Promise.resolve(Response.json({error:'Incorrect passcode.',code:'direct-wrong'},{status:401}));
             }
             return origFetch(path,options);
           };
@@ -1368,6 +1368,12 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("!!window.lockSent && document.getElementById('lockedScreen').open && "
                    "document.getElementById('screen').srcObject === null && document.activeElement.id === 'lockCode'", sid),
                    "Manual lock did not clear video or focus passcode")
+        if not cdp.evaluate("""(() => {
+            const r = document.getElementById('lockedScreen').getBoundingClientRect();
+            return Math.abs(r.x + r.width / 2 - innerWidth / 2) < 2 &&
+                   Math.abs(r.y + r.height / 2 - innerHeight / 2) < 2;
+        })()""", sid):
+            raise RuntimeError("Lock dialog was not centered")
         cdp.evaluate("document.getElementById('lockCode').value = '0000'; document.getElementById('lockForm').requestSubmit()", sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('lockedScreen').open && "
                    "!document.getElementById('lockCode').value && !!document.getElementById('lockError').textContent", sid),
@@ -1387,9 +1393,17 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const t = window.transfer150 = {chunks: [], auth: 0, finished: 0, created: 0, resume: 0};
           window.fetch = async (url, opts) => {
             if (url.startsWith('/api/clipboard/target?')) return Response.json({kind:'folder',ticket:'opaque',label:'Folder'});
-            if (url === '/api/session-state') return Response.json({kind:'fixed',locked:!t.auth,id:t.auth?'two':'one'});
+            if (url === '/api/session-state') {
+              if (t.offline) throw new TypeError('Failed to fetch');
+              return Response.json({kind:'fixed',locked:!t.auth,id:t.auth?'two':'one',unlockAttempt:t.attempt});
+            }
             if (url === '/api/session-lease') return Response.json({seconds:600,id:t.auth?'two':'one'});
-            if (url === '/api/auth') { t.auth++; return Response.json({ok:true}); }
+            if (url === '/api/auth') {
+              t.auth++;
+              t.attempt = JSON.parse(opts.body).unlockAttempt;
+              t.offline = true;
+              throw new TypeError('Lost unlock response');
+            }
             if (!url.startsWith('/api/transfers/v1/')) return prior(url,opts);
             const op = url.split('?')[0].split('/').pop();
             const proof = opts.headers['X-Transfer-Key'];
@@ -1434,6 +1448,10 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("transfer150.drop()", sid)
         status_state.update(directLoginID="two")
         cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
+        wait_until(lambda: cdp.evaluate("!document.getElementById('lockReconnect').hidden && "
+                   "document.getElementById('lockedScreen').open && !document.getElementById('lockCode').value", sid),
+                   "Missing recovery controls after network loss")
+        cdp.evaluate("transfer150.offline=false; window.dispatchEvent(new Event('online'))", sid)
         wait_until(lambda: cdp.evaluate("window.transfer150?.finished === 1 && !document.getElementById('lockedScreen').open",
                    sid), "No in-page completion after unlock")
         if not cdp.evaluate("transfer150.auth === 1 && transfer150.created === 1 && transfer150.resume === 1 && "

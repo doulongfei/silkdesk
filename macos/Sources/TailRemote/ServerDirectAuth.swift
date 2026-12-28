@@ -89,7 +89,7 @@ extension HostHTTPServer {
         let scope = LoginScope(access: access, peer: peerIP, device: Self.deviceName(headers["user-agent"] ?? ""),
                                cookie: extractDirectCookie(request, secure: secure, session: session))
         if let expected = headers["x-login-id"],
-           request.path.hasPrefix("/api/session-") || request.path.hasPrefix("/api/sessions/") || request.path == "/api/auth" || request.path == "/api/offer" ||
+           request.path.hasPrefix("/api/session-") || request.path.hasPrefix("/api/sessions/") || request.path == "/api/auth" || request.path == "/api/offer" || request.path == "/api/status" ||
            request.path == "/api/files/upload" || TransferAPI.matches(request.path) || request.path.hasPrefix("/api/clipboard") {
             let active = scope.cookie.flatMap { directSessions.state($0, access: access, peer: peerIP) }
             guard active?.id.uuidString == expected else {
@@ -107,7 +107,9 @@ extension HostHTTPServer {
                     "set-cookie": makeClearDirectCookie(secure: secure, session: session)])
             }
             guard let state else { return .error("Session ended.", status: 401, code: "direct-ended") }
-            return (try? .json(["locked": state.locked, "kind": state.kind.rawValue, "id": state.id.uuidString])) ??
+            var result: [String: Any] = ["locked": state.locked, "kind": state.kind.rawValue, "id": state.id.uuidString]
+            if let attempt = state.unlockAttempt { result["unlockAttempt"] = attempt }
+            return (try? .json(result)) ??
                 .error("No state", status: 500)
         }
         if request.path.hasPrefix("/invite/") {
@@ -387,6 +389,9 @@ extension HostHTTPServer {
         let plan = scope.access.transport == .http ? httpPolicy : gatewayPlan
         guard scope.access.allowed(by: plan) else { return .error("Direct access changed.", status: 401) }
         let unlock = JSONObject.bool(dict, "unlock") == true
+        let attempt: String? = (dict["unlockAttempt"] as? String).flatMap { value in
+            value.utf8.count == 32 && value.allSatisfy(\.isHexDigit) ? value : nil
+        }
         let prior = scope.cookie.flatMap { directSessions.state($0, access: scope.access, peer: peerIP) }
         if unlock && prior?.locked != true {
             return .error("Session ended.", status: 401, code: "direct-ended", authRequired: true)
@@ -399,7 +404,7 @@ extension HostHTTPServer {
         if gateway, plan?.options.only == true {
             if unlock, prior?.kind == .temporary, let cookie = scope.cookie {
                 value = directSessions.unlock(cookie, access: scope.access, peer: peerIP,
-                                              candidate: candidate, fixedVerified: false)
+                                              candidate: candidate, fixedVerified: false, attempt: attempt)
             } else if !unlock, let login = directSessions.admitTemporary(candidate, access: scope.access,
                                                                          peer: peerIP, device: scope.device) {
                 value = login.cookie
@@ -428,7 +433,7 @@ extension HostHTTPServer {
             if valid {
                 if unlock, let cookie = scope.cookie {
                     value = directSessions.unlock(cookie, access: scope.access, peer: peerIP,
-                                                  candidate: candidate, fixedVerified: true)
+                                                  candidate: candidate, fixedVerified: true, attempt: attempt)
                 } else if !unlock {
                     value = directSessions.create(access: scope.access, peer: peerIP, device: scope.device)
                 }
@@ -442,7 +447,7 @@ extension HostHTTPServer {
                 }
             }
             recordAuthFailure(peerIP)
-            return .error("Incorrect passcode.", status: 401, authRequired: true)
+            return .error("Incorrect passcode.", status: 401, code: "direct-wrong", authRequired: true)
         }
         if !unlock, let prior { directSessions.revoke(prior.id) }
         if gateway { passcodeFailures = 0 }

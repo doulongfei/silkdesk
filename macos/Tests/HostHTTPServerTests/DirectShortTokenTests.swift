@@ -394,10 +394,15 @@ final class DirectShortTokenTests: XCTestCase {
         XCTAssertTrue(staleOffer.contains("direct-ended"))
         XCTAssertTrue(try fetch("/api/session-lock", logged + args + ["-X","POST"]).contains(" 204 "))
         XCTAssertTrue(try fetch("/api/status", logged).contains("direct-locked"))
-        let unlocked = try fetch("/api/auth", logged + args + ["-d", #"{"token":"0123","unlock":true}"#])
+        let unlocked = try fetch("/api/auth", logged + args + ["-d",
+            #"{"token":"0123","unlock":true,"unlockAttempt":"0123456789abcdef0123456789abcdef"}"#])
         XCTAssertTrue(unlocked.contains(" 200 "))
         let renewed = try XCTUnwrap(unlocked.components(separatedBy: "__Host-tr_gateway=").dropFirst().first?.components(separatedBy: ";").first)
         XCTAssertNotEqual(renewed, sessionKey)
+        let rotatedState = try fetch("/api/session-state", ["-b", "__Host-tr_gateway=" + renewed] + args + ["-X", "POST"])
+        XCTAssertTrue(rotatedState.contains("0123456789abcdef0123456789abcdef"))
+        let staleStatus = try fetch("/api/status", ["-b", "__Host-tr_gateway=" + renewed, "-H", "X-Login-ID: old"])
+        XCTAssertTrue(staleStatus.contains("direct-ended"))
         XCTAssertTrue(try fetch("/api/status", logged).contains(" 401 "))
         XCTAssertTrue(try fetch("/api/status", ["-b", "__Host-tr_gateway=" + renewed]).contains(" 200 "))
         var exclusive = dual

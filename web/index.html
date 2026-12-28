@@ -134,7 +134,11 @@
       </button>
       <div id="keyBar" class="touch-only" role="toolbar" aria-label="Special keys" data-i18n-aria="keys.special" hidden></div>
       <div id="leaseWarning" role="status" hidden></div>
-      <dialog id="leaseGuard" data-i18n="lock.check">Checking session…</dialog>
+      <dialog id="leaseGuard">
+        <span id="leaseHint" data-i18n="lock.check">Checking session…</span>
+        <button id="leaseRetry" type="button" data-i18n="lock.reconnect">Reconnect</button>
+        <button id="leaseReload" type="button" data-i18n="lock.reopen">Reopen page</button>
+      </dialog>
       <dialog id="lockedScreen" aria-labelledby="lockedTitle">
         <svg width="52" height="52" viewBox="0 0 52 52" fill="none" aria-hidden="true">
           <circle cx="26" cy="26" r="26" fill="#254566"/>
@@ -150,6 +154,8 @@
           <button id="lockSubmit" type="submit" data-i18n="lock.submit">Unlock and reconnect</button>
         </form>
         <div id="lockError" role="alert"></div>
+        <button id="lockReconnect" type="button" hidden data-i18n="lock.reconnect">Reconnect</button>
+        <button id="lockReload" type="button" hidden data-i18n="lock.reopen">Reopen page</button>
         <button id="lockLeave" type="button" data-i18n="lock.logout">Sign out</button>
       </dialog>
       <div id="inputGap" role="status" data-i18n="keys.reconnecting" hidden>Reconnecting. Input is paused.</div>

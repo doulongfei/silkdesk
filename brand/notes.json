@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "优化网络乱序时的鼠标移动与按键确认。发送大画面或重传视频时优先处理音频。改进浏览器将纯文本和富文本分开提供时的粘贴。请先完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
-  "en": "Improved mouse delivery and input acknowledgments during packet reordering. Prioritized audio during large video bursts and retransmissions. Improved pasting when browsers provide plain text and HTML separately. Finish transfers before updating, then reload the viewer. Source is available on the website."
+  "zh-Hans": "长时间锁定后，浏览器会在网络恢复或回到前台时核对会话。解锁响应丢失时只查询结果，不自动重发授权码。过期后可在原页重新登录。请先完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
+  "en": "The viewer checks locked sessions when connectivity returns or the tab wakes. It checks for a lost unlock result without resending the passcode. Sign in again on the same page after expiry. Finish transfers before updating, then reload the viewer. Source is available on the website."
 }

@@ -30,6 +30,8 @@ final class DirectSessionManager: @unchecked Sendable {
     private struct Session {
         let managementID = UUID()
         var id: UUID
+        // Correlate a lost HTTP response. This marker never authenticates a request.
+        var unlockAttempt: String?
         let access: DirectAccess
         let peer: String
         let device: String
@@ -47,6 +49,7 @@ final class DirectSessionManager: @unchecked Sendable {
         mutating func lock(at now: Instant) {
             guard !locked else { return }
             locked = true
+            unlockAttempt = nil
             lockedAt = now
             // Preserve an existing network gap, including one before first RTC.
             // Closing a live login for idle lock is not a network outage.
@@ -306,7 +309,7 @@ final class DirectSessionManager: @unchecked Sendable {
             expire()
             guard let entry = sessions[cookie], entry.access == access, entry.peer == peer else { return nil }
             if heartbeat { sessions[cookie]?.seen = clock() }
-            return LoginState(id: entry.id, kind: entry.kind, locked: entry.locked)
+            return LoginState(id: entry.id, kind: entry.kind, locked: entry.locked, unlockAttempt: entry.unlockAttempt)
         }
     }
 
@@ -383,7 +386,7 @@ final class DirectSessionManager: @unchecked Sendable {
     // A new cookie AND media ID prevent stale requests, input channels or
     // transfers from reactivating when this user unlocks.
     func unlock(_ cookie: String, access: DirectAccess, peer: String, candidate: String,
-                fixedVerified: Bool) -> String? {
+                fixedVerified: Bool, attempt: String? = nil) -> String? {
         lock.withLock {
             expire()
             guard var entry = sessions[cookie], entry.locked, entry.peer == peer, entry.access == access else { return nil }
@@ -397,6 +400,7 @@ final class DirectSessionManager: @unchecked Sendable {
             let key = LocalKeyStore.generateKey()
             guard !key.isEmpty else { return nil }
             entry.id = UUID()
+            entry.unlockAttempt = attempt
             entry.seen = clock()
             entry.activity = entry.seen
             entry.locked = false

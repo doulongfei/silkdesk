@@ -499,6 +499,7 @@ final class MediaEngine {
         var result = await session.transport.stats(includeExtended: includeExtended)
         guard sessions[sessionID] === session else { return nil }
         let capture = session.capture.captureCounters()
+        result["autoFpsLimit"] = session.capture.autoFpsLimit
         result["framesCaptured"] = capture.frames
         result["idleSamples"] = capture.idle
         result["timedCaptures"] = capture.timed

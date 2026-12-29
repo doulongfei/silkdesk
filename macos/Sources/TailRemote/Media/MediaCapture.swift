@@ -492,7 +492,9 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             maxW = min(maxW, width >= height ? long : short)
             maxH = min(maxH, width >= height ? short : long)
         }
-        let budget = min(limits.maxBlocksPerFrame, limits.maxBlocksPerSecond / fps)
+        // Cutting FPS must not accidentally enlarge the capture on a low codec level.
+        let budgetFPS = autoHeight == nil ? fps : max(60, fps)
+        let budget = min(limits.maxBlocksPerFrame, limits.maxBlocksPerSecond / budgetFPS)
         func fits(_ w: Int, _ h: Int) -> Bool {
             w <= maxW && h <= maxH &&
                 ((w + limits.blockSize - 1) / limits.blockSize) *
@@ -520,6 +522,14 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             return (unitWidth * units, unitHeight * units)
         }
         return (w, h)
+    }
+
+    @MainActor
+    var autoFpsLimit: Int? {
+        guard autoHeight != nil, let config, let limits else { return nil }
+        let block = limits.blockSize
+        let blocks = ((config.width + block - 1) / block) * ((config.height + block - 1) / block)
+        return limits.maxBlocksPerSecond / max(1, blocks)
     }
 
     @MainActor
@@ -678,12 +688,30 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    // SCStream can deliver the first new frame before updateConfiguration
+    // returns. Preserve that frame and its retries if motion has already stopped.
+    private func retainMatchingFramesLocked(width: Int, height: Int) {
+        func matches(_ frame: CVPixelBuffer) -> Bool {
+            CVPixelBufferGetWidth(frame) == width && CVPixelBufferGetHeight(frame) == height
+        }
+        if let firstPictureBuffer, !matches(firstPictureBuffer) { self.firstPictureBuffer = nil }
+        if let lastPixelBuffer, !matches(lastPixelBuffer) {
+            cancelDropRetryTimerLocked()
+            disarmSettleTimerLocked()
+            self.lastPixelBuffer = nil
+        }
+        forceNextKeyframe = true
+    }
+
     @MainActor
     func update(fps: Int? = nil, showCursor: Bool? = nil, autoHeight: Int? = nil) async throws {
         guard let stream, let config else { throw MediaError("Capture stream is not active.") }
         let previousFPS = self.fps
         let previousCursor = self.showCursor
         let previousHeight = self.autoHeight
+        if autoHeight != nil, let fps, fps > 60, let limit = autoFpsLimit, fps > limit {
+            throw StreamChange.AdjustmentError.restored
+        }
         let oldWidth = config.width, oldHeight = config.height
         if let autoHeight { self.autoHeight = autoHeight }
         if let fps { self.fps = fps }
@@ -698,16 +726,11 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             try await stream.updateConfiguration(config)
             self.showCursor = config.showsCursor
+            let width = config.width, height = config.height, rate = self.fps
             queue.sync {
-                self.queueFps = max(1, self.fps)
+                self.queueFps = max(1, rate)
                 self.recentMotionIntervalMs = 0
-                if resized {
-                    self.cancelDropRetryTimerLocked()
-                    self.disarmSettleTimerLocked()
-                    self.lastPixelBuffer = nil
-                    self.firstPictureBuffer = nil
-                    self.forceNextKeyframe = true
-                }
+                if resized { self.retainMatchingFramesLocked(width: width, height: height) }
             }
         } catch {
             self.autoHeight = previousHeight
@@ -718,7 +741,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             if autoHeight != nil {
                 // Only keep the transport if ScreenCaptureKit confirms the rollback.
                 try await stream.updateConfiguration(config)
-                queue.sync { self.forceNextKeyframe = true }
+                queue.sync { self.retainMatchingFramesLocked(width: oldWidth, height: oldHeight) }
                 throw StreamChange.AdjustmentError.restored
             }
             throw error

@@ -1342,11 +1342,11 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           window.initialInput = macInput;
           window.initialPlan = lastPlan;
           const proto = RTCPeerConnection.prototype, old = proto.getStats, prior = window.fetch;
-          let n = 0;
+          window.sampleCount = 0;
           proto.getStats = async () => {
-            const i = ++n;
+            const i = ++window.sampleCount;
             return new Map([['v',{type:'inbound-rtp',id:'v',kind:'video',timestamp:i*1000,
-              packetsReceived:300*i,packetsLost:0,framesReceived:40*i,framesDecoded:40*i,
+              packetsReceived:300*i,packetsLost:0,framesReceived:40*i,
               jitter:0.051,jitterBufferDelay:i*4,jitterBufferEmittedCount:i*40}]]);
           };
           window.fetch = (path, opts) => {
@@ -1360,9 +1360,14 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             return prior(path,opts);
           };
         })()""", sid)
-        wait_until(lambda: cdp.evaluate("window.newPlan?.fps === 30 && newPlan.maxBitrateMbps === 8 && "
-                   "newPlan.viewSequence === 0 && newPlan.autoHeight === 1080 && initialInput === macInput && "
-                   "initialPlan === lastPlan", sid), "Adaptive VPN did not adjust in place", timeout=18)
+        try:
+            wait_until(lambda: cdp.evaluate("window.newPlan?.fps === 30 && newPlan.maxBitrateMbps === 8 && "
+                       "newPlan.viewSequence === 0 && newPlan.autoHeight === 1080 && initialInput === macInput && "
+                       "initialPlan === lastPlan", sid), "Adaptive VPN did not adjust in place", timeout=18)
+        except RuntimeError:
+            print(cdp.evaluate("[sampleCount, macVideoReady, initialInput===macInput, initialPlan===lastPlan,"
+                               "document.visibilityState,window.newPlan]", sid))
+            raise
         print("VPN adaptive update preserved the offer and input channel")
         # Closing the reliable input channel alone must trigger recovery
         # even when the peer is still connected. The first new offer fails.

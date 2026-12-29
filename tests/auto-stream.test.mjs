@@ -71,7 +71,9 @@ test('upgrades require headroom, bound geometry and reset warmup on path changes
   assert.equal(policy.current.autoHeight, 1080);
   await run(1);
   assert.equal(policy.current.autoHeight, 1440);
-  await run(40);
+  await run(40, { autoFpsLimit: 65 });
+  assert.equal(policy.current.fps, 60);
+  await run(20, { autoFpsLimit: 120 });
   assert.equal(policy.current.fps, 120);
   assert.equal(policy.current.autoHeight, 1440);
 });
@@ -89,5 +91,25 @@ test('only one update can run, no unconfirmed state change or automatic reconnec
   await run(30, vpn, post);
   assert.equal(count, 1);
   assert.equal(policy.reason, 'paused');
+  assert.equal(policy.current.autoHeight, 1440);
+});
+
+test('sparse reception under load can downshift even without emitted frames', async () => {
+  const { policy, run } = setup(true);
+  const sparse = {capture:59, received:18, receive:2, display:2, loss:12, bufferMs:null};
+  await run(12, sparse);
+  assert.equal(policy.current.fps, 60);
+  await run(2, {...sparse, target:1.2});
+  assert.equal(policy.current.fps, 30);
+  await run(2, {...sparse, bufferMs:240, target:1.2});
+  assert.equal(policy.current.autoHeight, 720);
+});
+
+test('stable long-distance VPN upgrades only with extra headroom', async () => {
+  const { policy, run, pair } = setup(true);
+  pair.currentRoundTripTime = 0.22;
+  await run(27, {target:12});
+  assert.equal(policy.current.autoHeight, 1080);
+  await run(20, {target:14});
   assert.equal(policy.current.autoHeight, 1440);
 });

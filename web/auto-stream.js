@@ -37,19 +37,24 @@ export function autoStream(host, prefs, plan) {
     const current = ladder[index];
     const { capture, receive, display, jitterMs, bufferMs, target, loss, dropped, received } = stats;
     // Require real motion or enough inbound frames when host samples are missing.
-    if (stats.idle || (capture ?? receive ?? 0) < 8 || !(received >= 20) ||
-        ![jitterMs, bufferMs, loss].every(Number.isFinite)) return clear();
+    if (stats.idle || (capture ?? receive ?? 0) < 8 || !(received > 0)) return clear();
     const rtt = pair?.currentRoundTripTime * 1000;
     const slow = display != null && display < Math.min(current.fps, capture ?? receive) * 0.6;
     const drops = dropped >= 3 || stats.sendDrops >= 3 || stats.encoderDrops >= 3;
     const queue = stats.sendMs > 60 || stats.waitMs > 35 || stats.decMs > 1000 / current.fps;
     const jitter = jitterMs > 30, delay = bufferMs > 80;
     const low = target > 0 && target < current.maxBitrateMbps * 0.35;
+    // A starving receiver may have no buffer sample at all. Only trust sparse
+    // data if the host is moving, frames are missing and another signal agrees.
+    const starving = capture >= 15 && receive != null && receive < Math.min(current.fps, capture) / 3 &&
+      (low || drops || queue);
+    const complete = received >= 20 && [jitterMs, bufferMs, loss].every(Number.isFinite);
+    if (!complete && !starving) return clear();
     const stress = [jitter, delay, loss > 2, drops, slow, queue, low].filter(Boolean).length;
-    const critical = (loss > 5 || bufferMs > 160 || dropped >= 8) && stress >= 2;
-    const congested = stress >= 2 || (loss > 5 && received >= 100);
-    const healthy = !stress && loss < 0.5 && jitterMs < 10 && bufferMs < 40 &&
-      rtt < 150 && target >= current.maxBitrateMbps * 0.75 &&
+    const critical = starving || (loss > 5 || bufferMs > 160 || dropped >= 8) && stress >= 2;
+    const congested = starving || stress >= 2 || (loss > 5 && received >= 100);
+    const healthy = complete && !starving && !stress && loss < 0.5 && jitterMs < 10 && bufferMs < 40 &&
+      Number.isFinite(rtt) && target >= current.maxBitrateMbps * (rtt < 150 ? 0.75 : 0.9) &&
       display != null && display >= Math.min(current.fps, capture ?? receive) * 0.85;
     bad = congested ? bad + 1 : 0;
     severe = critical ? severe + 1 : 0;
@@ -59,6 +64,7 @@ export function autoStream(host, prefs, plan) {
     const up = index + 1 < ladder.length && good >= 20 && time >= noUpgrade && time >= cooldown;
     if (!down && !up) return;
     const next = index + (down ? -1 : 1);
+    if (up && ladder[next].fps > 60 && !(stats.autoFpsLimit >= ladder[next].fps)) return;
     const rollback = down && time <= trialUntil;
     const cause = up ? 'stable' : rollback ? 'rollback' : jitter || delay ? 'buffer'
       : loss > 2 || low ? 'network' : 'frames';

@@ -34,6 +34,12 @@ final class VideoPressureTests: XCTestCase {
                 XCTAssertLessThanOrEqual(max(w, h), 2560)
             }
         }
+        let low = try XCTUnwrap(CaptureLimits.hevcLevels[120])
+        let fast = MediaCapture.fittedPixelSize(width: 1920, height: 1080, fps: 60, limits: low, autoHeight: 1080)
+        let slow = MediaCapture.fittedPixelSize(width: 1920, height: 1080, fps: 30, limits: low, autoHeight: 1080)
+        XCTAssertEqual(fast.0, slow.0)
+        XCTAssertEqual(fast.1, slow.1)
+        XCTAssertLessThan(fast.0, 1920)
         XCTAssertEqual(try StreamTier.height(["autoHeight": 1080]), 1080)
         XCTAssertNil(try StreamTier.height([:]))
         for bad in [0, 600, 4320] { XCTAssertThrowsError(try StreamTier.height(["autoHeight": bad])) }

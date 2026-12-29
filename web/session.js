@@ -322,7 +322,7 @@ export function initSession({
 
   function adapt(session, stats, pair, timestamp) {
     const policy = session.adaptive;
-    if (!policy || current !== session || !session.viewReady || !session.id || session.fast ||
+    if (!policy || current !== session || !session.viewReady || !session.id || session.fast || session.waitingForScreen ||
         session.changingAudio || !session.canSend() || needsLease() || suppressAutoReconnect ||
         getDisplay()?.id !== session.displayID || getPrefs()?.lan || getPrefs()?.dataSaver) return;
     const viewSequence = session.viewSequence;

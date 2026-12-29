@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.13.1/SilkDesk-1.13.1-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.13.1/SilkDesk-1.13.1-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,15 +13,15 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.13.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.13.1)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.14.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.14.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.13.1/SilkDesk-1.13.1-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.13.1/SilkDesk-1.13.1-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
-## v1.13.1 长时间锁定后重连
+## v1.14.0 自动画质
 
-长时间锁定后，回到标签页、网络恢复或点击「重新连接」都会检查会话。解锁响应丢失时只查询结果，不自动重发授权码。登录过期后可在原页重新登录。更新前请完成文件传输，更新后刷新控制端。[升级后检查](docs/Permissions-Upgrade.zh-CN.md#从-v1130-升级后检查锁定与恢复)
+通过 LAN 或 VPN 直连 Mac 时，选择「自动」，浏览器会根据网络和画面表现调整串流分辨率、帧率与码率上限。打开「网络与性能」可查看当前上限，详细诊断会说明最近一次调整的原因。更新前请先完成文件传输，升级后刷新浏览器。[升级后检查](docs/Permissions-Upgrade.zh-CN.md#从-v1131-升级后检查自动画质)
 
 ## 画质与响应
 

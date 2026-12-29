@@ -22,6 +22,13 @@ final class GatewayCoordinator {
     var manual: LANHTTPS?
     var lastError: String?
     private(set) var status: GatewayStatus?
+    // Include unapproved identities in the UI snapshot only, never in the plan.
+    private(set) var discovered = [GatewayAddress]()
+
+    private func scan(_ options: GatewayOptions) -> GatewayPlan {
+        discovered = GatewayAddress.discover()
+        return GatewayPlan.current(options, discovered: discovered)
+    }
 
     private func publish(_ next: GatewayStatus?, error: String? = nil) {
         status = next
@@ -74,7 +81,10 @@ final class GatewayCoordinator {
 
     private func record(_ error: Error) {
         failures = min(5, failures + 1)
-        delay = min(60, UInt64(2 << failures))
+        // A VPN-only Mac can miss a secondary interface notification. Keep
+        // checking local discovery even after a long offline interval.
+        let waiting = GatewayFault.code(error.localizedDescription) == "no-network"
+        delay = waiting ? 5 : min(60, UInt64(2 << failures))
         publish(nil, error: blockedReason ?? error.localizedDescription)
     }
 
@@ -84,6 +94,7 @@ final class GatewayCoordinator {
         defer { observe() }
         guard enabled else {
             manual = nil
+            discovered = []
             publish(nil)
             await certificates.lock()
             return
@@ -129,7 +140,7 @@ final class GatewayCoordinator {
 
     private func refresh(_ options: GatewayOptions, server: HostHTTPServer,
                          createKey: Bool = false, interactive: Bool = false) async throws {
-        let plan = GatewayPlan.current(options)
+        let plan = scan(options)
         // Expired sessions and revoked addresses are pruned independently of
         // helper health. A port conflict must not invalidate unrelated users.
         await restrict(plan, server: server)
@@ -155,7 +166,7 @@ final class GatewayCoordinator {
         do {
             let result = try await server.updateGateway(plan, vault: vault, binary: binary)
             try await certificates.pin(result.root, id: options.identity, backup: result.backup)
-            let current = GatewayPlan.current(options)
+            let current = scan(options)
             guard current == plan else {
                 await restrict(current, server: server)
                 host?.enforceDirectAccess(current, manager: server.directSessions)
@@ -163,7 +174,10 @@ final class GatewayCoordinator {
                 throw LANHTTPS.Failure("Network changed · 正在重新检测网络")
             }
             failures = 0
-            delay = result.issues.isEmpty ? 15 : 5
+            let missing = GatewayVPNEndpoint.rows(saved: options, current: discovered).contains {
+                !$0.history.isEmpty && $0.live == nil
+            }
+            delay = result.issues.isEmpty && !missing ? 15 : 5
             if rotating {
                 guard result.plan.addresses == plan.addresses, result.issues.isEmpty else {
                     throw LANHTTPS.Failure("Not all addresses passed TLS checks · 部分地址未通过 TLS 校验")
@@ -233,6 +247,15 @@ final class GatewayCoordinator {
                 return
             }
             let previous = GatewayOptions.saved
+            // A confirmation sheet or another operation may have held the
+            // queue. Check again before committing any removal of old keys.
+            if let candidate {
+                let required = candidate.requiredLiveTunnels(replacing: previous)
+                if !required.isEmpty && !required.isSubset(of: GatewayPlan.current(candidate).addresses.map(\.network)) {
+                    completion(LANHTTPS.Failure("VPN changed. Reopen Networks. · VPN 已变化，请重新打开管理网络核对。"))
+                    return
+                }
+            }
             let fallback = GatewayNetworkPolicy.rollback(from: previous, to: candidate)
             self.blockedReason = nil
             self.rotating = previous != nil && candidate != nil && previous?.identity != candidate?.identity
@@ -287,7 +310,7 @@ final class GatewayCoordinator {
     private func configure(_ options: GatewayOptions?, server: HostHTTPServer, direct: DirectNetworkConfig,
                            createKey: Bool = false, interactive: Bool = false) async throws {
         if let options {
-            let plan = GatewayPlan.current(options)
+            let plan = scan(options)
             await restrict(plan, server: server)
             host?.enforceDirectAccess(plan, manager: server.directSessions)
             try await server.configureDirect(direct, httpEnabled: !options.only, useGateway: true)

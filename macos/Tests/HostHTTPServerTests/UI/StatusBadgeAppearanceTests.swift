@@ -200,6 +200,46 @@ final class StatusBadgeAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testVPNHistoryHasOneStatusAndUnrelatedTunnelsStayHidden() throws {
+        _ = NSApplication.shared
+        let ip = "100.90.118.57"
+        func tunnel(_ id: String) throws -> GatewayAddress {
+            try XCTUnwrap(VPNPolicy.candidate(name: "utun100", index: 20, ip: ip, mask: 0xff000000,
+                                              services: [], link: id))
+        }
+        let a = try tunnel("A"), b = try tunnel("B"), replacement = try tunnel("C")
+        let lan = DirectNetworkInterface(name: "en0", address: "192.168.0.33", label: "LAN", httpsPort: 7445)
+        var state = makeReadyState(connections: 0, interfaces: [lan])
+        state.gatewayOptions = GatewayOptions(port: 7445, only: true, networks: [], identity: UUID(),
+                                              delegatedVPN: [a.network, b.network])
+        XCTAssertEqual(state.directAvailability, .partial)
+        XCTAssertEqual(state.unavailableVPN.count, 1)
+        XCTAssertFalse(try XCTUnwrap(state.unavailableVPN.first).needsReview)
+        let offline = state
+        state.gatewayAddresses = [replacement]
+        XCTAssertNotEqual(offline, state)
+        XCTAssertEqual(state.unavailableVPN.count, 1)
+        XCTAssertTrue(try XCTUnwrap(state.unavailableVPN.first).needsReview)
+        XCTAssertEqual(state.directAvailability, .partial)
+        let card = LANNetworkCard()
+        card.update(state, host: HostController())
+        XCTAssertEqual(card.rows.arrangedSubviews.count, 1)
+        state.directInterfaces = []
+        XCTAssertEqual(state.directAvailability, .unavailable)
+        state.gatewayAddresses = [a]
+        state.directInterfaces = [lan, DirectNetworkInterface(name: a.name, address: ip, label: "VPN", httpsPort: 7445)]
+        XCTAssertTrue(state.unavailableVPN.isEmpty)
+        XCTAssertEqual(state.directAvailability, .ready)
+        state.directInterfaces = [lan]
+        state.gatewayOptions?.vpn = [a.network: ["100.85.2.7/32"]]
+        XCTAssertEqual(state.directAvailability, .partial)
+        XCTAssertTrue(try XCTUnwrap(state.unavailableVPN.first).needsReview)
+        state.gatewayOptions?.vpn = nil
+        state.gatewayOptions?.delegatedVPN = nil
+        XCTAssertEqual(state.directAvailability, .ready)
+    }
+
+    @MainActor
     func testPreferencesKeepFixedGeometryAcrossAllSections() throws {
         _ = NSApplication.shared
         let model = HubViewModel(host: HostController(), onSyncTailnet: { $0() },

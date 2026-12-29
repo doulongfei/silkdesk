@@ -4,6 +4,8 @@
 
 **当前实机回归基线为 [SilkDesk v1.13.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.13.1)。** 标签指向源码提交 [9667b84](https://github.com/doulongfei/silkdesk/commit/9667b843d167c3ae1055655855aa0a69ad00806a)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/91bcc4f87d5e69dbde07c4e2ef381f0e367676e5/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和长时间锁定后的重连](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
+**v1.14.1 VPN 重连。** 网卡、IP 和前缀只用于归并展示和定位历史记录。恢复监听仍需完整隧道身份匹配，入口通过 HTTPS 检查后才可分享。回归时用两条历史授权和同地址的新身份检查「待确认」、来源限制冲突、确认替换及离线撤销。面板打开后若隧道再次变化，不能把授权转给新实例。自动化测试与[NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)分开记录。
+
 **v1.14.0 自动串流。** 仅对声明 adaptiveStream 能力的直连 Mac 启用。浏览器按屏幕和解码能力协商上限，按当前视图维护临时档位。LAN 最高从 1440p、VPN 从 1080p 起步。每秒复用 WebRTC 与发送端统计，先预热 5 次，连续 3 次拥塞降档，严重时 2 次，连续 20 次健康且有余量时试升。10 秒内回退后，30 秒内不再升档。码率由 TailRTC 在上限内控制。
 
 主机通过会话的 stream 接口串行更新采集参数。调档携带当前切屏序号，保留原始采集上限和协商的编码限制。响应未确认时暂停调档，不重试旧请求。回归时分别检查静止桌面与连续滚动、切屏期间迟到的请求、音频、隐私屏、文件续传、锁定与重连。模拟数据不能代替 LAN 和 NetBird 实机测试。

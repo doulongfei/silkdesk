@@ -841,6 +841,9 @@ extension HubViewController {
             if state.directEnabled {
                 if let config = state.gatewayOptions {
                     note((config.only ? lanText("仅 HTTPS", "HTTPS only") : "HTTPS + HTTP") + " · " + String(config.port))
+                    for endpoint in state.unavailableVPN {
+                        note(endpoint.name + "   " + endpoint.address + " · " + endpoint.statusText)
+                    }
                     for (ip, issue) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
                         note(ip + " · " + LANNetworkCard.reason(issue))
                     }

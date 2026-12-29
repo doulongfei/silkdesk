@@ -76,6 +76,7 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
   copy.onclick = async () => {
     // Copy only the visible metrics. Never include the URL, session ID or raw ICE report.
     const lines = [network.textContent, videoInfo.textContent];
+    if (!automatic.hidden) lines.push(automatic.textContent);
     for (const field of readings.querySelectorAll('dt')) {
       if (!field.hidden) lines.push(field.textContent + ' · ' + field.nextElementSibling.textContent);
     }

@@ -1014,6 +1014,9 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     try:
         cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
           Object.defineProperty(navigator, 'platform', {value:'MacIntel'});
+          // Keep the adaptive ladder independent of the runner's headless screen.
+          Object.defineProperty(screen, 'width', {value:1920});
+          Object.defineProperty(screen, 'height', {value:1080});
           const match = window.matchMedia.bind(window);
           window.matchMedia = query => query.includes('display-mode: standalone')
             ? match('all') : match(query);
@@ -1338,7 +1341,8 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
                    "Mac fullscreen exit leaked keys")
         # Simulate motion on a jittery VPN. No new offer or input channel on a tier change.
         cdp.evaluate("""(() => {
-          if (lastPlan.autoHeight !== 1080 || lastPlan.maxBitrateMbps !== 15) throw Error('VPN start');
+          if (lastPlan.autoHeight !== 1080 || lastPlan.maxBitrateMbps !== 15 ||
+              lastPlan.maxWidth < 1920 || lastPlan.maxHeight < 1080) throw Error('VPN start');
           window.initialInput = macInput;
           window.initialPlan = lastPlan;
           const proto = RTCPeerConnection.prototype, old = proto.getStats, prior = window.fetch;

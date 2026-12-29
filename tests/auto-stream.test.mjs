@@ -113,3 +113,11 @@ test('stable long-distance VPN upgrades only with extra headroom', async () => {
   await run(20, {target:14});
   assert.equal(policy.current.autoHeight, 1440);
 });
+
+test('a 720p viewport skips the redundant 1080p30 step and cannot climb to 1440p', async () => {
+  const { policy, run } = setup(true, {fps:60,geometry:{pixelWidth:1280,pixelHeight:720}});
+  await run(8, vpn);
+  assert.deepEqual(policy.current, {autoHeight:720, fps:30, maxBitrateMbps:4});
+  await run(60);
+  assert.deepEqual(policy.current, {autoHeight:1080, fps:60, maxBitrateMbps:15});
+});

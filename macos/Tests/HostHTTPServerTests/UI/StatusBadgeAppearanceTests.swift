@@ -224,13 +224,17 @@ final class StatusBadgeAppearanceTests: XCTestCase {
         let card = LANNetworkCard()
         card.update(state, host: HostController())
         XCTAssertEqual(card.rows.arrangedSubviews.count, 1)
-        state.directInterfaces = []
-        XCTAssertEqual(state.directAvailability, .unavailable)
+        var down = makeReadyState(connections: 0)
+        down.gatewayOptions = state.gatewayOptions
+        down.gatewayAddresses = [replacement]
+        XCTAssertEqual(down.directAvailability, .unavailable)
+        let vpn = DirectNetworkInterface(name: a.name, address: ip, label: "VPN", httpsPort: 7445)
+        var restored = makeReadyState(connections: 0, interfaces: [lan, vpn])
+        restored.gatewayOptions = state.gatewayOptions
+        restored.gatewayAddresses = [a]
+        XCTAssertTrue(restored.unavailableVPN.isEmpty)
+        XCTAssertEqual(restored.directAvailability, .ready)
         state.gatewayAddresses = [a]
-        state.directInterfaces = [lan, DirectNetworkInterface(name: a.name, address: ip, label: "VPN", httpsPort: 7445)]
-        XCTAssertTrue(state.unavailableVPN.isEmpty)
-        XCTAssertEqual(state.directAvailability, .ready)
-        state.directInterfaces = [lan]
         state.gatewayOptions?.vpn = [a.network: ["100.85.2.7/32"]]
         XCTAssertEqual(state.directAvailability, .partial)
         XCTAssertTrue(try XCTUnwrap(state.unavailableVPN.first).needsReview)

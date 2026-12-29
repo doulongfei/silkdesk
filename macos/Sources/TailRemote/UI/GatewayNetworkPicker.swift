@@ -11,12 +11,13 @@ final class GatewayNetworkPicker {
     private let port = NSTextField()
     private let exclusive = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var lan = [(String, NSButton)]()
-    private struct Choice {
-        let key: String
+    @MainActor private struct Choice {
+        let endpoint: GatewayVPNEndpoint
         let enabled: NSButton
         let mode: NSPopUpButton
         let sources: NSTextField
-        let online: Bool
+        let review: NSButton?
+        var editable: Bool { endpoint.live != nil && (review == nil || review?.state == .on) }
     }
     private var vpn = [Choice]()
     private let media = NSTextField()
@@ -57,7 +58,7 @@ final class GatewayNetworkPicker {
 
         let saved = previous?.vpn ?? [:]
         let approved = previous?.tunnelKeys ?? []
-        let tunnels = Set(current.filter(\.isVPN).map(\.network)).union(approved)
+        let tunnels = GatewayVPNEndpoint.rows(saved: previous, current: current)
         media.stringValue = (previous?.mediaPorts ?? .standard).text
         heading(lanText("VPN 组网 · 仅 HTTPS", "VPN tunnels · HTTPS only"))
         if tunnels.isEmpty {
@@ -73,42 +74,70 @@ final class GatewayNetworkPicker {
             portRow.orientation = .horizontal
             stack.addArrangedSubview(portRow)
         }
-        for key in tunnels.sorted() {
-            let parts = key.split(separator: " ")
-            guard parts.count == 4 else { continue }
-            let label = "\(parts[1])  ·  \(parts[2])"
-            let online = current.contains { $0.network == key }
-            let changed = online && !approved.contains(key) && approved.contains { $0.hasPrefix("vpn " + String(parts[1]) + " ") }
-            let suffix = changed ? lanText(" · 请重新核对", " · Review identity") : ""
-            let button = toggle(label + suffix, enabled: approved.contains(key), online: online)
+        if tunnels.contains(where: { $0.needsReview }) {
+            note(lanText("待确认的隧道不会开放。核对 VPN 和访问限制后点「重新确认」并应用，替换旧授权。取消勾选可撤销。",
+                         "Pending tunnels stay closed. Check the VPN and access policy, then click Reconfirm and Apply to replace old approvals. Uncheck to revoke."))
+        }
+        for endpoint in tunnels {
+            let label = "\(endpoint.name)  ·  \(endpoint.address)"
+            let online = endpoint.live != nil
+            let changedIP = online && endpoint.history.isEmpty && approved.contains { $0.hasPrefix("vpn \(endpoint.name) ") }
+            let title = label + (changedIP ? lanText(" · 核对新地址", " · Check new address") : "")
+            let button = toggle(title, enabled: !endpoint.history.isEmpty, online: online, attach: !endpoint.needsReview)
+            var review: NSButton?
+            if endpoint.needsReview {
+                let confirm = NSButton(title: lanText("重新确认", "Reconfirm"), target: self, action: #selector(updateChoices))
+                confirm.identifier = NSUserInterfaceItemIdentifier("vpn.review")
+                confirm.setButtonType(.toggle)
+                confirm.alternateTitle = lanText("已确认", "Confirmed")
+                confirm.setAccessibilityLabel(confirm.title + " · " + label)
+                let row = NSStackView(views: [button, confirm])
+                row.orientation = .horizontal
+                row.widthAnchor.constraint(lessThanOrEqualToConstant: width - 10).isActive = true
+                stack.addArrangedSubview(row)
+                review = confirm
+            }
+            if online && !endpoint.needsReview && endpoint.history.count > 1 {
+                note(lanText("应用时只保留此地址当前身份的授权。", "Apply keeps only the current identity for this address."))
+            }
+            let restrictions = endpoint.restrictions(in: saved)
             let mode = NSPopUpButton(frame: .zero, pullsDown: false)
             mode.addItems(withTitles: [lanText("使用 VPN 自身的访问策略", "Use VPN access policy"),
                                         lanText("仅允许指定控制端 IP 或网段", "Restrict to controller IPs or subnets")])
             mode.setAccessibilityLabel(lanText("访问控制", "Access control") + " · " + label)
-            mode.selectItem(at: saved[key] == nil ? 0 : 1)
+            mode.selectItem(at: restrictions == nil ? 0 : 1)
             mode.target = self
             mode.action = #selector(updateChoices)
             button.target = self
             button.action = #selector(updateChoices)
             stack.addArrangedSubview(mode)
-            let field = NSTextField(string: (saved[key] ?? []).map {
+            let field = NSTextField(string: (restrictions ?? []).map {
                 $0.hasSuffix("/32") ? String($0.dropLast(3)) : $0
             }.joined(separator: ", "))
             field.placeholderString = lanText("控制端 VPN IP，例如 100.85.2.7", "Controller VPN IP, e.g. 100.85.2.7")
             field.setAccessibilityLabel(lanText("允许的控制端地址", "Allowed controllers") + " · " + label)
             field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            field.isEnabled = online
             field.widthAnchor.constraint(equalToConstant: width - 10).isActive = true
             stack.addArrangedSubview(field)
-            vpn.append(Choice(key: key, enabled: button, mode: mode, sources: field, online: online))
+            if online && restrictions == [] {
+                note(lanText("旧限制不一致或无效，请重新填写允许的控制端地址。", "Old limits conflict or are invalid. Enter allowed controller addresses again."))
+            }
+            vpn.append(Choice(endpoint: endpoint, enabled: button, mode: mode, sources: field, review: review))
         }
     }
 
     @objc private func updateChoices() {
         for row in vpn {
             let enabled = row.enabled.state == .on
-            row.mode.isEnabled = enabled && row.online
-            row.sources.isEnabled = enabled && row.online
+            if let review = row.review {
+                review.isEnabled = enabled
+                if !enabled { review.state = .off }
+                let label = row.endpoint.name + " · " + row.endpoint.address
+                row.enabled.title = label + (row.editable ? "" : " · " + row.endpoint.statusText)
+                row.enabled.toolTip = row.enabled.title
+            }
+            row.mode.isEnabled = enabled && row.editable
+            row.sources.isEnabled = enabled && row.editable
             row.sources.isHidden = row.mode.indexOfSelectedItem != 1
         }
         stack.layoutSubtreeIfNeeded()
@@ -135,14 +164,14 @@ final class GatewayNetworkPicker {
         stack.addArrangedSubview(label)
     }
 
-    private func toggle(_ title: String, enabled: Bool, online: Bool) -> NSButton {
+    private func toggle(_ title: String, enabled: Bool, online: Bool, attach: Bool = true) -> NSButton {
         let label = title + (online ? "" : lanText(" · 离线", " · Offline"))
         let button = NSButton(checkboxWithTitle: label, target: nil, action: nil)
         button.state = enabled ? .on : .off
         button.widthAnchor.constraint(lessThanOrEqualToConstant: width - 10).isActive = true
         button.cell?.lineBreakMode = .byTruncatingMiddle
         button.toolTip = label
-        stack.addArrangedSubview(button)
+        if attach { stack.addArrangedSubview(button) }
         return button
     }
 
@@ -169,20 +198,27 @@ final class GatewayNetworkPicker {
             throw LANHTTPS.Failure(lanText("请填写有效的 HTTPS 端口。", "Enter a valid HTTPS port."))
         }
         let selected = lan.compactMap { $0.1.state == .on ? $0.0 : nil }
-        var rules = [String: [String]]()
-        var delegated = [String]()
+        var rules = previous?.vpn ?? [:]
+        var delegated = Set(previous?.delegatedVPN ?? [])
         guard let ports = VPNMediaPorts.parse(media.stringValue) else {
             throw LANHTTPS.Failure(lanText("UDP 范围示例 45000-45100。端口须在 1024 至 65535 之间，最多 1024 个。",
                                           "Enter a UDP range such as 45000-45100. Use up to 1024 ports within 1024–65535."))
         }
-        for choice in vpn where choice.enabled.state == .on {
-            let (key, button, field) = (choice.key, choice.enabled, choice.sources)
+        for choice in vpn {
+            let endpoint = choice.endpoint
+            let enabled = choice.enabled.state == .on
+            // Editing a LAN setting must neither accept a pending tunnel nor
+            // erase an offline approval. Revocation removes the whole group.
+            if enabled && !choice.editable { continue }
+            for old in endpoint.history { rules.removeValue(forKey: old) }
+            delegated.subtract(endpoint.history)
+            guard enabled, let live = endpoint.live else { continue }
+            let (key, button, field) = (live.network, choice.enabled, choice.sources)
             if choice.mode.indexOfSelectedItem == 0 {
-                delegated.append(key)
+                delegated.insert(key)
                 continue
             }
-            let ip = String(key.split(separator: " ")[2].prefix { $0 != "/" })
-            guard let sources = VPNPolicy.sources(field.stringValue, local: ip) else {
+            guard let sources = VPNPolicy.sources(field.stringValue, local: live.ip) else {
                 throw LANHTTPS.Failure(button.title + "\n" + lanText(
                     "请填入 1 至 16 个控制端 VPN IPv4 或网段（例如 100.85.2.7 或 100.85.0.0/16）。请勿填写被控 Mac 自己的地址。",
                     "Enter 1–16 controller VPN IPs or networks (e.g. 100.85.2.7 or 100.85.0.0/16). Do not enter this Mac’s IP."))
@@ -192,12 +228,11 @@ final class GatewayNetworkPicker {
         let settings = GatewayOptions(port: number, only: exclusive.state == .on, networks: selected,
                                       identity: previous?.identity ?? GatewayOptions.currentIdentity,
                                       vpn: rules.isEmpty ? nil : rules,
-                                      delegatedVPN: delegated.isEmpty ? nil : delegated,
+                                      delegatedVPN: delegated.isEmpty ? nil : delegated.sorted(),
                                       vpnMedia: ports == .standard ? nil : ports)
         let live = discover()
         let rows = live.compactMap { $0.approved(by: settings) }
-        for key in settings.tunnelKeys where !rows.contains(where: { $0.network == key }) {
-            if previous?.tunnelKeys.contains(key) == true && previous?.vpn?[key] == rules[key] { continue }
+        for key in settings.requiredLiveTunnels(replacing: previous) where !rows.contains(where: { $0.network == key }) {
             let name = String(key.split(separator: " ").dropFirst().first ?? "VPN")
             let changed = live.contains { $0.isVPN && $0.name == name }
             let reason = changed

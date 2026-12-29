@@ -89,15 +89,67 @@ enum VPNPolicy {
     }
 }
 
+/// Group only for display and explicit replacement. Authorization, session
+/// scope and media bindings always use the complete identity key.
+struct GatewayVPNEndpoint: Equatable {
+    let name: String
+    let address: String
+    let history: Set<String>
+    let live: GatewayAddress?
+
+    let needsReview: Bool
+
+    static func endpoint(_ key: String) -> String {
+        key.split(separator: " ").prefix(3).joined(separator: " ")
+    }
+
+    static func rows(saved: GatewayOptions?, current: [GatewayAddress]) -> [Self] {
+        let approved = saved?.tunnelKeys ?? []
+        let tunnels = current.filter(\.isVPN)
+        let keys = approved.union(tunnels.map(\.network))
+        let groups = Dictionary(grouping: keys, by: endpoint)
+        return groups.keys.sorted().compactMap { endpoint in
+            let parts = endpoint.split(separator: " ")
+            guard parts.count == 3, parts[0] == "vpn", let identities = groups[endpoint] else { return nil }
+            let matches = tunnels.filter { identities.contains($0.network) }
+            let live = matches.count == 1 ? matches.first : nil
+            let history = approved.intersection(identities)
+            let pending = !history.isEmpty && live != nil && saved.flatMap { live?.approved(by: $0) } == nil
+            return Self(name: String(parts[1]), address: String(parts[2]), history: history,
+                        live: live, needsReview: pending)
+        }
+    }
+
+    // A matched identity owns its own policy. When replacing a different
+    // identity, never union conflicting lists or default a list to delegation.
+    func restrictions(in saved: [String: [String]]) -> [String]? {
+        if let live, history.contains(live.network) { return saved[live.network] }
+        let lists = Set(history.compactMap { saved[$0] })
+        return lists.count > 1 ? [] : lists.first
+    }
+}
+
 extension GatewayOptions {
+    // Recheck new or edited grants and the surviving identity of a cleanup.
+    // Unchanged offline groups and revocations never require a live tunnel.
+    func requiredLiveTunnels(replacing old: Self?) -> Set<String> {
+        let prior = old?.tunnelKeys ?? []
+        let removed = Set(prior.subtracting(tunnelKeys).map(GatewayVPNEndpoint.endpoint))
+        return tunnelKeys.filter { key in
+            !prior.contains(key) || removed.contains(GatewayVPNEndpoint.endpoint(key))
+                || vpn?[key] != old?.vpn?[key]
+                || (delegatedVPN?.contains(key) == true) != (old?.delegatedVPN?.contains(key) == true)
+        }
+    }
+
     // A new link must be selected explicitly. If a previous identity at this
     // endpoint had a list, require confirmation before delegating to the VPN.
     func needsDelegationConfirmation(previous: Self?) -> Bool {
         guard let previous, let restricted = previous.vpn else { return false }
         return (delegatedVPN ?? []).contains { key in
-            guard previous.delegatedVPN?.contains(key) != true else { return false }
-            let endpoint = key.split(separator: " ").prefix(3)
-            return restricted.keys.contains { $0.split(separator: " ").prefix(3).elementsEqual(endpoint) }
+            guard vpn?[key] == nil, previous.delegatedVPN?.contains(key) != true || restricted[key] != nil else { return false }
+            let endpoint = GatewayVPNEndpoint.endpoint(key)
+            return restricted.keys.contains { GatewayVPNEndpoint.endpoint($0) == endpoint }
         }
     }
 }

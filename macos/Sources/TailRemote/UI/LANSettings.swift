@@ -18,6 +18,12 @@ enum LANNames {
     }
 }
 
+extension GatewayVPNEndpoint {
+    @MainActor var statusText: String {
+        needsReview ? lanText("待确认", "Review needed") : lanText("离线", "Offline")
+    }
+}
+
 /// The app's existing coordinator is the single writer for network settings.
 @MainActor
 final class LANNetworkCard: NSObject {
@@ -55,7 +61,8 @@ final class LANNetworkCard: NSObject {
         let options = state.gatewayOptions
         let gateway = host.lanMenu?.coordinator
         retry.configure(title: lanText("修复 HTTPS", "Repair HTTPS"), leadingSymbol: "arrow.clockwise")
-        retry.isHidden = options == nil || !state.directEnabled || (state.directError == nil && state.gatewayIssues.isEmpty)
+        retry.isHidden = options == nil || !state.directEnabled || GatewayFault.code(gateway?.lastError) == "no-network"
+            || (state.directError == nil && state.gatewayIssues.isEmpty)
         rows.isHidden = false
         for row in rows.arrangedSubviews { rows.removeArrangedSubview(row); row.removeFromSuperview() }
         if GatewayViewModel.usingGateway, let error = gateway?.lastError {
@@ -83,7 +90,7 @@ final class LANNetworkCard: NSObject {
         }
         if state.directEnabled {
             if let options {
-                let live = GatewayAddress.discover()
+                let live = state.gatewayAddresses
                 if gateway?.status == nil {
                     for item in live where item.approved(by: options) != nil {
                         row(item.name, item.ip, lanText("未就绪", "Not ready"), .systemOrange)
@@ -91,13 +98,11 @@ final class LANNetworkCard: NSObject {
                 }
                 for (ip, reason) in state.gatewayIssues.sorted(by: { $0.key < $1.key }) {
                     let hint = Self.reason(reason)
-                    row(live.first { $0.ip == ip }?.name ?? "LAN", ip, hint, .systemOrange)
+                    row(live.first { $0.ip == ip }?.name ?? "LAN", ip, hint, .systemRed)
                 }
-                for key in options.tunnelKeys.sorted() where !live.contains(where: { $0.network == key }) {
-                    let parts = key.split(separator: " ")
-                    if parts.count == 4 {
-                        row(String(parts[1]), String(parts[2]), lanText("离线", "Offline"), .secondaryLabelColor)
-                    }
+                for endpoint in state.unavailableVPN {
+                    row(endpoint.name, endpoint.address, endpoint.statusText,
+                        endpoint.needsReview ? .systemOrange : .secondaryLabelColor)
                 }
                 for key in options.networks where !live.contains(where: { $0.network == key }) {
                     let fields = key.split(separator: " ")

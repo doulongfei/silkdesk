@@ -163,6 +163,28 @@ final class GatewayVPNTests: XCTestCase {
         XCTAssertEqual(manager.validIDs(), Set(ids.dropFirst()))
     }
 
+    func testReconnectRestoresOnlyTheApprovedIdentityAfterProbe() throws {
+        let first = try tunnel("utun100", 20, ["net-A"])
+        let options = settings(first)
+        let original = GatewayPlan.current(options, discovered: [lan, first])
+        let offline = GatewayPlan.current(options, discovered: [lan])
+        XCTAssertEqual(original.stillReady(for: offline)?.addresses, [lan])
+        let other = try tunnel("utun100", 20, ["net-B"])
+        XCTAssertEqual(GatewayPlan.current(options, discovered: [lan, other]), offline)
+        let restored = try tunnel("utun100", 22, ["net-A"])
+        let next = GatewayPlan.current(options, discovered: [lan, restored])
+        XCTAssertEqual(next.tunnels[local]?.index, 22)
+        XCTAssertEqual(next.tunnels[local]?.sources, [peer + "/32"])
+        XCTAssertNotEqual(original.tunnels[local]?.binding, next.tunnels[local]?.binding)
+        XCTAssertEqual(offline.stillReady(for: next)?.addresses, [lan])
+        let changedPrefix = try XCTUnwrap(VPNPolicy.candidate(name: first.name, index: 20, ip: local,
+                                                              mask: 0xff000000, services: ["net-A"]))
+        let endpoints = GatewayVPNEndpoint.rows(saved: options, current: [changedPrefix])
+        XCTAssertEqual(endpoints.count, 2)
+        XCTAssertNil(changedPrefix.approved(by: options))
+        XCTAssertEqual(endpoints.first { $0.live != nil }?.history.count, 0)
+    }
+
     func testPolicyChangesCannotRollBackToWiderPermissions() throws {
         let row = try tunnel()
         var old = settings(row)

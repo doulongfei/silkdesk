@@ -184,8 +184,8 @@ struct GatewayPlan: Equatable, Sendable {
     let addresses: [GatewayAddress]
     let hostname: String
 
-    static func current(_ options: GatewayOptions) -> Self {
-        let rows = GatewayAddress.discover().compactMap { $0.approved(by: options) }
+    static func current(_ options: GatewayOptions, discovered: [GatewayAddress] = GatewayAddress.discover()) -> Self {
+        let rows = discovered.compactMap { $0.approved(by: options) }
         let label = (SCDynamicStoreCopyLocalHostName(nil) as String?)?.lowercased() ?? ""
         let name = label + ".local"
         return Self(options: options, addresses: rows, hostname: rows.contains(where: { !$0.isVPN }) &&

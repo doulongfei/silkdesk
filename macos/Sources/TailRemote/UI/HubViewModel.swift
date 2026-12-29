@@ -47,11 +47,19 @@ struct HubState: Equatable {
     var privacyTitle = ""
     var privacyPreferences = PrivacyPreferences()
     var loginCount = 0
+    var gatewayAddresses: [GatewayAddress] = []
+    var unavailableVPN: [GatewayVPNEndpoint] {
+        guard let options = gatewayOptions, !options.tunnelKeys.isEmpty else { return [] }
+        return GatewayVPNEndpoint.rows(saved: options, current: gatewayAddresses).filter {
+            !$0.history.isEmpty && ($0.live == nil || $0.needsReview)
+        }
+    }
+
     enum DirectAvailability { case disabled, unavailable, partial, ready }
     var directAvailability: DirectAvailability {
         guard directEnabled else { return .disabled }
         guard !directInterfaces.isEmpty else { return .unavailable }
-        return directError == nil && gatewayIssues.isEmpty ? .ready : .partial
+        return directError == nil && gatewayIssues.isEmpty && unavailableVPN.isEmpty ? .ready : .partial
     }
     var gatewayIssues: [String: String] = [:]
 
@@ -323,6 +331,7 @@ final class HubViewModel {
             privacyTitle: privacyTitle,
             privacyPreferences: privacyPreferences,
             loginCount: sessionCount,
+            gatewayAddresses: host.lanMenu?.coordinator.discovered ?? [],
             gatewayIssues: host.lanMenu?.coordinator.status?.issues ?? [:]
         )
     }

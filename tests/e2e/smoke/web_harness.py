@@ -1006,7 +1006,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     """Use Mac client hints and installed-window CSS with real DOM fullscreen in Chromium."""
     saved = dict(status_state)
     status_state.update(MOCK_STATUS)
-    status_state.update(platform="macos", appSwitchAck=1, directLock=True, privacyScreen=True, displays=[
+    status_state.update(platform="macos", appSwitchAck=1, directLock=True, adaptiveStream=1, vpnPath=True, privacyScreen=True, displays=[
         dict(id=f"mac-{i}", name=f"Mac {i}", width=1920, height=1080, pixelWidth=1920,
              pixelHeight=1080, primary=i == 1, isVirtual=False) for i in (1, 2)
     ])
@@ -1042,6 +1042,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
                 window.commitClip = () => resolve(Response.json({ok:true,revision:87}));
               });
             }
+            if (path === '/api/offer') window.lastPlan = JSON.parse(options.body);
             if (path === '/api/offer' && window.testInputLoss && ++window.reconnectOffers === 1)
               return Promise.resolve(Response.json({error:'Temporary failure'},{status:503}));
             if (path === '/api/sessions/smoke-1/privacy') {
@@ -1335,6 +1336,34 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("macChord('KeyF')", sid)
         wait_until(lambda: cdp.evaluate("!document.fullscreenElement && !macFrames.length", sid),
                    "Mac fullscreen exit leaked keys")
+        # Simulate motion on a jittery VPN. No new offer or input channel on a tier change.
+        cdp.evaluate("""(() => {
+          if (lastPlan.autoHeight !== 1080 || lastPlan.maxBitrateMbps !== 15) throw Error('VPN start');
+          window.initialInput = macInput;
+          window.initialPlan = lastPlan;
+          const proto = RTCPeerConnection.prototype, old = proto.getStats, prior = window.fetch;
+          let n = 0;
+          proto.getStats = async () => {
+            const i = ++n;
+            return new Map([['v',{type:'inbound-rtp',id:'v',kind:'video',timestamp:i*1000,
+              packetsReceived:300*i,packetsLost:0,framesReceived:40*i,framesDecoded:40*i,
+              jitter:0.051,jitterBufferDelay:i*4,jitterBufferEmittedCount:i*40}]]);
+          };
+          window.fetch = (path, opts) => {
+            if (path.endsWith('/stats')) return Promise.resolve(Response.json({targetBitrate:5200000}));
+            if (path === '/api/sessions/smoke-1/stream') {
+              window.newPlan = JSON.parse(opts.body);
+              proto.getStats = old;
+              window.fetch = prior;
+              return Promise.resolve(Response.json({}));
+            }
+            return prior(path,opts);
+          };
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("window.newPlan?.fps === 30 && newPlan.maxBitrateMbps === 8 && "
+                   "newPlan.viewSequence === 0 && newPlan.autoHeight === 1080 && initialInput === macInput && "
+                   "initialPlan === lastPlan", sid), "Adaptive VPN did not adjust in place", timeout=18)
+        print("VPN adaptive update preserved the offer and input channel")
         # Closing the reliable input channel alone must trigger recovery
         # even when the peer is still connected. The first new offer fails.
         cdp.evaluate('''(() => {

@@ -84,6 +84,7 @@ extension HostController {
         }
         if req.direct {
             status["directLock"] = true
+            status["adaptiveStream"] = 1
             if let id = req.directAccess?.authID { status["directLoginID"] = id.uuidString }
         }
         if !req.direct {
@@ -160,6 +161,7 @@ extension HostController {
         let preferredCodec: String?
         let hevcLevel: Int?
         let maxCaptureSize: (width: Int, height: Int)?
+        let autoHeight: Int?
         let requirePrivacy: Bool
         let lanPerformance: Bool
         let trace: Bool
@@ -209,7 +211,7 @@ extension HostController {
             sdp: sdp, display: display, fps: fps, audio: audio,
             maxBitrateMbps: maxBitrateMbps, showCursor: showCursor,
             codec: codec, preferredCodec: preferredCodec, hevcLevel: hevcLevel,
-            maxCaptureSize: maxCaptureSize, requirePrivacy: try JSONObject.optBool(o, "requirePrivacy") == true,
+            maxCaptureSize: maxCaptureSize, autoHeight: try StreamTier.height(o), requirePrivacy: try JSONObject.optBool(o, "requirePrivacy") == true,
             lanPerformance: lan, trace: trace, switchDirection: switchDirection,
             clientID: clientID
         )
@@ -252,7 +254,7 @@ extension HostController {
                 sdp: parsed.sdp, displayID: parsed.display, fps: parsed.fps,
                 maxBitrateMbps: parsed.maxBitrateMbps, showCursor: parsed.showCursor,
                 codec: parsed.codec, preferredCodec: parsed.preferredCodec, hevcLevel: parsed.hevcLevel,
-                maxCaptureSize: parsed.maxCaptureSize, audio: parsed.audio,
+                maxCaptureSize: parsed.maxCaptureSize, autoHeight: parsed.autoHeight, audio: parsed.audio,
                 hostIPs: hostIPs, viewer: viewer, direct: req.direct,
                 ownerClientIP: Self.normalizeClientIP(req.clientIP), directAccess: req.directAccess,
                 switchDirection: parsed.switchDirection, clientID: parsed.clientID, trace: parsed.trace, lanPerformance: parsed.lanPerformance,
@@ -321,6 +323,7 @@ extension HostController {
             if let fps, !Self.supportedFrameRates.contains(fps) {
                 throw PlatformError("Unsupported frame rate.", status: 400)
             }
+            let autoHeight = try StreamTier.height(body)
             let ok: Bool
             if let targetDisplay {
                 if try JSONObject.optBool(body, "userInitiated") != false,
@@ -334,12 +337,14 @@ extension HostController {
                 ok = try await media.switchDisplay(
                     sessionID: sessionID, displayID: targetDisplay,
                     maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate,
-                    fps: fps, showCursor: showCursor, sequence: sequence.map { UInt32($0) }
+                    fps: fps, showCursor: showCursor, sequence: sequence.map { UInt32($0) }, autoHeight: autoHeight
                 )
             } else {
+                let expectedView = try StreamTier.view(body, height: autoHeight)
                 ok = try await media.updateStream(
                     sessionID: sessionID, maxBitrateMbps: maxBitrateMbps,
-                    updateBitrate: updateBitrate, fps: fps, showCursor: showCursor
+                    updateBitrate: updateBitrate, fps: fps, showCursor: showCursor,
+                    autoHeight: autoHeight, expectedView: expectedView
                 )
             }
             guard ok else { throw PlatformError("Session closed.", status: 404) }

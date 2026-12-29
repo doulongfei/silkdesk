@@ -292,13 +292,14 @@ final class MediaEngine {
     }
 
     func answer(sdp: String, displayID: CGDirectDisplayID, fps: Int, maxBitrateMbps: Int? = nil, showCursor: Bool = false, codec: String?,
-                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false, requirePrivacy: Bool = false) async throws -> (sessionID: String, sdp: String) {
+                preferredCodec: String? = nil, hevcLevel: Int? = nil, maxCaptureSize: (width: Int, height: Int)? = nil, autoHeight: Int? = nil, audio: Bool, hostIPs: [String], viewer: TSAccess.Node?, direct: Bool = false, ownerClientIP: String? = nil, directAccess: DirectAccess? = nil, switchDirection: Bool, clientID: String? = nil, trace: Bool = false, lanPerformance: Bool = false, requirePrivacy: Bool = false) async throws -> (sessionID: String, sdp: String) {
         guard privacy.mayConnect else { throw MediaError("Mac privacy protection is ending. Reconnect later.") }
         let id = UUID().uuidString
         let route = try VPNMediaRoute.resolve(directAccess, peer: ownerClientIP, hosts: hostIPs)
         let transport = try backend.makeSession(route: route)
         let capture = MediaCapture(transport: transport)
         capture.privacy = privacy
+        capture.autoHeight = autoHeight
         capture.setPrivacyPaused(true)
         #if !TAILREMOTE_RELEASE_APP
         if trace, FrameTrace.directory != nil {
@@ -389,15 +390,21 @@ final class MediaEngine {
         }
     }
 
-    func updateStream(sessionID: String, maxBitrateMbps: Int?, updateBitrate: Bool, fps: Int?, showCursor: Bool? = nil) async throws -> Bool {
+    func updateStream(sessionID: String, maxBitrateMbps: Int?, updateBitrate: Bool, fps: Int?, showCursor: Bool? = nil,
+                      autoHeight: Int? = nil, expectedView: UInt32? = nil) async throws -> Bool {
         guard let session = sessions[sessionID] else { return false }
         return try await session.serializedSwitch { [weak self] in
             guard let self, self.sessions[sessionID] === session else { return false }
             try await session.waitUntilPrepared()
             guard self.sessions[sessionID] === session else { return false }
+            if let expectedView {
+                guard session.view.acceptsAdjustment(expectedView), session.capture.autoHeight != nil else {
+                    throw PlatformError("View changed.", status: 409)
+                }
+            }
             return try await StreamChange.apply(capture: {
-                if fps != nil || showCursor != nil {
-                    try await session.capture.update(fps: fps, showCursor: showCursor)
+                if fps != nil || showCursor != nil || autoHeight != nil {
+                    try await session.capture.update(fps: fps, showCursor: showCursor, autoHeight: autoHeight)
                 }
             }, current: { self.sessions[sessionID] === session }, transport: {
                 session.transport.updateStream(maxBitrateMbps: maxBitrateMbps, updateBitrate: updateBitrate, fps: fps)
@@ -406,7 +413,7 @@ final class MediaEngine {
     }
 
     func switchDisplay(sessionID: String, displayID: CGDirectDisplayID, maxBitrateMbps: Int?, updateBitrate: Bool,
-                       fps: Int?, showCursor: Bool? = nil, sequence: UInt32? = nil) async throws -> Bool {
+                       fps: Int?, showCursor: Bool? = nil, sequence: UInt32? = nil, autoHeight: Int? = nil) async throws -> Bool {
         // Reserve the latest request before queuing. Intermediate clicks must
         // not start a new capture or briefly resume a superseded view.
         guard let session = sessions[sessionID], session.view.begin(sequence) else { return false }
@@ -416,6 +423,7 @@ final class MediaEngine {
             try await session.waitUntilPrepared()
             guard self.sessions[sessionID] === session, session.view.sequence == (sequence ?? 0) else { return false }
             session.waitForScreen()
+            session.capture.autoHeight = autoHeight
             let committed = try await StreamChange.apply(capture: {
                 if sequence != nil {
                     // Different SCStream identity rejects queued samples even on

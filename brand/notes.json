@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "长时间锁定后，浏览器会在网络恢复或回到前台时核对会话。解锁响应丢失时只查询结果，不自动重发授权码。过期后可在原页重新登录。请先完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
-  "en": "The viewer checks locked sessions when connectivity returns or the tab wakes. It checks for a lost unlock result without resending the passcode. Sign in again on the same page after expiry. Finish transfers before updating, then reload the viewer. Source is available on the website."
+  "zh-Hans": "LAN / VPN 自动模式按网络和画面表现动态调整串流分辨率、帧率和码率上限。网络与性能面板显示当前上限和最近调整原因。保留省流与高画质设置。请先完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
+  "en": "Auto mode adapts stream resolution, frame rate and bitrate limits on LAN and VPN connections. Network and performance shows the current limits and the reason for the last change. Data Saver and High quality settings are preserved. Finish transfers before updating, then reload the viewer. Source is available on the website."
 }

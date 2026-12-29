@@ -64,9 +64,11 @@ struct InputBacklog {
 /// already have taken effect. Never continue using a partially updated stream.
 @MainActor
 enum StreamChange {
+    enum AdjustmentError: Error { case restored }
     static func apply(capture: () async throws -> Void, current: () -> Bool,
                       transport: () -> Bool, retire: () -> Void) async throws -> Bool {
         do { try await capture() }
+        catch AdjustmentError.restored { throw PlatformError("Previous capture settings restored.", status: 409) }
         catch {
             if current() { retire() }
             throw error
@@ -95,6 +97,10 @@ struct ViewFence {
         guard pending, let proof, packet == Data("view-ready:\(sequence):\(proof)".utf8) else { return false }
         pending = false
         return true
+    }
+
+    func acceptsAdjustment(_ expected: UInt32) -> Bool {
+        !pending && sequence == expected
     }
 
     func acceptsClipboard(_ key: String, session: String) -> Bool {

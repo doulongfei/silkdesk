@@ -63,6 +63,26 @@ struct H264HighLevel {
     }
 }
 
+// A tier only narrows the negotiated capture bounds. Keep those bounds intact
+// across resolution changes, recovery and fast display switches.
+enum StreamTier {
+    static func height(_ body: [String: Any]) throws -> Int? {
+        guard let value = try JSONObject.optInt(body, "autoHeight") else { return nil }
+        guard [720, 1080, 1440, 2160].contains(value) else {
+            throw PlatformError("Unsupported stream size.", status: 400)
+        }
+        return value
+    }
+
+    static func view(_ body: [String: Any], height: Int?) throws -> UInt32? {
+        guard height != nil else { return nil }
+        guard let value = try JSONObject.optInt(body, "viewSequence"), let view = UInt32(exactly: value) else {
+            throw PlatformError("Invalid stream view.", status: 400)
+        }
+        return view
+    }
+}
+
 final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let transport: TailRTCSession
     private let queue = DispatchQueue(label: "SilkDesk.capture", qos: .userInteractive)
@@ -72,6 +92,7 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var fps = 60
     private var limits: CaptureLimits!
     private var maxSize: (width: Int, height: Int)?
+    @MainActor var autoHeight: Int?
     private var showCursor = false
     private var queueWideGamut = false
     private var queueColorTransition = false
@@ -462,11 +483,18 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     static func fittedPixelSize(width: Int, height: Int, fps: Int, limits: CaptureLimits,
-                                maxSize: (width: Int, height: Int)? = nil) -> (Int, Int) {
+                                maxSize: (width: Int, height: Int)? = nil, autoHeight: Int? = nil) -> (Int, Int) {
         let width = max(2, width / 2 * 2), height = max(2, height / 2 * 2)
-        let maxW = (maxSize?.width ?? 0) > 0 ? maxSize!.width : Int.max
-        let maxH = (maxSize?.height ?? 0) > 0 ? maxSize!.height : Int.max
-        let budget = min(limits.maxBlocksPerFrame, limits.maxBlocksPerSecond / fps)
+        var maxW = (maxSize?.width ?? 0) > 0 ? maxSize!.width : Int.max
+        var maxH = (maxSize?.height ?? 0) > 0 ? maxSize!.height : Int.max
+        if let short = autoHeight {
+            let long = short * 16 / 9
+            maxW = min(maxW, width >= height ? long : short)
+            maxH = min(maxH, width >= height ? short : long)
+        }
+        // Cutting FPS must not accidentally enlarge the capture on a low codec level.
+        let budgetFPS = autoHeight == nil ? fps : max(60, fps)
+        let budget = min(limits.maxBlocksPerFrame, limits.maxBlocksPerSecond / budgetFPS)
         func fits(_ w: Int, _ h: Int) -> Bool {
             w <= maxW && h <= maxH &&
                 ((w + limits.blockSize - 1) / limits.blockSize) *
@@ -496,9 +524,18 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         return (w, h)
     }
 
+    @MainActor
+    var autoFpsLimit: Int? {
+        guard autoHeight != nil, let config, let limits else { return nil }
+        let block = limits.blockSize
+        let blocks = ((config.width + block - 1) / block) * ((config.height + block - 1) / block)
+        return limits.maxBlocksPerSecond / max(1, blocks)
+    }
+
+    @MainActor
     private func applyFittedSize(to config: SCStreamConfiguration) {
         let (width, height) = Self.fittedPixelSize(width: nativePixelSize.width, height: nativePixelSize.height,
-                                                  fps: fps, limits: limits, maxSize: maxSize)
+                                                  fps: fps, limits: limits, maxSize: maxSize, autoHeight: autoHeight)
         config.width = width
         config.height = height
     }
@@ -651,32 +688,62 @@ final class MediaCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    // SCStream can deliver the first new frame before updateConfiguration
+    // returns. Preserve that frame and its retries if motion has already stopped.
+    private func retainMatchingFramesLocked(width: Int, height: Int) {
+        func matches(_ frame: CVPixelBuffer) -> Bool {
+            CVPixelBufferGetWidth(frame) == width && CVPixelBufferGetHeight(frame) == height
+        }
+        if let firstPictureBuffer, !matches(firstPictureBuffer) { self.firstPictureBuffer = nil }
+        if let lastPixelBuffer, !matches(lastPixelBuffer) {
+            cancelDropRetryTimerLocked()
+            disarmSettleTimerLocked()
+            self.lastPixelBuffer = nil
+        }
+        forceNextKeyframe = true
+    }
+
     @MainActor
-    func update(fps: Int? = nil, showCursor: Bool? = nil) async throws {
+    func update(fps: Int? = nil, showCursor: Bool? = nil, autoHeight: Int? = nil) async throws {
         guard let stream, let config else { throw MediaError("Capture stream is not active.") }
         let previousFPS = self.fps
         let previousCursor = self.showCursor
-        if let fps {
-            transport.advanceVideoEncoderGeneration()
-            self.fps = fps
-            applyFittedSize(to: config)
-            config.minimumFrameInterval = Self.minimumFrameInterval(for: fps)
+        let previousHeight = self.autoHeight
+        if autoHeight != nil, let fps, fps > 60, let limit = autoFpsLimit, fps > limit {
+            throw StreamChange.AdjustmentError.restored
         }
+        let oldWidth = config.width, oldHeight = config.height
+        if let autoHeight { self.autoHeight = autoHeight }
+        if let fps { self.fps = fps }
+        if self.fps != previousFPS || previousHeight != self.autoHeight {
+            applyFittedSize(to: config)
+            config.minimumFrameInterval = Self.minimumFrameInterval(for: self.fps)
+        }
+        let resized = config.width != oldWidth || config.height != oldHeight
+        if !resized && self.fps == previousFPS && (showCursor ?? previousCursor) == previousCursor { return }
+        transport.advanceVideoEncoderGeneration()
         if let showCursor { config.showsCursor = showCursor }
         do {
             try await stream.updateConfiguration(config)
             self.showCursor = config.showsCursor
-            if let fps {
-                queue.sync {
-                    self.queueFps = max(1, fps)
-                    self.recentMotionIntervalMs = 0
-                }
+            let width = config.width, height = config.height, rate = self.fps
+            queue.sync {
+                self.queueFps = max(1, rate)
+                self.recentMotionIntervalMs = 0
+                if resized { self.retainMatchingFramesLocked(width: width, height: height) }
             }
         } catch {
+            self.autoHeight = previousHeight
             self.fps = previousFPS
             applyFittedSize(to: config)
             config.minimumFrameInterval = Self.minimumFrameInterval(for: previousFPS)
             config.showsCursor = previousCursor
+            if autoHeight != nil {
+                // Only keep the transport if ScreenCaptureKit confirms the rollback.
+                try await stream.updateConfiguration(config)
+                queue.sync { self.retainMatchingFramesLocked(width: oldWidth, height: oldHeight) }
+                throw StreamChange.AdjustmentError.restored
+            }
             throw error
         }
     }

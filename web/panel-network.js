@@ -37,7 +37,10 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
   const overview = el('div', null, 'netOverview');
   const network = el('div', '—');
   const videoInfo = el('div', '—');
-  overview.append(el('strong', t('ui.network')), network, videoInfo);
+  const automatic = el('div', '');
+  const adjustment = reading(t('auto.change'));
+  overview.append(el('strong', t('ui.network')), network, videoInfo, automatic);
+  automatic.hidden = true;
   content.append(overview);
   const details = el('details');
   details.append(el('summary', t('ui.diagnostics')));
@@ -73,8 +76,9 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
   copy.onclick = async () => {
     // Copy only the visible metrics. Never include the URL, session ID or raw ICE report.
     const lines = [network.textContent, videoInfo.textContent];
+    if (!automatic.hidden) lines.push(automatic.textContent);
     for (const field of readings.querySelectorAll('dt')) {
-      lines.push(field.textContent + ' · ' + field.nextElementSibling.textContent);
+      if (!field.hidden) lines.push(field.textContent + ' · ' + field.nextElementSibling.textContent);
     }
     try {
       if (!await copyTextToClipboard(lines.join('\n'))) throw Error();
@@ -106,6 +110,8 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
 
   function onStatsTick(session, report, error, sample) {
     if (!isVisible(session)) return;
+    automatic.hidden = true;
+    adjustment.hidden = adjustment.previousElementSibling.hidden = true;
     copy.disabled = Boolean(error || !sample);
     if (copy.disabled) {
       for (const node of [...readings.querySelectorAll('dd'), network, videoInfo]) node.textContent = '—';
@@ -113,6 +119,16 @@ export function renderNetworkPanel({ panel, content, getPrefs, getHost, getDispl
       return;
     }
     const { stats: s, sender: host, videoIn: video, pair } = sample;
+    if (session.adaptive) {
+      const { current, reason } = session.adaptive;
+      automatic.hidden = false;
+      automatic.textContent = reason === 'paused' ? t('auto.paused') :
+        t('auto.tier', { size: current.autoHeight, fps: current.fps, cap: current.maxBitrateMbps });
+      if (reason) {
+        adjustment.hidden = adjustment.previousElementSibling.hidden = false;
+        adjustment.textContent = t('auto.' + reason);
+      }
+    }
     const codec = report.get(video.codecId)?.mimeType?.split('/')[1];
     const resolution = record => record?.frameWidth && record.frameHeight && record.frameWidth + ' × ' + record.frameHeight;
     videoInfo.textContent = join(codec, resolution(video), number(s.decode, 1) + ' fps', number(s.mbps, 1) + ' Mbps');

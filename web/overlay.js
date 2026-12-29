@@ -410,7 +410,7 @@ export function initOverlay({
       const abort = new AbortController();
       const timeout = setTimeout(() => abort.abort(), 850);
       try {
-        const inspect = getPrefs()?.hud || [...statsListeners.values()].some(Boolean);
+        const inspect = curSession.adaptive || getPrefs()?.hud || [...statsListeners.values()].some(Boolean);
         const nowMs = Date.now();
         const sampleHost = curSession.id && curSession.pc.connectionState === 'connected'
           && (inspect || hudPathSession !== curSession || nowMs - hudPathFetchedAt >= 5000);
@@ -439,6 +439,9 @@ export function initOverlay({
         pair = selectedVideoPair(report, videoIn);
         const stats = windowStats(curSession, videoIn, sender, curSession.presentationCount?.());
         if (curSession.pc.connectionState === 'connected') curSession.jitter?.sample(pair, stats);
+        if (!document.hidden && curSession.pc.connectionState === 'connected') {
+          curSession.adapt?.(stats, pair, videoIn.timestamp);
+        }
         const sample = { stats, sender, videoIn, pair };
         latestStats = { session: curSession, report, at: performance.now() };
         notifyStats(curSession, report, null, sample);
@@ -483,7 +486,7 @@ export function initOverlay({
             framesDroppedDelta,
             canTrigger: canShow,
           });
-          if (check.trigger) {
+          if (check.trigger && !curSession.adaptive) {
             if (!prefs.dataSaver) {
               transfer.showToast(t('net.slowHint'), {
                 actionLabel: t('panel.dataSaver'),

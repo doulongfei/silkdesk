@@ -1,3 +1,4 @@
+import { autoStream } from './auto-stream.js';
 import { beginFastDisplay, compatible } from './fast-display.js';
 import { tabOwnership } from './view-lifecycle.js';
 import { requiresCover } from './privacy-screen.js';
@@ -319,11 +320,24 @@ export function initSession({
     },
   });
 
+  function adapt(session, stats, pair, timestamp) {
+    const policy = session.adaptive;
+    if (!policy || current !== session || !session.viewReady || !session.id || session.fast || session.waitingForScreen ||
+        session.changingAudio || !session.canSend() || needsLease() || suppressAutoReconnect ||
+        getDisplay()?.id !== session.displayID || getPrefs()?.lan || getPrefs()?.dataSaver) return;
+    const viewSequence = session.viewSequence;
+    void policy.sample(stats, pair, timestamp, tier =>
+      api('/api/sessions/' + encodeURIComponent(session.id) + '/stream', 'POST',
+        { ...tier, updateBitrate: true, viewSequence },
+        { signal: AbortSignal.timeout(5000), loginID: getLoginID() }));
+  }
+
   function switchView(active, { valid, notice, confirm }) {
     const host = getHost(), display = getDisplay(), prefs = getPrefs();
     const plan = streamMode(prefs);
     if (!active || active !== current || needsLease() || suppressAutoReconnect ||
         !active.canSend() || !compatible(active, host, display, prefs, plan.size)) return false;
+    const adaptive = autoStream(host, prefs, plan);
     const sequence = ++active.viewSequence;
     const started = performance.now();
     active.switchMs = null;
@@ -346,6 +360,7 @@ export function initSession({
         if (!live()) return;
         if (needsLease() || !active.canSend() || !confirm(sequence)) return fallback();
         active.fast = null;
+        active.adaptive = adaptive;
         active.displayID = display.id;
         active.sendInput.selectView(sequence);
         // A stable object per view also invalidates delayed drag/drop callbacks.
@@ -361,6 +376,7 @@ export function initSession({
       showCursor: false, userInitiated: true, viewSequence: sequence };
     const cap = plan.maxBitrateMbps;
     if (cap !== null) body.maxBitrateMbps = cap;
+    if (adaptive) Object.assign(body, adaptive.current);
     api('/api/sessions/' + encodeURIComponent(active.id) + '/display', 'POST', body,
         { signal: controller.signal, loginID: getLoginID() })
       .then(() => { if (live()) fast.commit(); })
@@ -781,9 +797,13 @@ export function initSession({
         }
         request.requirePrivacy = true;
       }
+      // Negotiate the full supported envelope, start capture at a lower tier.
       session.offerView.fps = plan.fps;
+      session.adaptive = autoStream(host, prefs, plan);
+      session.adapt = (stats, pair, time) => adapt(session, stats, pair, time);
       const cap = plan.maxBitrateMbps;
       if (cap !== null) request.maxBitrateMbps = cap;
+      if (session.adaptive) Object.assign(request, session.adaptive.current);
       if (prefs.lan) request.lanPerformance = true;
       if (prefs.codec !== 'auto') request.codec = prefs.codec;
       if (preferHdr) {

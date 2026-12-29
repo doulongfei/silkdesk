@@ -50,6 +50,7 @@ export function measure(now, prior) {
     target: ratio(host?.targetBitrate, 1e6),
     limit: ratio(host?.bitrateCap, 1e6),
     fps: host?.requestedFps,
+    autoFpsLimit: host?.autoFpsLimit,
   };
 }
 

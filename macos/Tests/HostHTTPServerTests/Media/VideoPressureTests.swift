@@ -23,6 +23,48 @@ final class VideoPressureTests: XCTestCase {
         XCTAssertEqual(session.statsLock.withLock { $0.encoderDrops }, 2)
     }
 
+    func testAutoSizeNeverExceedsNegotiatedBoundsAndRestoresWithoutChangingSource() throws {
+        let limits = try XCTUnwrap(CaptureLimits.hevcLevels[153])
+        for (width, height) in [(3840, 2160), (2160, 3840)] {
+            for tier in [1440, 1080, 720, 2160] {
+                let (w, h) = MediaCapture.fittedPixelSize(width: width, height: height, fps: 60,
+                    limits: limits, maxSize: (2560, 2560), autoHeight: tier)
+                XCTAssertEqual(min(w, h), min(tier, 1440))
+                XCTAssertEqual(w * height, h * width)
+                XCTAssertLessThanOrEqual(max(w, h), 2560)
+            }
+        }
+        let low = try XCTUnwrap(CaptureLimits.hevcLevels[120])
+        let fast = MediaCapture.fittedPixelSize(width: 1920, height: 1080, fps: 60, limits: low, autoHeight: 1080)
+        let slow = MediaCapture.fittedPixelSize(width: 1920, height: 1080, fps: 30, limits: low, autoHeight: 1080)
+        XCTAssertEqual(fast.0, slow.0)
+        XCTAssertEqual(fast.1, slow.1)
+        XCTAssertLessThan(fast.0, 1920)
+        XCTAssertEqual(try StreamTier.height(["autoHeight": 1080]), 1080)
+        XCTAssertNil(try StreamTier.height([:]))
+        for bad in [0, 600, 4320] { XCTAssertThrowsError(try StreamTier.height(["autoHeight": bad])) }
+        XCTAssertThrowsError(try StreamTier.view([:], height: 1080))
+        XCTAssertThrowsError(try StreamTier.view(["viewSequence": -1], height: 1080))
+        var view = ViewFence()
+        XCTAssertTrue(view.acceptsAdjustment(0))
+        XCTAssertTrue(view.begin(1))
+        XCTAssertFalse(view.acceptsAdjustment(0))
+        XCTAssertFalse(view.acceptsAdjustment(1))
+        XCTAssertTrue(view.acknowledge(Data("view-ready:1:123".utf8), proof: 123))
+        XCTAssertTrue(view.acceptsAdjustment(1))
+    }
+
+    @MainActor
+    func testConfirmedCaptureRollbackDoesNotRetireSession() async {
+        var retired = false
+        do {
+            _ = try await StreamChange.apply(capture: { throw StreamChange.AdjustmentError.restored },
+                current: { true }, transport: { XCTFail("Must preserve bitrate"); return false },
+                retire: { retired = true })
+            XCTFail("Expected rejection")
+        } catch { XCTAssertFalse(retired) }
+    }
+
     func testEvenPixelFitAvoidsOverShrinkingOddAspectRatios() throws {
         let limits = try XCTUnwrap(CaptureLimits.hevcLevels[153])
         for (width, height) in [(3024, 1964), (1964, 3024), (3840, 2160)] {

@@ -1014,6 +1014,11 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
     try:
         cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
           Object.defineProperty(navigator, 'platform', {value:'MacIntel'});
+          // watchLease retains its clock when the viewer initializes.
+          if (location.search === '?tasks=1') {
+            const clock = Date.now;
+            Date.now = () => clock() + (window.leaseClockOffset || 0);
+          }
           // Keep the adaptive ladder independent of the runner's headless screen.
           Object.defineProperty(screen, 'width', {value:1920});
           Object.defineProperty(screen, 'height', {value:1080});
@@ -1508,11 +1513,10 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("""(() => {
           window.dispatchEvent(new Event('blur'));
           transfer150.stale = true;
-          const clock = Date.now;
           try {
-            Date.now = () => clock() + 20000;
+            window.leaseClockOffset = 20000;
             window.dispatchEvent(new Event('focus'));
-          } finally { Date.now = clock; }
+          } finally { window.leaseClockOffset = 0; }
         })()""", sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('leaseGuard').open && !transfer150.captured && "
                    "transfer150.lockRequests === 1 && "

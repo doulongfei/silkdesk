@@ -2,9 +2,9 @@
 
 ## 仓库与提交
 
-**当前实机回归基线为 [SilkDesk v1.13.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.13.1)。** 标签指向源码提交 [9667b84](https://github.com/doulongfei/silkdesk/commit/9667b843d167c3ae1055655855aa0a69ad00806a)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/91bcc4f87d5e69dbde07c4e2ef381f0e367676e5/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权和长时间锁定后的重连](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
+**当前实机回归基线为 [SilkDesk v1.14.2](https://github.com/doulongfei/silkdesk/releases/tag/v1.14.2)。** 标签指向源码提交 [1b694c7](https://github.com/doulongfei/silkdesk/commit/1b694c73f4a6ac4125fcd3e272322afa2d95c7ab)，对应[发布批准记录](https://github.com/doulongfei/silkdesk/blob/974a13ce5f96b18310eefd04d943ba0913f53c7f/releases/approved-stable.json)。后续升级回归使用该版公开安装包，核对[四项授权、全屏锁定和解锁恢复](Permissions-Upgrade.zh-CN.md#实机验证)。涉及签名、安装器或后台服务的改动，请对照[权限继承方案](#权限继承的稳定基线)。调整剪贴板或会话逻辑时，请复查[跨设备复制粘贴](Chrome-LAN.zh-CN.md#实机验收)。
 
-**v1.14.2 全屏锁定。** 直连会话锁定和临时核验期间释放按键与鼠标，暂停键盘捕获。检查焦点变化、旧通道关闭和迟到的权限响应，确保它们不会提前恢复输入。会话核验通过、页面可见且聚焦、输入通道就绪后，按原偏好恢复捕获。自动化回归应覆盖主动退出、登录失效及键盘锁与全屏绑定时的退出路径。Windows 和 Mac 上的[全屏锁定与解锁](Chrome-LAN.zh-CN.md#全屏锁定与解锁)及在线升级需单独实机验收。
+**v1.14.2 全屏锁定。** 直连会话锁定和临时核验期间释放按键与鼠标，暂停键盘捕获。检查焦点变化、旧通道关闭和迟到的权限响应，确保它们不会提前恢复输入。会话核验通过、页面可见且聚焦、输入通道就绪后，按原偏好恢复捕获。自动化回归应覆盖主动退出、登录失效及键盘锁与全屏绑定时的退出路径。后续调整时，在 Windows 和 Mac 浏览器上分别复测[全屏锁定与解锁](Chrome-LAN.zh-CN.md#全屏锁定与解锁)。
 
 **v1.14.1 VPN 重连。** 网卡、IP 和前缀只用于归并展示和定位历史记录。恢复监听仍需完整隧道身份匹配，入口通过 HTTPS 检查后才可分享。回归时用两条历史授权和同地址的新身份检查「待确认」、来源限制冲突、确认替换及离线撤销。面板打开后若隧道再次变化，不能把授权转给新实例。自动化测试与[NetBird 实机验收](LAN-Gateway.zh-CN.md#netbird-实机验收)分开记录。
 
@@ -22,7 +22,7 @@
 | d445749 | 视频每 8 包检查音频，重传前优先处理音频。仅在低延迟、无拥塞且最近 100 ms 发过音频时限制单轮视频突发。 | `test_session` 用本地 UDP 检查分批发送、音频先于重传、静音恢复与帧计数。保留弱网码率控制。 |
 | 6214f30、8e0b6d2 | 增加浏览器禁用存储回归与分项剪贴板读取。 | `tests/web_smoke.py` 验证启动，`tests/clipboard-sync.test.mjs` 检查文本和文件。对已授权测试主机另用 `tests/e2e/release_smoke.py --block-storage` 验证解码。 |
 
-后续传输改动请与 v1.13.1 对比。分别在 LAN 和 NetBird 中播放音频、快速切屏、拖动并同步传输文件，观察按键释放、首帧时间、音频断续和断点续传。模拟测试无法证明真实设备延迟或四项权限继承。
+后续传输改动请与 v1.14.2 对比。分别在 LAN 和 NetBird 中播放音频、快速切屏、拖动并同步传输文件，观察按键释放、首帧时间、音频断续和断点续传。模拟测试无法证明真实设备延迟或四项权限继承。
 
 **v1.12.0 选择性移植。** 以 [9d9b6bb](https://github.com/doulongfei/silkdesk/commit/9d9b6bb665c2302bb679161a8f57ccb6a557e836) 为起点，按 [Issue #1](https://github.com/doulongfei/silkdesk/issues/1) 评审 [TailRemote 至 1ee59df 的差异](https://github.com/LewisOrton/tailremote/compare/f35f2523b973c085f096e1505306072e11428e99...1ee59df171ee3bb47fc11d02872c69a93b304280)。以下短哈希均指上游。后续同步按实际差异去重，不能把整个上游分支标记为已合并。
 
@@ -126,6 +126,17 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 
 ## 后台服务升级测试
 
+**2027-01-01，v1.14.2 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。会话锁定时控制端保持全屏，解锁后恢复正常操作。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。自动化升级使用的临时账户未预先获得这四项授权。
+
+| v1.14.2 自动化记录 | 覆盖范围和结果 |
+| --- | --- |
+| [安装包与签名](https://github.com/doulongfei/silkdesk/actions/runs/53118743341) | Apple 芯片版和 Intel 版均通过签名构建和原生验证。 |
+| [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/53118743379) | 全部通过。[Mac 测试](https://github.com/doulongfei/silkdesk/actions/runs/53118743379/job/164488980134)包括 328 项主机测试和 5 项发布流程测试。[控制端测试](https://github.com/doulongfei/silkdesk/actions/runs/53118743379/job/164488980191)涵盖 232 项 JavaScript 测试，另在 Chromium 中模拟键盘捕获，验证全屏锁定、授权码隔离、后台唤醒核验、解锁恢复及主动退出全屏。 |
+| [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/53118743333) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
+| [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/53119869817) | Apple 芯片测试机分别从 [v1.14.1](https://github.com/doulongfei/silkdesk/actions/runs/53119869817/job/164492921504) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/53119869817/job/164492921600) 在线升级，重启后均确认运行 v1.14.2。两个架构的全新安装测试均通过。 |
+
+### 历史回归记录
+
 **2026-12-28，v1.13.1 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。长时间锁定后可正常解锁并重新连接。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。自动化升级使用的临时账户未预先获得这四项授权。
 
 | v1.13.1 自动化记录 | 覆盖范围和结果 |
@@ -134,8 +145,6 @@ TAILREMOTE_SKIP_WEBRTC=1 swift test --package-path macos --filter HostHTTPServer
 | [8 项 CI 检查](https://github.com/doulongfei/silkdesk/actions/runs/52267117681) | 全部通过。[macOS 主机测试](https://github.com/doulongfei/silkdesk/actions/runs/52267117681/job/161634859160)用模拟时钟检查长时间锁定和登录到期。[浏览器测试](https://github.com/doulongfei/silkdesk/actions/runs/52267117681/job/161634859099)模拟解锁响应丢失和原页续传。 |
 | [后台服务连续性](https://github.com/doulongfei/silkdesk/actions/runs/52267119113) | macOS 15 和 26 的登录项及待批准场景共四组，全部通过。 |
 | [公开包在线升级](https://github.com/doulongfei/silkdesk/actions/runs/52269823121) | Apple 芯片测试机分别从 [v1.13.0](https://github.com/doulongfei/silkdesk/actions/runs/52269823121/job/161644355023) 和 [Beta 2](https://github.com/doulongfei/silkdesk/actions/runs/52269823121/job/161644355035) 在线升级，重启后均确认运行 v1.13.1。两个架构的全新安装测试均通过。 |
-
-### 历史回归记录
 
 **2026-12-26，v1.12.0 通过实机验收。** 已授权的 Mac 在线升级成功，屏幕录制、辅助功能、开机自启和锁屏输入四项授权均保留。远程控制和画面显示均正常。四项授权继承的结论来自[实机反馈](Permissions-Upgrade.zh-CN.md#实机验证)。自动化升级使用的临时账户未预先获得这四项授权。
 

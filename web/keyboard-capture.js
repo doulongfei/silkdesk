@@ -4,6 +4,7 @@ import { keyboardLockController } from './desktop-keys.js';
 export function installCapture({ viewer, settings, onState, releaseKeys, onError, onTransport, requireSession = false, graceMs = 4500 }) {
   let state = 'off';
   let standard = false;
+  let shielded = false, unlockFailed = false;
   let override = null;
   let fallback = false;
   let focused = document.hasFocus?.() ?? true;
@@ -27,7 +28,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   };
   const lock = keyboardLockController(value => {
     if (value !== 'off') publish(value === 'rejected' && resumed ? 'retry' : value);
-  });
+  }, () => { unlockFailed = true; });
   const legacy = () => typeof navigator.keyboard?.lock === 'function';
   const engaged = () => ['locked','pending','requested'].includes(state);
   const connected = () => transport ? transport.pc.connectionState === 'connected' : !requireSession;
@@ -39,7 +40,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     publish(reason);
   }
   function reconcile(retry = false) {
-    if (!active() || leaving) return;
+    if (shielded || !active() || leaving) return;
     if (!enabled()) return pause('paused');
     if (!window.isSecureContext) return pause('http');
     if (fallback && !retry) return pause('rejected');
@@ -64,6 +65,18 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     resumed = state === 'suspended' && !retry;
     return lock(true, navigator.keyboard, true);
   }
+  // Keep the user's choice for this fullscreen session. Neither a focus event
+  // nor a new input channel is sufficient to dismiss a session shield.
+  function setShielded(on) {
+    if (on === shielded) return;
+    shielded = on;
+    if (!on) return reconcile();
+    ++generation;
+    clearExpiry();
+    if (!active()) return;
+    if (engaged()) pause('suspended');
+    if (standard || unlockFailed) return leaveStandard();
+  }
   async function leaveStandard() {
     if (leaving) return;
     leaving = true;
@@ -81,7 +94,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     if (!active()) {
       clearExpiry();
       override = null;
-      standard = fallback = false;
+      standard = fallback = unlockFailed = false;
       return pause(state === 'reenter' ? 'reenter' : 'off');
     }
     return reconcile();
@@ -122,7 +135,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     return detach;
   }
   async function enter(manual = false) {
-    if (entering || leaving || active()) return;
+    if (shielded || entering || leaving || active()) return;
     const token = ++generation;
     entering = true;
     try {
@@ -157,6 +170,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     if (active() && !leaving && (exit || standard)) await document.exitFullscreen();
   }
   async function toggle(force) {
+    if (shielded) return;
     try {
       if (force === false || (force == null && engaged())) return await release();
       if (!active()) return await enter(true);
@@ -176,5 +190,5 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     reconcile();
   });
   window.addEventListener('pagehide', () => { void release(true).catch(onError); });
-  return { bind, enter, sync, release, toggle, engaged, connected, inputOpen, ready, inGap: () => gap, status: () => state };
+  return { bind, enter, sync, release, setShielded, toggle, engaged, connected, inputOpen, ready, inGap: () => gap, status: () => state };
 }

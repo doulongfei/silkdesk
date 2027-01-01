@@ -1429,16 +1429,29 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("""(() => {
           const prior = window.fetch;
           const t = window.transfer150 = {chunks: [], auth: 0, finished: 0, created: 0, resume: 0};
+          const login = () => ['one','two','three'][t.auth];
           window.fetch = async (url, opts) => {
             if (url.startsWith('/api/clipboard/target?')) return Response.json({kind:'folder',ticket:'opaque',label:'Folder'});
+            if (url === '/api/session-lock' && opts.method === 'POST') {
+              t.locked = true;
+              return new Response(null,{status:204});
+            }
             if (url === '/api/session-state') {
               if (t.offline) throw new TypeError('Failed to fetch');
-              return Response.json({kind:'fixed',locked:!t.auth,id:t.auth?'two':'one',unlockAttempt:t.attempt});
+              return Response.json({kind:'fixed',locked:t.locked,id:login(),unlockAttempt:t.attempt});
             }
-            if (url === '/api/session-lease') return Response.json({seconds:600,id:t.auth?'two':'one'});
+            if (url === '/api/session-lease') {
+              if (t.stale) {
+                await new Promise(done => setTimeout(done, 25));
+                return Response.json({seconds:0.001,id:login()});
+              }
+              return Response.json({seconds:600,id:login()});
+            }
             if (url === '/api/auth') {
               t.auth++;
+              t.locked = false;
               t.attempt = JSON.parse(opts.body).unlockAttempt;
+              if (t.auth === 2) return new Response(null,{status:204});
               t.offline = true;
               throw new TypeError('Lost unlock response');
             }
@@ -1479,10 +1492,41 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("macChord('Digit2')", sid)
         wait_until(lambda: cdp.evaluate("location.pathname.endsWith('mac-2') && macVideoReady", sid),
                    "Task screen switch did not reconnect")
+        # Real DOM fullscreen, with independent Keyboard Lock to avoid an OS permission prompt.
+        cdp.evaluate("""(() => {
+          const t = transfer150;
+          t.beforeLock = macInput;
+          t.exits = 0;
+          document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) t.exits++; });
+          Object.defineProperty(navigator, 'keyboard', {configurable:true, value:{
+            async lock() { t.captured = true; }, unlock() { t.captured = false; }
+          }});
+          document.getElementById('full').click();
+        })()""", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer' && transfer150.captured", sid),
+                   "Task viewer did not capture the keyboard in fullscreen")
+        cdp.evaluate("transfer150.stale = true; window.dispatchEvent(new Event('pageshow'))", sid)
+        wait_until(lambda: cdp.evaluate("document.getElementById('leaseGuard').open && !transfer150.captured && "
+                   "document.getElementById('leaseExitFullscreen').getClientRects().length > 0 && "
+                   "document.getElementById('screen').style.visibility === 'hidden'", sid),
+                   "Expired lease response did not shield the fullscreen viewer")
+        cdp.evaluate("transfer150.stale = false; document.getElementById('leaseRetry').click()", sid)
+        wait_until(lambda: cdp.evaluate("!document.getElementById('leaseGuard').open && transfer150.captured && "
+                   "macInput === transfer150.beforeLock && !transfer150.exits", sid),
+                   "Verified lease did not resume the same fullscreen channel")
         cdp.evaluate("document.getElementById('lockDirect').click()", sid)
         wait_until(lambda: cdp.evaluate("document.activeElement.id === 'lockCode' && "
                    "!document.getElementById('lockTransfers').hidden && !document.getElementById('lockedScreen')"
                    ".textContent.includes('private-name')", sid), "Lock must show only aggregate progress")
+        if not cdp.evaluate("document.fullscreenElement?.id === 'viewer' && !transfer150.captured && "
+                            "document.getElementById('lockExitFullscreen').getClientRects().length > 0", sid):
+            raise RuntimeError("Lock should release keyboard capture and keep the fullscreen exit accessible")
+        for kind in ("keyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", {"type": kind, "code": "KeyJ", "key": "j", "windowsVirtualKeyCode": 74,
+                     "text": "j" if kind == "keyDown" else ""}, session_id=sid)
+        if not cdp.evaluate("document.getElementById('lockCode').value === 'j' && "
+                            "!macFrames.some(f => f[1] === 'KeyJ') && !macTexts.length", sid):
+            raise RuntimeError("Lock screen did not isolate local passcode input")
         cdp.evaluate("transfer150.drop()", sid)
         status_state.update(directLoginID="two")
         cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
@@ -1496,6 +1540,30 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
                             "transfer150.chunks.join(',') === '0' && !macFrames.some(f=>f[1]==='KeyV')", sid):
             raise RuntimeError("Duplicate write, session or paste after unlock")
         print("Chromium file task, screen switch, lock, lost acknowledgement and in-place resume passed")
+        wait_until(lambda: cdp.evaluate("macInput !== transfer150.beforeLock && macVideoReady && transfer150.captured && "
+                   "document.fullscreenElement?.id === 'viewer' && !transfer150.exits && location.pathname.endsWith('mac-2')",
+                   sid), "Unlock did not resume capture on the same fullscreen display")
+        cdp.evaluate("transfer150.beforeLock = macInput; transfer150.locked = true; "
+                     "window.dispatchEvent(new Event('silkdesk:locked'))", sid)
+        wait_until(lambda: cdp.evaluate("document.activeElement.id === 'lockCode' && !transfer150.captured && "
+                   "document.fullscreenElement?.id === 'viewer'", sid), "Host-initiated lock exited fullscreen")
+        cdp.evaluate("document.getElementById('lockExitFullscreen').click()", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("transfer150.exits === 1 && !document.fullscreenElement && "
+                   "document.getElementById('lockedScreen').open", sid), "Explicit exit must preserve the lock")
+        status_state.update(directLoginID="three")
+        cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
+        wait_until(lambda: cdp.evaluate("macInput !== transfer150.beforeLock && macVideoReady && "
+                   "!document.getElementById('lockedScreen').open && !document.fullscreenElement && !transfer150.captured",
+                   sid), "Unlock ignored an explicit fullscreen exit")
+        cdp.evaluate("document.getElementById('full').click()", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("!!document.fullscreenElement && transfer150.captured", sid),
+                   "Manual fullscreen re-entry failed")
+        # A different login after the lock must end the old fullscreen session.
+        cdp.evaluate("transfer150.auth = 0; window.dispatchEvent(new Event('silkdesk:locked'))", sid)
+        wait_until(lambda: cdp.evaluate("document.getElementById('lockedScreen').open && "
+                   "document.getElementById('lockForm').hidden && !document.fullscreenElement && !transfer150.captured",
+                   sid), "Replaced login inherited the fullscreen session")
+        print("Chromium fullscreen lock, passcode isolation, unlock capture and explicit exit passed")
         print(f"Mac viewer emulation passed: standalone fullscreen ({state}), shortcuts and display switch")
     finally:
         close_cdp_target(cdp, target, sid)

@@ -1930,6 +1930,13 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
 #lockedScreen:not([open]), #lockDirect[hidden], #logoutDirect[hidden] { display: none !important; }
 #lockedScreen, #leaseGuard { inset: 0; transform: none; animation: fadeIn 0.18s; }
 #leaseGuard { margin: auto; text-align: center; background: #182538; border: 0; color: white; border-radius: 12px; padding: 20px; }
+#viewer:fullscreen #leaseGuard { padding-top: 46px; }
+.shieldExit:not([hidden]) {
+  position: absolute; top: 8px; right: 8px; display: grid; place-items: center;
+  width: 34px; height: 34px; border: 0; border-radius: 8px; padding: 0;
+  cursor: pointer; color: #c4cbd5; background: transparent;
+}
+.shieldExit:is(:hover, :focus-visible) { color: white; background: #ffffff1f; }
 #leaseGuard::backdrop, #lockedScreen::backdrop { background: linear-gradient(145deg,#20334c,#111824); }
 #lockedScreen {
   margin: auto; width: min(400px, 92vw); padding: 30px; border-radius: 18px;

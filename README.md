@@ -4,8 +4,8 @@
   <p><strong>在浏览器里操作你的 Mac，单屏笔记本也能用好远端的双屏桌面。</strong></p>
   <p>
     <a href="https://silkdesk.doufei.eu.org/">项目官网</a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
-    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-x86_64.dmg"><strong>Intel 版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.1/SilkDesk-1.14.1-arm64.dmg"><strong>Apple 芯片版</strong></a> ·
+    <a href="https://github.com/doulongfei/silkdesk/releases/download/v1.14.1/SilkDesk-1.14.1-x86_64.dmg"><strong>Intel 版</strong></a> ·
     <a href="docs/Guide.md">安装指南</a> ·
     <a href="https://github.com/doulongfei/silkdesk/issues">反馈问题</a>
   </p>
@@ -13,13 +13,17 @@
 
 ![双屏切换示意。控制端在浏览器里查看被控 Mac 的第二块屏幕，可用组合键切回第一块屏幕。](docs/assets/silkdesk-displays.svg)
 
-**正式版 [1.14.0](https://github.com/doulongfei/silkdesk/releases/tag/v1.14.0)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
+**正式版 [1.14.1](https://github.com/doulongfei/silkdesk/releases/tag/v1.14.1)**　被控端支持 Apple 芯片和 Intel Mac，需要 macOS 13 或更高版本。控制端推荐使用 Windows 或 Mac 上的 Chrome，无需安装专用客户端。
 
-> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.14.0/SilkDesk-1.14.0-x86_64.dmg.sha256)）。
+> 已安装 SilkDesk 正式版或 Beta 版的用户可直接在线升级。首次安装请下载 DMG。应用采用固定自签名证书，未经 Apple 公证。安装前请核对对应机型的校验值（[Apple 芯片](https://github.com/doulongfei/silkdesk/releases/download/v1.14.1/SilkDesk-1.14.1-arm64.dmg.sha256) / [Intel](https://github.com/doulongfei/silkdesk/releases/download/v1.14.1/SilkDesk-1.14.1-x86_64.dmg.sha256)）。
 
 在被控 Mac 上打开「关于本机」。Apple M 系列芯片选 arm64，Intel 处理器选 x86_64。Windows 或 Mac 控制端用浏览器即可。
 
-## v1.14.0 自动画质
+## v1.14.1 VPN 重连
+
+同一网卡、IP 和前缀只显示一条 VPN 记录。局域网可用而 VPN 离线或待确认时，主窗口会显示「部分可用」。原隧道恢复并通过 HTTPS 检查后，入口自动恢复。身份发生变化时，请在「管理网络」中核对组网和地址，点「重新确认」，检查访问限制后再应用。[升级后检查](docs/Permissions-Upgrade.zh-CN.md#从-v1140-升级后检查-vpn-重连)
+
+## 自动画质
 
 通过 LAN 或 VPN 直连 Mac 时，选择「自动」，浏览器会根据网络和画面表现调整串流分辨率、帧率与码率上限。打开「网络与性能」可查看当前上限，详细诊断会说明最近一次调整的原因。更新前请先完成文件传输，升级后刷新浏览器。[升级后检查](docs/Permissions-Upgrade.zh-CN.md#从-v1131-升级后检查自动画质)
 
@@ -71,7 +75,7 @@ Mac 主窗口集中显示局域网与 VPN 地址的状态。点「会话管理�
 
 ### 自己用固定码，访客用一次性邀请
 
-**局域网和 VPN 可以同时开启 HTTPS。** 在「设置 → 网络 → 管理网络与 HTTPS」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。新隧道默认关闭。勾选后可沿用 NetBird 等组网工具的访问策略，无需重复填写 IP。升级后若旧条目离线，请核对当前隧道，取消旧条目并重新选择在线地址。使用 IP 白名单时请确认限制已配置。请核对控制端组可访问被控端 TCP 7445 和 UDP 45000–45100（默认值），再从已就绪的 VPN 行复制网址，在控制端打开并登录。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
+**局域网和 VPN 可以同时开启 HTTPS。** 在「设置 → 网络 → 管理网络与 HTTPS」中保留原 Wi-Fi 或有线入口，再单独开启 VPN。新隧道默认关闭。勾选后可沿用 NetBird 等组网工具的访问策略，无需重复填写 IP。若多个历史身份的白名单有冲突，请重新填写允许的控制端 IP。取消勾选再应用可撤销该地址的所有旧授权。请核对控制端组可访问被控端 TCP 7445 和 UDP 45000–45100（默认值），再从已就绪的 VPN 行复制网址，在控制端打开并登录。沿用已信任的根证书。[NetBird 配置与重连](docs/LAN-Gateway.zh-CN.md#netbird-与其他-vpn)
 
 在直连模式下，可以收藏固定地址，自己用固定码登录。临时协作时可以单独生成临时码，或发送 **120 秒内有效、只能兑换一次** 的 HTTPS 邀请链接或二维码。主机端可以单独锁定或结束某次登录。[查看访问方式和空闲锁定规则](docs/LAN-Gateway.zh-CN.md)
 

@@ -76,6 +76,8 @@ test('LAN HTTP fullscreen provides fallback without requesting lock', async t =>
   await c.enter();
   await c.sync();
   assert.equal(c.status(), 'http');
+  c.setShielded(true); await c.setShielded(false);
+  assert.ok(document.fullscreenElement);
   await c.release(true);
   assert.equal(document.fullscreenElement, null);
 });
@@ -297,8 +299,85 @@ test('lock while the fullscreen prompt is pending cancels late entry and rejects
   })};
   const capture=installCapture({viewer,settings:()=>({}),releaseKeys:()=>{},onError:assert.fail,onState:()=>{}});
   const entering=capture.enter();
-  await capture.release(true);
+  await capture.setShielded(true);
   resolve(); await entering;
   assert.equal(document.fullscreenElement,null);
   assert.equal(capture.engaged(),false);
+});
+
+test('a shield keeps fullscreen and the manual override until verified, focused and connected', async t => {
+  let locks = 0, unlocks = 0;
+  const c = session(t, {requireSession:true, settings:{capture:false},
+    keyboard:{lock:async () => locks++, unlock:() => unlocks++}});
+  const old = transport(c);
+  await c.enter(true); await c.sync();
+  const viewer = document.fullscreenElement;
+  c.setShielded(true);
+  c.setShielded(true);
+  old.detach();
+  const next = transport(c);
+  window.dispatchEvent(new Event('blur'));
+  window.dispatchEvent(new Event('focus'));
+  await c.sync(); await c.toggle(true);
+  assert.equal(c.status(), 'suspended');
+  assert.deepEqual([locks, unlocks], [1,1]);
+  assert.equal(document.fullscreenElement, viewer);
+  next.input('closing');
+  document.hidden = true;
+  await c.setShielded(false);
+  next.input('open');
+  assert.equal(locks, 1);
+  document.hidden = false;
+  document.dispatchEvent(new Event('visibilitychange'));
+  await c.sync();
+  assert.equal(c.status(), 'locked');
+  assert.equal(locks, 2);
+  await c.toggle(false);
+  c.setShielded(true); await c.setShielded(false);
+  assert.equal(c.status(), 'paused');
+  assert.equal(locks, 2);
+});
+
+test('lock cancels a pending permission and an explicit exit survives verification', async t => {
+  let finish, requests = 0;
+  const c = session(t, {keyboard:{unlock() {}, lock() {
+    requests++;
+    return new Promise(done => { finish = done; });
+  }}});
+  await c.enter();
+  const pending = c.sync();
+  c.setShielded(true);
+  finish(); await pending;
+  assert.equal(c.status(), 'suspended');
+  assert.ok(document.fullscreenElement);
+  await document.exitFullscreen(); await c.sync();
+  await c.enter(true); await c.toggle();
+  await c.setShielded(false); await c.sync();
+  assert.equal(document.fullscreenElement, null);
+  assert.equal(requests, 1);
+  assert.equal(c.status(), 'off');
+});
+
+test('a denied permission is not retried on session verification', async t => {
+  let requests = 0;
+  const c = session(t, {keyboard:{lock:async () => { requests++; throw Error('denied'); }}});
+  await c.enter(); await c.sync();
+  c.setShielded(true); await c.setShielded(false);
+  assert.equal(c.status(), 'rejected');
+  assert.equal(requests, 1);
+  assert.ok(document.fullscreenElement);
+});
+
+for (const [name, options] of [
+  ['fullscreen-only', {standard:true}],
+  ['failed unlock', {keyboard:{lock:async () => {}, unlock() { throw Error('failed'); }}}],
+]) test(name + ' capture exits on lock and needs a new gesture', async t => {
+  const c = session(t, options);
+  await c.enter(); await c.sync();
+  await c.setShielded(true);
+  await c.sync(); await c.setShielded(false);
+  assert.equal(document.fullscreenElement, null);
+  assert.equal(c.status(), 'reenter');
+  await c.enter(true); await c.sync();
+  assert.ok(document.fullscreenElement);
 });

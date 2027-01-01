@@ -295,7 +295,12 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
   reload.onclick = el('leaseReload').onclick = () => {
     if (window.confirm(t('lock.reloadWarning'))) location.replace(location.pathname);
   };
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) void wake(); });
+  // After tab suspension, cover an overdue lease before keyboard capture's
+  // focus/visibility listeners can request permission on the stale session.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void wake(); }, true);
+  window.addEventListener('focus', event => {
+    if (event.target === window && !locked) void watch.tick();
+  }, true);
   window.addEventListener('online', wake);
   window.addEventListener('pageshow', wake);
   window.addEventListener('silkdesk:locked', () => show());

@@ -36,7 +36,10 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   const ready = () => connected() && inputOpen();
 
   function pause(reason) {
-    if (state === 'pending' || state === 'locked') void lock(false, navigator.keyboard, window.isSecureContext);
+    if (state === 'pending' || state === 'locked') {
+      unlockFailed = false;
+      void lock(false, navigator.keyboard, window.isSecureContext);
+    }
     publish(reason);
   }
   function reconcile(retry = false) {
@@ -73,9 +76,8 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     if (!on) return reconcile();
     ++generation;
     clearExpiry();
-    if (!active()) return;
     if (engaged()) pause('suspended');
-    if (standard || unlockFailed) return leaveStandard();
+    if (active() && (standard || unlockFailed)) return leaveStandard();
   }
   async function leaveStandard() {
     if (leaving) return;
@@ -148,7 +150,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   }
   async function request(manual, token) {
     override = manual ? true : null;
-    standard = fallback = false;
+    standard = fallback = unlockFailed = false;
     if (enabled() && window.isSecureContext && !legacy() && ready() && focused && !document.hidden) {
       try {
         await viewer.requestFullscreen({ get keyboardLock() { standard = true; return 'browser'; } });

@@ -1441,10 +1441,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               return Response.json({kind:'fixed',locked:t.locked,id:login(),unlockAttempt:t.attempt});
             }
             if (url === '/api/session-lease') {
-              if (t.stale) {
-                await new Promise(done => setTimeout(done, 25));
-                return Response.json({seconds:0.001,id:login()});
-              }
+              if (t.stale) throw new TypeError('Offline after tab suspension');
               return Response.json({seconds:600,id:login()});
             }
             if (url === '/api/auth') {
@@ -1497,16 +1494,28 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           const t = transfer150;
           t.beforeLock = macInput;
           t.exits = 0;
+          t.lockRequests = 0;
           document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) t.exits++; });
           Object.defineProperty(navigator, 'keyboard', {configurable:true, value:{
-            async lock() { t.captured = true; }, unlock() { t.captured = false; }
+            async lock() { t.lockRequests++; t.captured = true; }, unlock() { t.captured = false; }
           }});
           document.getElementById('full').click();
         })()""", sid, user_gesture=True)
         wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer' && transfer150.captured", sid),
                    "Task viewer did not capture the keyboard in fullscreen")
-        cdp.evaluate("transfer150.stale = true; window.dispatchEvent(new Event('pageshow'))", sid)
+        # Resume after longer than the verification window. A focus listener
+        # must not re-request capture before the overdue lease is checked.
+        cdp.evaluate("""(() => {
+          window.dispatchEvent(new Event('blur'));
+          transfer150.stale = true;
+          const clock = Date.now;
+          try {
+            Date.now = () => clock() + 20000;
+            window.dispatchEvent(new Event('focus'));
+          } finally { Date.now = clock; }
+        })()""", sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('leaseGuard').open && !transfer150.captured && "
+                   "transfer150.lockRequests === 1 && "
                    "document.getElementById('leaseExitFullscreen').getClientRects().length > 0 && "
                    "document.getElementById('screen').style.visibility === 'hidden'", sid),
                    "Expired lease response did not shield the fullscreen viewer")

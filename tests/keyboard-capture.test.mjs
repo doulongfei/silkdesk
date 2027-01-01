@@ -381,3 +381,15 @@ for (const [name, options] of [
   await c.enter(true); await c.sync();
   assert.ok(document.fullscreenElement);
 });
+
+test('a failed unlock on fullscreen exit does not taint the next fullscreen session', async t => {
+  let fail = true;
+  const c = session(t, {keyboard:{lock:async () => {}, unlock() { if (fail) throw Error('failed'); }}});
+  await c.enter(); await c.sync();
+  await document.exitFullscreen(); await c.sync();
+  fail = false;
+  await c.enter(); await c.sync();
+  await c.setShielded(true);
+  assert.ok(document.fullscreenElement);
+  assert.equal(c.status(), 'suspended');
+});

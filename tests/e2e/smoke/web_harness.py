@@ -1446,7 +1446,10 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               return Response.json({kind:'fixed',locked:t.locked,id:login(),unlockAttempt:t.attempt});
             }
             if (url === '/api/session-lease') {
-              if (t.stale) throw new TypeError('Offline after tab suspension');
+              if (t.stale) {
+                t.offlineProbe = true;
+                throw new TypeError('Offline after tab suspension');
+              }
               return Response.json({seconds:600,id:login()});
             }
             if (url === '/api/auth') {
@@ -1512,6 +1515,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         # must not re-request capture before the overdue lease is checked.
         cdp.evaluate("""(() => {
           window.dispatchEvent(new Event('blur'));
+          transfer150.beforeWake = transfer150.lockRequests;
           transfer150.stale = true;
           try {
             window.leaseClockOffset = 20000;
@@ -1519,10 +1523,16 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
           } finally { window.leaseClockOffset = 0; }
         })()""", sid)
         wait_until(lambda: cdp.evaluate("document.getElementById('leaseGuard').open && !transfer150.captured && "
-                   "transfer150.lockRequests === 1 && "
+                   "transfer150.offlineProbe && transfer150.lockRequests === transfer150.beforeWake && "
                    "document.getElementById('leaseExitFullscreen').getClientRects().length > 0 && "
                    "document.getElementById('screen').style.visibility === 'hidden'", sid),
-                   "Expired lease response did not shield the fullscreen viewer")
+                   lambda: "Stale fullscreen lease: " + str(cdp.evaluate("""({
+                     guard: document.getElementById('leaseGuard').open, captured: transfer150.captured,
+                     before: transfer150.beforeWake, after: transfer150.lockRequests,
+                     offlineProbe: !!transfer150.offlineProbe, fullscreen: document.fullscreenElement?.id,
+                     exitVisible: !!document.getElementById('leaseExitFullscreen').getClientRects().length,
+                     visibility: document.getElementById('screen').style.visibility
+                   })""", sid)))
         cdp.evaluate("transfer150.stale = false; document.getElementById('leaseRetry').click()", sid)
         wait_until(lambda: cdp.evaluate("!document.getElementById('leaseGuard').open && transfer150.captured && "
                    "macInput === transfer150.beforeLock && !transfer150.exits", sid),

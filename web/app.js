@@ -156,7 +156,7 @@ function startViewer() {
   }
 
   function restoreStageFocus(expectedEl) {
-    if (panel.open || !$('toolMenu').hidden || !$('connection').hidden) return;
+    if (directLock.shielded || panel.open || !$('toolMenu').hidden || !$('connection').hidden) return;
     const active = document.activeElement;
     if (
       !active ||
@@ -225,8 +225,10 @@ function startViewer() {
   const isOsFullscreen = () =>
     !document.fullscreenElement &&
     window.matchMedia('(display-mode: fullscreen)').matches;
+  const shieldExits = [$('lockExitFullscreen'), $('leaseExitFullscreen')];
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
+    for (const button of shieldExits) button.hidden = document.fullscreenElement !== $('viewer');
     const hideFull = !document.fullscreenEnabled;
     const restore = !active && capture.status() === 'reenter' && capture.ready() && !isOsFullscreen();
     const title = t(active ? 'toolbar.exitFullscreen' : restore ? 'keys.resumeFull' : 'toolbar.fullscreen');
@@ -241,6 +243,7 @@ function startViewer() {
   };
   const capture = installCapture({
     viewer: $('viewer'), requireSession: true,
+    needsVerification: () => directLock.needsVerification,
     settings: () => !touchViewer && host?.platform === 'macos' ? input?.desktopKeys : null,
     releaseKeys: reason => reason === 'fullscreen' ? input?.releaseForView() : input?.releaseAll(),
     onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),
@@ -267,6 +270,7 @@ function startViewer() {
     $('keyboardButton').dataset.lock = state;
     $('keyboardButton').title = t('keys.title') + ' · ' + t(isOsFullscreen() ? client.nativeMessage : 'keys.' + state);
     refreshCapturePanel();
+    if (directLock.shielded) return;
     if (state === 'reenter') transfer?.showToast(t('keys.reenter'), 6000);
     if (button.hidden || !document.fullscreenElement || !['unavailable', 'rejected', 'locked', 'paused', 'requested', 'http', 'retry', 'suspended'].includes(state)) return;
     if (!transfer?.hasActionToast?.()) transfer?.showToast(t('keys.' + state), 6000);
@@ -276,7 +280,7 @@ function startViewer() {
     syncFullscreenButton();
     refreshBadges();
     void capture.sync();
-    if (active && !panel.open && $('toolMenu').hidden && $('connection').hidden) stage.focus({ preventScroll: true });
+    if (active && !directLock.shielded && !panel.open && $('toolMenu').hidden && $('connection').hidden) stage.focus({ preventScroll: true });
   });
   const switchButton = $('remoteApp');
   const delivery = switchDelivery(appStatus);
@@ -326,6 +330,9 @@ function startViewer() {
   window.addEventListener('resize', onViewportChange);
   screen?.orientation?.addEventListener?.('change', onViewportChange);
   syncFullscreenButton();
+  for (const button of shieldExits) button.onclick = () => {
+    if (document.fullscreenElement === $('viewer')) void capture.release(true).catch(() => {});
+  };
   $('full').onclick = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -334,7 +341,7 @@ function startViewer() {
     } catch (error) {
       transfer?.showToast(error.message || t('keys.off'), 4000);
     }
-    stage.focus({ preventScroll: true });
+    if (!directLock.shielded) stage.focus({ preventScroll: true });
   };
 
   let hasPlayedFirstFrame = false;
@@ -385,33 +392,43 @@ function startViewer() {
   const directLock = installLock({
     api, t, reconnect: status => load({ resumeStatus: status }),
     signIn: message => overlay.showAuth(message),
-    terminate: () => transfer?.cancelTransfers(), release: () => input?.releaseAll(),
-    verified: () => session?.resumeVerified(), privacy(on) {
-    if (on) {
-      previousVolume = video.volume;
-      video.volume = 0;
-      input?.releaseAll();
-      transfer?.resetSession?.();
-      panels?.closePanel();
+    terminate() {
       void capture.release(true).catch(() => {});
-    } else {
-      video.volume = previousVolume;
-    }
-    video.style.visibility = on || getCurrent()?.waitingForScreen ? 'hidden' : '';
-  }, shutdown(suspend) {
-    beginSelection();
-    panels?.closePanel();
-    session.setSuppressAutoReconnect(true);
-    void capture.release(true).catch(() => {});
-    transfer?.setLocked(true, suspend);
-    transfer?.resetSession();
-    session.stopSession({ deleteRemote: false });
-    video.pause();
-    video.srcObject = null;
-    video.removeAttribute('src');
-    video.load();
-    display = prefs = null;
-  } });
+      transfer?.cancelTransfers();
+    },
+    release: () => input?.releaseAll(),
+    verified() {
+      capture.setShielded(false);
+      session?.resumeVerified();
+    },
+    privacy(on) {
+      if (on) {
+        previousVolume = video.volume;
+        video.volume = 0;
+        input?.releaseAll();
+        transfer?.resetSession?.();
+        panels?.closePanel();
+        capture.setShielded(true);
+      } else {
+        video.volume = previousVolume;
+      }
+      video.style.visibility = on || getCurrent()?.waitingForScreen ? 'hidden' : '';
+    },
+    shutdown(suspend) {
+      beginSelection();
+      panels?.closePanel();
+      session.setSuppressAutoReconnect(true);
+      capture.setShielded(true);
+      transfer?.setLocked(true, suspend);
+      transfer?.resetSession();
+      session.stopSession({ deleteRemote: false });
+      video.pause();
+      video.srcObject = null;
+      video.removeAttribute('src');
+      video.load();
+      display = prefs = null;
+    },
+  });
   async function load({ resumeStatus } = {}) {
     if (directLock.locked) return;
     const generation = beginSelection();
@@ -427,6 +444,7 @@ function startViewer() {
       if (!isSelectionCurrent(generation)) return;
       updateHost(status);
       directLock.sync(status.directLock === true, status.directLoginID);
+      if (status.directLock !== true) capture.setShielded(false);
       transfer?.setLocked(false);
       if (overlay.completedUpdateVersion && status.update?.current !== overlay.completedUpdateVersion) {
         overlay.clearCompletedUpdateVersion();

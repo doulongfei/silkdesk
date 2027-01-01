@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "VPN 同一地址的历史授权合并显示。原身份重连后自动检查并恢复入口，身份变化时请在「管理网络」核对访问限制，点「重新确认」并应用。局域网可用但 VPN 离线或待确认时显示「部分可用」。更新前请先完成文件传输。官网提供对应版本源码。",
-  "en": "VPN approvals for the same interface and address now appear together. A matching tunnel returns after HTTPS checks. If its identity changes, check access limits in Networks, click Reconfirm, then Apply. The Mac shows Partial when LAN is available but the VPN is offline or awaiting review. Finish transfers before updating. Source is available on the website."
+  "zh-Hans": "LAN / VPN 会话锁定或临时核验时暂停键盘捕获，尽量保持全屏。解锁重连后按原设置恢复。点锁定页右上角图标退出全屏，解锁后仍保持窗口模式。部分浏览器需退出全屏才能释放按键。更新前请完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
+  "en": "LAN and VPN sessions pause keyboard capture and keep fullscreen during locks and session checks when the browser allows it. Capture resumes after verification and reconnection. Use the top-right button on the lock screen to leave fullscreen and stay windowed. Finish transfers before updating and refresh the viewer afterward. Source is available on the website."
 }

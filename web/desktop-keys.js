@@ -13,12 +13,12 @@ export function browserFullscreenKey(event, apple, desktop) {
 
 // Keyboard Lock is optional even in a secure context. Keep a generation for
 // permission prompts that finish after an exit or a new fullscreen request.
-export function keyboardLockController(onState) {
+export function keyboardLockController(onState, onUnlockFailure) {
   let version = 0;
   return async (active, keyboard, secure) => {
     const current = ++version;
     if (!active) {
-      try { keyboard?.unlock?.(); } catch {}
+      try { keyboard.unlock(); } catch { onUnlockFailure?.(); }
       onState('off');
       return;
     }

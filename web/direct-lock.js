@@ -21,13 +21,14 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {},
     warn(0);
   };
   const expire = () => { stop(); lock(); };
+  const overdue = at => at >= verifyBy || (deadline > 0 && at >= deadline);
   async function tick(force = false) {
     if (!active) return;
     const at = now();
     const seconds = Math.ceil((deadline - at) / 1000);
     // A last-second input may have already extended the host deadline.
     // Shield the old frame while waiting for confirmation, even offline.
-    if (at >= verifyBy || (deadline && seconds <= 0)) cover(true);
+    if (overdue(at)) cover(true);
     warn(warning && seconds > 0 && seconds <= 30 ? seconds : 0);
     if (busy || (!force && at < next && (!deadline || seconds > 0))) return;
     busy = true;
@@ -41,18 +42,22 @@ export function watchLease({ read, now = Date.now, warn, lock, cover = () => {},
       verifyBy = at + VERIFY_MS;
       accept(lease, at);
       deadline = at + lease.seconds * 1000;
-      cover(Math.min(deadline, verifyBy) <= now());
+      cover(overdue(now()));
       warning = lease.warn === true;
       warn(warning && lease.seconds <= 30 ? lease.seconds : 0);
     } catch (error) {
       if (id !== generation) return;
       if ([401, 403].includes(error.status)) expire();
-      else if (now() >= verifyBy || (deadline && now() >= deadline)) cover(true, true);
+      else if (overdue(now())) cover(true, true);
     } finally {
       if (id === generation) busy = false;
     }
   }
-  return { tick, stop, start() { stop(); active = true; warning = false; verifyBy = now() + VERIFY_MS; return tick(true); } };
+  return {
+    tick, stop,
+    get overdue() { return active && overdue(now()); },
+    start() { stop(); active = true; warning = false; verifyBy = now() + VERIFY_MS; return tick(true); },
+  };
 }
 
 export function installLock({ api, t, shutdown, privacy, verified, reconnect, signIn, terminate, release = () => {} }) {
@@ -296,12 +301,14 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     if (window.confirm(t('lock.reloadWarning'))) location.replace(location.pathname);
   };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void wake(); });
+  window.addEventListener('focus', () => { if (watch.overdue) void watch.tick(); });
   window.addEventListener('online', wake);
   window.addEventListener('pageshow', wake);
   window.addEventListener('silkdesk:locked', () => show());
   return {
     get locked() { return locked; },
     get shielded() { return locked || guard.open; },
+    get needsVerification() { return locked || guard.open || watch.overdue; },
     get loginID() { return loginID; },
     get recoverBy() { return recoverBy; },
     show,

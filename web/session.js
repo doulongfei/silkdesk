@@ -917,7 +917,7 @@ export function initSession({
     ov()?.clearSlowConnect();
     $('connection').hidden = true;
     refreshSound();
-    if (!panel.open) stage.focus({ preventScroll: true });
+    if (!panel.open && !shielded()) stage.focus({ preventScroll: true });
     onFirstFrame();
   };
 

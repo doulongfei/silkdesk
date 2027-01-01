@@ -243,6 +243,7 @@ function startViewer() {
   };
   const capture = installCapture({
     viewer: $('viewer'), requireSession: true,
+    needsVerification: () => directLock.needsVerification,
     settings: () => !touchViewer && host?.platform === 'macos' ? input?.desktopKeys : null,
     releaseKeys: reason => reason === 'fullscreen' ? input?.releaseForView() : input?.releaseAll(),
     onError: error => transfer?.showToast(error.message || t('keys.rejected'), 4000),

@@ -1,7 +1,8 @@
 import { keyboardLockController } from './desktop-keys.js';
 
 // Fullscreen owns the preference override. Focus and transport only suspend it.
-export function installCapture({ viewer, settings, onState, releaseKeys, onError, onTransport, requireSession = false, graceMs = 4500 }) {
+export function installCapture({ viewer, settings, onState, releaseKeys, onError, onTransport,
+  needsVerification = () => false, requireSession = false, graceMs = 4500 }) {
   let state = 'off';
   let standard = false;
   let shielded = false, unlockFailed = false;
@@ -44,6 +45,9 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
   }
   function reconcile(retry = false) {
     if (shielded || !active() || leaving) return;
+    // Focus, visibility and transport events can precede the first lease tick
+    // after sleep. Never request Keyboard Lock using an overdue lease.
+    if (needsVerification()) return setShielded(true);
     if (!enabled()) return pause('paused');
     if (!window.isSecureContext) return pause('http');
     if (fallback && !retry) return pause('rejected');
@@ -137,7 +141,7 @@ export function installCapture({ viewer, settings, onState, releaseKeys, onError
     return detach;
   }
   async function enter(manual = false) {
-    if (shielded || entering || leaving || active()) return;
+    if (shielded || entering || leaving || active() || needsVerification()) return;
     const token = ++generation;
     entering = true;
     try {

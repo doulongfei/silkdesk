@@ -4,6 +4,7 @@ import { defaultSwap, mappedKey, mappedFlags, macSwitcher, shortcut, readKeys, s
 import { isClipboardShortcut } from '../web/input-soft-keyboard.js';
 import { defaultBinding } from '../web/keyboard-shortcuts.js';
 import { installCapture } from '../web/keyboard-capture.js';
+import { watchLease } from '../web/direct-lock.js';
 
 test('Windows defaults, both sides and explicit preferences', () => {
   assert.equal(defaultSwap(null, 'Win32'), true);
@@ -50,7 +51,7 @@ test('viewer controls and optional app switcher preserve AltGr and composition',
     assert.ok(!macSwitcher({...tab,...fields}, left, {}));
 });
 
-function session(t, {secure = true, keyboard, standard = false, settings = {}, requireSession = false, graceMs} = {}) {
+function session(t, {secure = true, keyboard, standard = false, settings = {}, requireSession = false, graceMs, needsVerification} = {}) {
   let released = 0;
   const viewer = {requestFullscreen: async options => {
     if (standard && options) assert.equal(options.keyboardLock, 'browser');
@@ -66,7 +67,7 @@ function session(t, {secure = true, keyboard, standard = false, settings = {}, r
     if (original) Object.defineProperty(globalThis, 'navigator', original);
     else delete globalThis.navigator;
   });
-  const capture = installCapture({viewer,requireSession,graceMs,settings:() => settings,releaseKeys:() => released++,
+  const capture = installCapture({viewer,requireSession,graceMs,needsVerification,settings:() => settings,releaseKeys:() => released++,
     onState:() => {},onError:assert.fail});
   return { ...capture, released:() => released };
 }
@@ -392,4 +393,25 @@ test('a failed unlock on fullscreen exit does not taint the next fullscreen sess
   await c.setShielded(true);
   assert.ok(document.fullscreenElement);
   assert.equal(c.status(), 'suspended');
+});
+
+test('focus before the first lease tick after sleep cannot request keyboard capture', async t => {
+  let now = 100, locks = 0;
+  const lease = watchLease({now:() => now, read:() => ({id:'one', seconds:600}),
+    warn() {}, lock:assert.fail});
+  const c = session(t, {needsVerification:() => lease.overdue,
+    keyboard:{lock:async () => locks++, unlock() {}}});
+  await lease.start();
+  await c.enter(); await c.sync();
+  window.dispatchEvent(new Event('blur'));
+  now += 20000;
+  window.dispatchEvent(new Event('focus'));
+  await c.toggle(true);
+  assert.equal(locks, 1);
+  assert.equal(c.status(), 'suspended');
+  assert.ok(document.fullscreenElement);
+  await lease.tick();
+  await c.setShielded(false);
+  assert.equal(locks, 2);
+  assert.equal(c.status(), 'locked');
 });

@@ -8,7 +8,7 @@
 
 升级后请刷新控制端。v1.14.3 支持在锁定页点「重新连接」立即重新核验会话。若仅退出本页，被控 Mac 上的登录可能仍然有效。[检查全屏锁定、重连与退出](Chrome-LAN.zh-CN.md#全屏锁定与解锁) · [VPN 重连](LAN-Gateway.zh-CN.md#netbird-实机验收) · [自动画质](Permissions-Upgrade.zh-CN.md#从-v1131-升级后检查自动画质)
 
-旧正式版和 Beta 版可直接更新到 1.14.2。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.14.2`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
+旧正式版和 Beta 版可直接更新到 1.14.3。请在被控 Mac 旁保存工作并结束会话，保留原应用和权限。点击窗口左下角的版本号或向上箭头，确认版本后点「立即更新」。应用重启后，版本应显示为 `v1.14.3`。再次检查更新应提示已是最新版本。请先记录两个后台开关的状态，再按需处理系统审批。详见[权限与升级](Permissions-Upgrade.zh-CN.md)。
 
 **使用自动 HTTPS 时**，更新前在「设置 → 证书」记下原根证书的 SHA-256 指纹。v1.9.x 需要先点「证书管理」。v1.8.0 及更早版本可在「LAN / VPN → 网络与安全」找到证书管理。
 
@@ -33,8 +33,8 @@
 
 ```sh
 # 只执行与下载文件对应的命令
-shasum -a 256 SilkDesk-1.14.2-arm64.dmg
-shasum -a 256 SilkDesk-1.14.2-x86_64.dmg
+shasum -a 256 SilkDesk-1.14.3-arm64.dmg
+shasum -a 256 SilkDesk-1.14.3-x86_64.dmg
 codesign --verify --deep --strict --verbose=2 /Applications/SilkDesk.app
 ```
 

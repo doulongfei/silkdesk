@@ -1407,6 +1407,9 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
             raise RuntimeError("Stale input channel affected the replacement")
         wait_until(lambda: cdp.evaluate("!document.getElementById('leaseWarning').hidden && "
                    "!document.getElementById('lockDirect').hidden", sid), "Lease warning missing")
+        cdp.evaluate("document.getElementById('full').click()", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("document.fullscreenElement?.id === 'viewer'", sid),
+                   "Could not enter fullscreen for offline sign-out")
         cdp.evaluate("document.getElementById('lockDirect').click()", sid)
         wait_until(lambda: cdp.evaluate("!!window.lockSent && document.getElementById('lockedScreen').open && "
                    "document.getElementById('screen').srcObject === null && document.activeElement.id === 'lockCode'", sid),
@@ -1424,8 +1427,29 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         if not cdp.evaluate("window.unlockOnly && document.getElementById('lockHint').textContent.includes('8')", sid):
             raise RuntimeError("Temporary session did not use scoped unlock")
         cdp.evaluate("document.getElementById('lockLeave').click()", sid)
-        wait_until(lambda: cdp.evaluate("!!window.logoutSent && document.getElementById('lockedScreen').open", sid),
+        wait_until(lambda: cdp.evaluate("!!window.logoutSent && document.getElementById('lockedScreen').open && "
+                   "!!document.fullscreenElement && document.getElementById('lockLocal').getClientRects().length > 0", sid),
                    "Sign out failure opened the session or missed the server")
+        cdp.evaluate("window.confirm = () => (window.localConfirmed = true); "
+                     "document.getElementById('lockLocal').click()", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("window.localConfirmed && !document.fullscreenElement && "
+                   "!document.getElementById('lockedScreen').open && !document.getElementById('authForm').hidden && "
+                   "!!document.getElementById('authError').textContent", sid),
+                   "Local exit must return to sign-in and warn that host logout was not confirmed")
+        if not cdp.evaluate("""(async () => {
+          const prior = window.fetch;
+          let resumed = false;
+          window.fetch = (url, opts) => {
+            if (['/api/status','/api/offer','/api/session-state'].includes(url)) resumed = true;
+            return prior(url, opts);
+          };
+          window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          window.dispatchEvent(new Event('online'));
+          await new Promise(done => setTimeout(done, 0));
+          return !resumed && !document.getElementById('authForm').hidden && !document.getElementById('screen').srcObject;
+        })()""", sid):
+            raise RuntimeError("History navigation restored the previous login after local exit")
         print("Direct login warning, manual lock, video shutdown, scoped unlock and logout passed")
         status_state.update(transferProtocol=1, directLoginID="one")
         cdp.call("Page.navigate", {"url": f"{base_url}/display/mac-1?tasks=1"}, session_id=sid)
@@ -1434,7 +1458,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("""(() => {
           const prior = window.fetch;
           const t = window.transfer150 = {chunks: [], auth: 0, finished: 0, created: 0, resume: 0};
-          const login = () => ['one','two','three'][t.auth];
+          const login = () => ['one','two','three','four'][t.auth];
           window.fetch = async (url, opts) => {
             if (url.startsWith('/api/clipboard/target?')) return Response.json({kind:'folder',ticket:'opaque',label:'Folder'});
             if (url === '/api/session-lock' && opts.method === 'POST') {
@@ -1442,6 +1466,12 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               return new Response(null,{status:204});
             }
             if (url === '/api/session-state') {
+              if (t.holdProbe) {
+                t.holdProbe = false;
+                t.oldSignal = opts.signal;
+                // Deliberately settle even after cancellation to test the stale response guard.
+                return new Promise(done => { t.releaseProbe = () => done(Response.json({}, {status:401})); });
+              }
               if (t.offline) throw new TypeError('Failed to fetch');
               return Response.json({kind:'fixed',locked:t.locked,id:login(),unlockAttempt:t.attempt});
             }
@@ -1456,7 +1486,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
               t.auth++;
               t.locked = false;
               t.attempt = JSON.parse(opts.body).unlockAttempt;
-              if (t.auth === 2) return new Response(null,{status:204});
+              if (t.auth >= 2) return new Response(null,{status:204});
               t.offline = true;
               throw new TypeError('Lost unlock response');
             }
@@ -1566,6 +1596,42 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         wait_until(lambda: cdp.evaluate("macInput !== transfer150.beforeLock && macVideoReady && transfer150.captured && "
                    "document.fullscreenElement?.id === 'viewer' && !transfer150.exits && location.pathname.endsWith('mac-2')",
                    sid), "Unlock did not resume capture on the same fullscreen display")
+        cdp.evaluate("transfer150.beforeLock = macInput; transfer150.locked = transfer150.offline = true; "
+                     "window.dispatchEvent(new Event('silkdesk:locked'))", sid)
+        wait_until(lambda: cdp.evaluate("!document.getElementById('lockReconnect').hidden && "
+                   "document.fullscreenElement?.id === 'viewer' && !transfer150.captured", sid),
+                   "Host-initiated offline lock exited fullscreen")
+        # Advance past the 30-second recovery window, then hang a background check.
+        cdp.evaluate("""(async () => {
+          window.leaseClockOffset = 35000;
+          window.dispatchEvent(new Event('online'));
+          await new Promise(done => setTimeout(done, 0));
+          transfer150.offline = false;
+          transfer150.holdProbe = true;
+          window.dispatchEvent(new Event('online'));
+        })()""", sid)
+        wait_until(lambda: cdp.evaluate("!!transfer150.releaseProbe", sid), "Background status check did not start")
+        cdp.evaluate("document.getElementById('lockReconnect').click()", sid, user_gesture=True)
+        wait_until(lambda: cdp.evaluate("document.activeElement.id === 'lockCode' && !transfer150.captured && "
+                   "document.fullscreenElement?.id === 'viewer' && transfer150.oldSignal.aborted", sid),
+                   "Manual reconnect did not supersede the hung status check", timeout=3)
+        if not cdp.evaluate("""(async () => {
+          window.leaseClockOffset = 0;
+          transfer150.releaseProbe();
+          await new Promise(done => setTimeout(done, 0));
+          return document.activeElement.id === 'lockCode' && !document.getElementById('lockForm').hidden &&
+                 document.fullscreenElement?.id === 'viewer' && !transfer150.captured && transfer150.auth === 1;
+        })()""", sid):
+            raise RuntimeError("Late 401 from a superseded probe disturbed the recovered fullscreen lock")
+        status_state.update(directLoginID="three")
+        cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
+        wait_until(lambda: cdp.evaluate("macInput !== transfer150.beforeLock && macVideoReady && transfer150.captured && "
+                   "!document.getElementById('lockedScreen').open && document.fullscreenElement?.id === 'viewer' && "
+                   "!transfer150.exits && transfer150.auth === 2 && location.pathname.endsWith('mac-2')", sid),
+                   "Long lock did not unlock in place on the second display")
+        if cdp.evaluate("macFrames.length=0; macChord('KeyE'); macFrames.splice(0)", sid) != [[5,'Escape',0],[6,'Escape',0]]:
+            raise RuntimeError("Remote input did not recover on the second display")
+        print("Chromium offline local exit and long fullscreen lock recovery passed")
         cdp.evaluate("transfer150.beforeLock = macInput; transfer150.locked = true; "
                      "window.dispatchEvent(new Event('silkdesk:locked'))", sid)
         wait_until(lambda: cdp.evaluate("document.activeElement.id === 'lockCode' && !transfer150.captured && "
@@ -1573,7 +1639,7 @@ def run_mac_keyboard_check(cdp: Any, base_url: str, status_state: dict[str, Any]
         cdp.evaluate("document.getElementById('lockExitFullscreen').click()", sid, user_gesture=True)
         wait_until(lambda: cdp.evaluate("transfer150.exits === 1 && !document.fullscreenElement && "
                    "document.getElementById('lockedScreen').open", sid), "Explicit exit must preserve the lock")
-        status_state.update(directLoginID="three")
+        status_state.update(directLoginID="four")
         cdp.evaluate("document.getElementById('lockCode').value='fixture'; document.getElementById('lockForm').requestSubmit()", sid)
         wait_until(lambda: cdp.evaluate("macInput !== transfer150.beforeLock && macVideoReady && "
                    "!document.getElementById('lockedScreen').open && !document.fullscreenElement && !transfer150.captured",

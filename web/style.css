@@ -1957,7 +1957,8 @@ body.direct-locked #viewer > :not(#lockedScreen) { visibility: hidden !important
   display: block; width: 100%; background: #107bfa; border: 0; border-radius: 9px;
   padding: 11px; margin-top: 14px; cursor: pointer; color: white; font-weight: 600;
 }
-#lockReload, #leaseReload, #lockLeave { background: transparent; color: #70baff; margin-top: 8px; border: 0; cursor: pointer; }
+#lockReload, #leaseReload, #lockLeave, #lockLocal { background: transparent; color: #70baff; margin-top: 8px; border: 0; cursor: pointer; }
+#lockedScreen button:disabled { cursor: wait; }
 
 /* Host privacy is independent of browser keyboard capture and the login lock. */
 #toolbar #privacyButton { padding-inline: 8px; gap: 3px; }

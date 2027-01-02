@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "LAN / VPN 会话锁定或临时核验时暂停键盘捕获，尽量保持全屏。解锁重连后按原设置恢复。点锁定页右上角图标退出全屏，解锁后仍保持窗口模式。部分浏览器需退出全屏才能释放按键。更新前请完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
-  "en": "LAN and VPN sessions pause keyboard capture and keep fullscreen during locks and session checks when the browser allows it. Capture resumes after verification and reconnection. Use the top-right button on the lock screen to leave fullscreen and stay windowed. Finish transfers before updating and refresh the viewer afterward. Source is available on the website."
+  "zh-Hans": "锁定后点「重新连接」可替换卡住的后台检查，原登录有效时可在全屏中解锁并恢复控制。注销失败时可选「仅退出本页」，这不会确认被控 Mac 已注销。更新前请完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
+  "en": "Reconnect replaces a stalled session check. If your login is still valid, unlock and resume control in fullscreen. If sign-out fails, you can leave this tab without confirmation from the Mac. Finish transfers before updating and refresh the viewer afterward. Source is available on the website."
 }

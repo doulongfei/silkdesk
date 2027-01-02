@@ -1,4 +1,4 @@
 {
-  "zh-Hans": "锁定后点「重新连接」可替换卡住的后台检查，原登录有效时可在全屏中解锁并恢复控制。注销失败时可选「仅退出本页」，这不会确认被控 Mac 已注销。更新前请完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
-  "en": "Reconnect replaces a stalled session check. If your login is still valid, unlock and resume control in fullscreen. If sign-out fails, you can leave this tab without confirmation from the Mac. Finish transfers before updating and refresh the viewer afterward. Source is available on the website."
+  "zh-Hans": "锁定后点「重新连接」可替换卡住的后台检查，原登录有效时可在全屏中解锁并恢复控制。注销失败时可选「仅退出本页」停止传输并返回登录页。被控 Mac 上的会话可能仍然有效。更新前请完成文件传输，更新后刷新控制端。官网提供对应版本源码。",
+  "en": "Reconnect replaces a stalled session check. If your login is still valid, unlock and resume control in fullscreen. If sign-out fails, you can stop transfers and return to sign-in in this tab. The session on the Mac may still be active. Finish transfers before updating and refresh the viewer afterward. Source is available on the website."
 }

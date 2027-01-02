@@ -253,6 +253,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
     pending = manual;
     locked = true;
     stop();
+    showExitOptions();
     document.body.classList.add('direct-locked');
     screen.showModal();
     shutdown(manual && pauseTransfers);
@@ -354,7 +355,7 @@ export function installLock({ api, t, shutdown, privacy, verified, reconnect, si
       // A timeout or lost response can still rotate the cookie. Check status only.
     } finally {
       submitting = submit.disabled = false;
-      leave.disabled = awaitingRotation();
+      if (!ended) showExitOptions();
     }
     form.hidden = true;
     hint.textContent = t('lock.check');

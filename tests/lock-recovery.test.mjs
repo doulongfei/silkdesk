@@ -5,7 +5,7 @@ import { installLock } from '../web/direct-lock.js';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const fail = (status, code) => { throw Object.assign(new Error(), { status, code }); };
 
-async function fixture(t, kind = 'fixed') {
+async function fixture(t, kind = 'fixed', initialState) {
   const events = {}, nodes = {}, timeouts = new Map();
   const listeners = { addEventListener(name, callback) { events[name] = callback; } };
   globalThis.window = { ...listeners };
@@ -26,7 +26,7 @@ async function fixture(t, kind = 'fixed') {
   t.mock.method(globalThis, 'clearTimeout', fn => timeouts.delete(fn));
   const f = {
     nodes, events, posts: 0, terminated: 0,
-    state: () => ({ id: 'old', locked: true, kind }),
+    state: initialState ?? (() => ({ id: 'old', locked: true, kind })),
     status: () => ({ directLoginID: 'new', directLock: true }),
     async advance(seconds) {
       assert.equal(timeouts.size, 1);
@@ -62,7 +62,7 @@ async function fixture(t, kind = 'fixed') {
       }
     },
   });
-  lock.sync(true, 'old');
+  if (!initialState) lock.sync(true, 'old');
   await settle();
   lock.show();
   await settle();
@@ -257,4 +257,23 @@ test('an uncertain unlock cannot sign out the wrong login or use the lease short
   assert.equal(reads, 0);
   assert.equal(f.posts, 1);
   assert.equal(f.connected, undefined);
+});
+
+test('a fresh locked tab offers local exit even before its first state check resolves', async t => {
+  let resolve;
+  const f = await fixture(t, 'fixed', id => {
+    assert.equal(id, undefined);
+    return new Promise(done => { resolve = done; });
+  });
+  assert.equal(f.nodes.lockLeave.hidden, true);
+  assert.equal(f.nodes.lockLocal.hidden, false);
+  await f.nodes.lockLeave.onclick();
+  assert.equal(f.logoutID, undefined);
+  window.confirm = () => true;
+  f.nodes.lockLocal.onclick();
+  resolve({id:'old', kind:'fixed', locked:true});
+  await settle();
+  assert.equal(f.message, 'lock.localNotice');
+  assert.equal(f.nodes.lockedScreen.open, false);
+  assert.equal(f.terminated, 1);
 });

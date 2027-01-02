@@ -5,7 +5,7 @@ import { installLock } from '../web/direct-lock.js';
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const fail = (status, code) => { throw Object.assign(new Error(), { status, code }); };
 
-async function fixture(t, kind = 'fixed') {
+async function fixture(t, kind = 'fixed', initialState) {
   const events = {}, nodes = {}, timeouts = new Map();
   const listeners = { addEventListener(name, callback) { events[name] = callback; } };
   globalThis.window = { ...listeners };
@@ -13,7 +13,7 @@ async function fixture(t, kind = 'fixed') {
     ...listeners, body: { classList: { add() {}, remove() {} } },
     getElementById(id) {
       return nodes[id] ??= {
-        hidden: true, open: false, focus() {},
+        hidden: true, disabled: false, open: false, focus() {},
         showModal() { this.open = true; }, close() { this.open = false; },
       };
     },
@@ -26,7 +26,7 @@ async function fixture(t, kind = 'fixed') {
   t.mock.method(globalThis, 'clearTimeout', fn => timeouts.delete(fn));
   const f = {
     nodes, events, posts: 0, terminated: 0,
-    state: () => ({ id: 'old', locked: true, kind }),
+    state: initialState ?? (() => ({ id: 'old', locked: true, kind })),
     status: () => ({ directLoginID: 'new', directLock: true }),
     async advance(seconds) {
       assert.equal(timeouts.size, 1);
@@ -49,10 +49,10 @@ async function fixture(t, kind = 'fixed') {
     async api(path, method, body, { loginID, signal }) {
       assert.ok(signal);
       switch (path) {
-        case '/api/session-lease': return { id: 'old', seconds: 600, absolute: 86400 };
-        case '/api/session-state': return f.state(loginID);
+        case '/api/session-lease': return f.lease ? f.lease(loginID) : { id: 'old', seconds: 600, absolute: 86400 };
+        case '/api/session-state': return f.state(loginID, signal);
         case '/api/status': assert.equal(loginID, 'new'); return f.status();
-        case '/api/session-logout': f.logoutID = loginID; return fail(401, 'direct-ended');
+        case '/api/session-logout': f.logoutID = loginID; return f.logout ? f.logout() : fail(401, 'direct-ended');
         case '/api/auth':
           assert.equal(loginID, 'old');
           assert.match(body.unlockAttempt, /^[0-9a-f]{32}$/);
@@ -62,7 +62,7 @@ async function fixture(t, kind = 'fixed') {
       }
     },
   });
-  lock.sync(true, 'old');
+  if (!initialState) lock.sync(true, 'old');
   await settle();
   lock.show();
   await settle();
@@ -80,7 +80,8 @@ test('lost unlock and status responses use bounded state probes, never replay cr
   assert.equal(f.nodes.lockCode.value, '');
   assert.equal(f.nodes.lockLeave.disabled, true);
   for (const delay of [1, 2, 4, 8, 15, 15]) await f.advance(delay);
-  assert.equal(f.nodes.lockHint.textContent, 'lock.offline');
+  assert.equal(f.nodes.lockHint.textContent, 'lock.http');
+  assert.equal(f.nodes.lockLocal.hidden, false);
   assert.equal(f.nodes.lockForm.hidden, true);
   f.state = id => { assert.equal(id, undefined); return f.rotated; };
   const status = f.status;
@@ -160,4 +161,119 @@ test('logout after rotation targets the verified login and never reloads a repla
   assert.equal(f.nodes.lockHint.textContent, 'lock.ended');
   assert.equal(f.terminated, 1);
   assert.equal(f.connected, undefined);
+});
+
+test('manual reconnect supersedes a stalled heartbeat without leaving fullscreen or replaying credentials', async t => {
+  const f = await fixture(t);
+  const original = f.state;
+  f.state = () => { throw new TypeError('offline'); };
+  for (const delay of [10, 1, 2, 4, 8, 15]) await f.advance(delay);
+  assert.equal(f.nodes.lockHint.textContent, 'lock.offline');
+  let reject, oldSignal;
+  f.state = (_, signal) => new Promise((_, fail) => { reject = fail; oldSignal = signal; });
+  const old = f.events.online();
+  assert.equal(f.nodes.lockReconnect.disabled, false);
+  f.state = original;
+  await f.nodes.lockReconnect.onclick();
+  assert.ok(oldSignal.aborted);
+  reject({status:401});
+  await old;
+  assert.equal(f.nodes.lockForm.hidden, false);
+  assert.equal(f.nodes.lockedScreen.open, true);
+  assert.equal(f.terminated, 0);
+  assert.equal(f.posts, 0);
+});
+
+test('manual retry uses a bound lock response only to restore the original passcode prompt', async t => {
+  const f = await fixture(t, 'temporary');
+  f.state = () => fail(502);
+  await f.advance(10);
+  f.lease = id => { assert.equal(id, 'old'); return fail(401, 'direct-locked'); };
+  await f.nodes.lockReconnect.onclick();
+  assert.equal(f.nodes.lockHint.textContent, 'lock.temp');
+  assert.equal(f.nodes.lockForm.hidden, false);
+  assert.equal(f.connected, undefined);
+  assert.equal(f.posts, 0);
+  await f.advance(10);
+  f.lease = () => fail(401, 'direct-ended');
+  await f.nodes.lockReconnect.onclick();
+  assert.equal(f.nodes.lockHint.textContent, 'lock.ended');
+  assert.equal(f.terminated, 1);
+});
+
+test('focus retries offline checks and a confirmed sign-out returns to sign-in in place', async t => {
+  const f = await fixture(t);
+  const original = f.state;
+  f.state = () => { throw new DOMException('late', 'TimeoutError'); };
+  for (const delay of [10, 1, 2, 4, 8, 15]) await f.advance(delay);
+  assert.equal(f.nodes.lockHint.textContent, 'lock.timeout');
+  f.state = original;
+  f.events.focus();
+  await settle();
+  assert.equal(f.nodes.lockForm.hidden, false);
+  f.logout = () => ({});
+  await f.nodes.lockLeave.onclick();
+  assert.equal(f.logoutID, 'old');
+  assert.equal(f.nodes.lockedScreen.open, false);
+  assert.equal(f.terminated, 1);
+  assert.equal(f.connected, undefined);
+});
+
+test('offline logout stays visible and local exit ignores late state, without claiming revocation', async t => {
+  const f = await fixture(t);
+  f.logout = () => fail(503);
+  await f.nodes.lockLeave.onclick();
+  f.state = () => fail(502);
+  await f.advance(10);
+  assert.equal(f.nodes.lockError.textContent, 'lock.logoutFailed');
+  assert.equal(f.nodes.lockLocal.hidden, false);
+  window.confirm = () => false;
+  f.nodes.lockLocal.onclick();
+  assert.equal(f.terminated, 0);
+  let resolve;
+  f.state = () => new Promise(done => { resolve = done; });
+  const slow = f.events.online();
+  window.confirm = () => true;
+  f.nodes.lockLocal.onclick();
+  resolve({id:'old',kind:'fixed',locked:true});
+  await slow;
+  assert.equal(f.message, 'lock.localNotice');
+  assert.equal(f.terminated, 1);
+  assert.equal(f.nodes.lockedScreen.open, false);
+  assert.equal(f.connected, undefined);
+});
+
+test('an uncertain unlock cannot sign out the wrong login or use the lease shortcut', async t => {
+  const f = await fixture(t);
+  f.auth = () => { f.state = () => fail(502); throw new TypeError('lost'); };
+  let reads = 0;
+  f.lease = () => { reads++; };
+  await f.submit();
+  await f.nodes.lockReconnect.onclick();
+  await f.nodes.lockLeave.onclick();
+  assert.equal(f.nodes.lockLeave.hidden, true);
+  assert.equal(f.nodes.lockLocal.hidden, false);
+  assert.equal(f.logoutID, undefined);
+  assert.equal(reads, 0);
+  assert.equal(f.posts, 1);
+  assert.equal(f.connected, undefined);
+});
+
+test('a fresh locked tab offers local exit even before its first state check resolves', async t => {
+  let resolve;
+  const f = await fixture(t, 'fixed', id => {
+    assert.equal(id, undefined);
+    return new Promise(done => { resolve = done; });
+  });
+  assert.equal(f.nodes.lockLeave.hidden, true);
+  assert.equal(f.nodes.lockLocal.hidden, false);
+  await f.nodes.lockLeave.onclick();
+  assert.equal(f.logoutID, undefined);
+  window.confirm = () => true;
+  f.nodes.lockLocal.onclick();
+  resolve({id:'old', kind:'fixed', locked:true});
+  await settle();
+  assert.equal(f.message, 'lock.localNotice');
+  assert.equal(f.nodes.lockedScreen.open, false);
+  assert.equal(f.terminated, 1);
 });

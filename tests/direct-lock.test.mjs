@@ -106,3 +106,22 @@ test('recovery uses host budget, shortened by hard and idle deadlines', async()=
   }
   assert.equal(retryDeadline({seconds:60},500),0);
 });
+
+test('manual lease retry discards a pending check and its late rejection', async () => {
+  let reject, stale, calls = 0, locked = false, covered = false;
+  const watch = watchLease({
+    read(signal) {
+      if (++calls === 1) return new Promise((_, fail) => { stale = signal; reject = fail; });
+      return {id:'active', seconds:600};
+    },
+    warn() {}, lock() { locked = true; }, cover(on) { covered = on; },
+  });
+  const first = watch.start();
+  await watch.tick(true, true);
+  assert.ok(stale.aborted);
+  reject({status:401});
+  await first;
+  assert.equal(calls, 2);
+  assert.equal(covered, false);
+  assert.equal(locked, false);
+});

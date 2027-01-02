@@ -841,13 +841,16 @@ function startViewer() {
     restoreStageFocus,
   });
 
-  window.addEventListener('popstate', load);
+  // Local exit cannot remove an HttpOnly cookie. History events must not
+  // reopen that login while the viewer is awaiting a new passcode.
+  const restorePage = () => { if ($('authForm').hidden) void load(); };
+  window.addEventListener('popstate', restorePage);
   window.addEventListener('pagehide', () => {
     beginSelection();
     session.retireOnPageHide();
   });
   window.addEventListener('pageshow', (event) => {
-    if (event.persisted) load();
+    if (event.persisted) restorePage();
   });
   onLanguageChange(() => {
     if (display) {
